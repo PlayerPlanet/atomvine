@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: [pyproject.toml, CMakeLists.txt, "cpp/**", "src/**", .github/workflows/wheels.yml]
+    paths: [pyproject.toml, CMakeLists.txt, "cpp/**", "src/**", .github/workflows/wheels.yaml]
   release:
     types: [published]
   workflow_dispatch:
