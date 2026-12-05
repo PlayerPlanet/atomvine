@@ -19,13 +19,16 @@ Try it in the browser: the pair-copula fit runs as WebAssembly on
 
 ## Install
 
+Until the first PyPI release, install from GitHub (this builds from source and needs a C++17
+compiler and CMake):
+
 ```bash
-pip install atomvine
+pip install git+https://github.com/PlayerPlanet/atomvine
 ```
 
-Wheels are built for CPython 3.10–3.14 on Linux (x86-64, aarch64), macOS (Intel, Apple
-silicon) and Windows (x86-64). The only runtime dependency is NumPy. To build from source you
-need a C++17 compiler and CMake; `pip install .` does the rest.
+From the PyPI release on, `pip install atomvine` will install prebuilt wheels for CPython
+3.10–3.14 on Linux (x86-64, aarch64), macOS (Intel, Apple silicon) and Windows (x86-64). CI
+builds these wheels on every push. The only runtime dependency is NumPy.
 
 ## Use
 
