@@ -1,0 +1,38 @@
+\section{Implementation}
+\label{sec:implementation}
+
+\paragraph{Core library.}
+The core is about 1\,300 lines of C++17 with no dependencies beyond the standard library. The
+quadrature model (nodes, weights, feature matrix, standardisation constants of the atoms) is
+built once per process. Three kernels carry almost all of the arithmetic: a vectorised
+logarithm and exponential for the data pass and for \cref{eq:quad}, the matrix--vector product
+$\Phi\vect\theta$, and the weighted Gram matrix $\Phi^\top\mathrm{diag}(\vect\pi)\Phi$ for the
+Hessian. The feature matrix is padded to 64 columns and stored in single precision, and the Gram
+product is accumulated in a register-blocked AVX2/FMA micro-kernel. Sums over the quadrature
+nodes, gradients, the Cholesky solve and the line search are in double precision; rounding the
+features to single precision perturbs the quadrature by a relative $10^{-7}$, far below the
+statistical error of any fit.
+
+\paragraph{Runtime dispatch.}
+Wheels must run on any x86-64 CPU, so the AVX2 kernels live in a single translation unit
+compiled with AVX2 and FMA enabled, and a dispatcher checks the CPU (\texttt{cpuid} and the OS
+support for AVX state) at load time before using them. Other CPUs, including ARM, use portable
+scalar kernels. \Cref{sec:experiments} measures the gain from the AVX2 path.
+
+\paragraph{Python package.}
+Bindings use nanobind \citep{nanobind} and the build uses scikit-build-core; wheels are built
+for CPython 3.10--3.14 on Linux, macOS and Windows, and the only runtime dependency is NumPy.
+The interface mirrors pyvinecopulib: \texttt{Bicop} and \texttt{Vinecop} with
+\texttt{from\_data}, \texttt{pdf}, \texttt{loglik}, \texttt{aic}, \texttt{bic},
+\texttt{hfunc1}/\texttt{hfunc2} and their inverses, \texttt{rosenblatt},
+\texttt{inverse\_rosenblatt}, \texttt{simulate}, and \texttt{FitControlsBicop}/%
+\texttt{FitControlsVinecop} for options, so existing code mostly needs a changed import.
+A fitted vine converts to a \texttt{pyvinecopulib.Vinecop}: the structure matrix is passed
+through and each ATOMS8 pair copula becomes a \texttt{tll} pair copula whose $30\times30$
+density grid is filled from ATOMS8, which gives access to pyvinecopulib's tools for
+fitted models.
+
+\paragraph{In the browser.}
+A C port of the pair fit compiles to WebAssembly and runs in the browser, single-threaded
+or across Web Workers with a shared compiled module. The demo at
+\url{https://kiirikki.fi/lab/} fits ATOMS8 to simulated pairs on the visitor's device.

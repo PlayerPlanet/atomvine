@@ -1,16 +1,48 @@
 \section{Introduction}
 \label{sec:introduction}
 
-Motivate the problem and state the contributions. A common structure:
+Copulas separate a multivariate distribution into its margins and a dependence structure
+\citep{sklar1959}. In more than a few dimensions, the most flexible practical copula models
+are vine copulas, or pair-copula constructions \citep{joe1996,bedford2002,aas2009}. They factor a
+$d$-dimensional copula density into $d(d-1)/2$ bivariate copulas arranged on a nested sequence
+of trees, and each bivariate copula can be chosen freely. That freedom is the appeal of vines,
+and also the cost: to select a vine from data, the standard algorithm of
+\citet{dissmann2013} fits a pair copula to every admissible pair of every tree, picks a
+maximum spanning tree, and transforms the data for the next tree. Each fit is itself a model
+selection over a library of parametric families, or a nonparametric density estimate.
 
-\begin{itemize}
-  \item What is the problem and why does it matter?
-  \item What is the gap in prior work?
-  \item What do we propose, and what are the headline results?
-\end{itemize}
+On a modern laptop, pyvinecopulib \citep{vinecopulib}, the reference implementation, selects a
+parametric vine on ten variables and ten thousand observations in about ten to twenty seconds, and a
+nonparametric (\texttt{tll}) vine in a few seconds. That is fast for one model, but slow inside a
+loop: bootstrap confidence bands, rolling-window refits of a portfolio, simulation studies,
+or vine fits on every node of a larger model all multiply that cost.
 
-Our contributions are:
+This paper describes \textsf{atomvine} \citep{atomvine}, which makes a different trade. It
+uses one pair-copula family everywhere, chosen so that fitting it is as cheap as possible
+while still adapting to the shapes that matter in practice: asymmetric dependence, tail
+dependence in any corner, and non-monotone dependence. The family, ATOMS8, is an exponential
+family on the unit square (\cref{sec:method}). Its maximum-likelihood fit matches a fixed set
+of 52 feature means, so the data enter once, through sufficient statistics, and every Newton
+step afterwards costs the same for ten observations or ten million. The contributions are:
 \begin{enumerate}
-  \item \todo{contribution one}
-  \item \todo{contribution two}
+  \item The ATOMS8 pair copula: Hermite tensor features in normal scores up to total degree
+  eight, plus eight standardised tail atoms, with a log-partition function on a fixed
+  quadrature grid and a degree-weighted, $1/n$-scaled Gaussian prior that controls overfitting
+  in small samples (\cref{sec:method}).
+  \item A vine fitting scheme around it: Di\ss mann selection with all candidate pairs fitted
+  in parallel from shared rank tables, cumulative tables for $h$-functions, and edge weights
+  given by the fitted log-likelihood (\cref{sec:vine}).
+  \item An open-source implementation: a dependency-free C++17 core with AVX2 kernels chosen at
+  run time, Python bindings that mirror pyvinecopulib's interface and convert to it, wheels for
+  the major platforms, and a WebAssembly build of the pair fit that runs in the browser
+  (\cref{sec:implementation}).
+  \item Benchmarks against pyvinecopulib's nonparametric and parametric fits on pair copulas and
+  vines, including a non-simplified model, with all code and raw results in the repository
+  (\cref{sec:experiments}).
 \end{enumerate}
+
+Exponential families and series expansions have been used for copula densities before, for
+example penalised B-spline densities \citep{kauermann2013}; \citet{nagler2017} compare
+nonparametric pair-copula estimators within vines. The point of ATOMS8 is not a new estimator in
+isolation but a pair copula designed around the cost structure of vine selection, where
+thousands of candidate fits share the same data.

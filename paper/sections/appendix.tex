@@ -1,6 +1,31 @@
-\section{Additional Details}
-\label{app:details}
+\section{Reproducing the results}
+\label{app:repro}
 
-Proofs, extra experiments, and hyperparameters go here. Appendices are
-included in the arXiv submission but can be split into supplementary material
-if needed.
+From a clone of the repository:
+\begin{verbatim}
+pip install ".[bench]"
+python benchmarks/tune_penalty.py --out benchmarks/out/tune.jsonl
+python benchmarks/run.py --suite all --out benchmarks/out/results.jsonl --threads 10
+python benchmarks/report.py benchmarks/out/results.jsonl --paper paper
+cd paper && latexmk -pdf main.tex
+\end{verbatim}
+The benchmark run is resumable: it skips every fit already recorded in the output file. The
+results used here, with the machine description, are in \texttt{benchmarks/results/}.
+
+\section{Implementation constants}
+\label{app:constants}
+
+\begin{center}
+\small
+\begin{tabular}{ll}
+  \toprule
+  Hermite degree (total) & 8 (44 terms, $j+k\ge1$) \\
+  Atoms & Clayton(2), Gumbel(2), 4 reflections each \\
+  Feature clip & $|z| \le 3.5$ \\
+  Quadrature & $48\times48$ Gauss--Legendre on $[-6,6]^2$, normal weights \\
+  Penalty & $\lambda=3$, $q=3$, floor $\varepsilon=10^{-6}$ \\
+  Newton & max.\ 50 iterations, gradient tolerance $10^{-6}$, step halving \\
+  $h$-function tables & $256\times256$, linear interpolation, bisection for $h^{-1}$ \\
+  \bottomrule
+\end{tabular}
+\end{center}

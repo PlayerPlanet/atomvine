@@ -18,37 +18,24 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+import scienceplots  # noqa: E402,F401  (registers the "science" styles)
 
-# Categorical slots 1-3 of the reference palette (validated all-pairs), plus markers so the
-# series stay distinguishable in greyscale print.
+# SciencePlots "science" style with Paul Tol's colour-blind-safe "bright" cycle; markers keep the
+# series apart in greyscale print. LaTeX text rendering matches the paper's fonts; pass
+# --no-latex where no TeX installation is available.
+STYLES = ["science", "bright"]
+_BRIGHT = ["#4477AA", "#EE6677", "#228833"]
 STYLE = {
-    "atomvine": dict(color="#257de0", marker="o", label="atomvine (ATOMS8)"),
-    "pv-tll": dict(color="#f47230", marker="s", label="pyvinecopulib tll"),
-    "pv-parametric": dict(color="#00b894", marker="^", label="pyvinecopulib parametric"),
+    "atomvine": dict(color=_BRIGHT[0], marker="o", label="atomvine (ATOMS8)"),
+    "pv-tll": dict(color=_BRIGHT[1], marker="s", label="pyvinecopulib tll"),
+    "pv-parametric": dict(color=_BRIGHT[2], marker="^", label="pyvinecopulib parametric"),
 }
 METHODS = list(STYLE)
-TEXT, GRID = "#191919", "#d9d9d9"
 
-plt.rcParams.update(
-    {
-        "font.family": "serif",
-        "font.size": 8,
-        "axes.edgecolor": "#666666",
-        "axes.labelcolor": TEXT,
-        "axes.titlesize": 8,
-        "xtick.color": "#666666",
-        "ytick.color": "#666666",
-        "axes.grid": True,
-        "grid.color": GRID,
-        "grid.linewidth": 0.5,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "lines.linewidth": 1.4,
-        "lines.markersize": 4,
-        "legend.frameon": False,
-        "pdf.fonttype": 42,
-    }
-)
+
+def use_style(latex: bool) -> None:
+    plt.style.use(STYLES + ([] if latex else ["no-latex"]))
+    plt.rcParams.update({"lines.markersize": 3, "legend.frameon": False, "pdf.fonttype": 42})
 
 
 def load(path: Path) -> list[dict]:
@@ -120,7 +107,7 @@ def pair_outputs(rows, fig_dir: Path, macros: list[str]) -> str:
     # Figure: KL against n, one panel per case.
     ncol = 4
     nrow = int(np.ceil(len(cases) / ncol))
-    fig, axes = plt.subplots(nrow, ncol, figsize=(6.5, 1.65 * nrow), sharex=True)
+    fig, axes = plt.subplots(nrow, ncol, figsize=(6.5, 1.35 * nrow), sharex=True)
     for ax, case in zip(np.ravel(axes), cases, strict=False):
         for m in METHODS:
             xs = [n for n in ns if agg.get((case, n, m))]
@@ -130,13 +117,12 @@ def pair_outputs(rows, fig_dir: Path, macros: list[str]) -> str:
                 ax.plot(xs, ys, color=st["color"], marker=st["marker"], label=st["label"])
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_title(PAIR_LABEL[case].replace("$t_4$", "t4").replace("$270^\\circ$", "270°"))
+        ax.set_title(PAIR_LABEL[case])
     for ax in np.ravel(axes)[len(cases) :]:
         ax.set_visible(False)
     for ax in np.ravel(axes)[-ncol:]:
-        ax.set_xlabel("n")
-    for row in np.atleast_2d(axes):
-        row[0].set_ylabel("KL to truth (nats)")
+        ax.set_xlabel("$n$")
+    fig.supylabel("KL divergence to the truth (nats)")
     handles, labels = np.ravel(axes)[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.03))
     fig.tight_layout(rect=(0, 0, 1, 0.94))
@@ -251,7 +237,7 @@ def vine_outputs(rows, fig_dir: Path, macros: list[str]) -> str:
                     ax.plot(xs, ys, color=st["color"], marker=st["marker"], label=st["label"])
             ax.set_xscale("log")
             ax.set_yscale("log")
-            ax.set_xlabel("n")
+            ax.set_xlabel("$n$")
             ax.set_title(DGP_LABEL[dgp].replace(" (non-simplified)", ""))
         np.atleast_1d(axes)[0].set_ylabel("fit time, d = 10 (s)")
         h, lab = np.atleast_1d(axes)[0].get_legend_handles_labels()
@@ -278,7 +264,7 @@ def scaling_outputs(rows_t, rows_k, rows_d, fig_dir: Path, macros: list[str]) ->
             marker="o",
             label="measured",
         )
-        ax.plot(ts, ts, color="#999999", linestyle="--", linewidth=1, label="linear")
+        ax.plot(ts, ts, color="0.5", linestyle="--", linewidth=0.8, label="linear")
         ax.set_xlabel("threads")
         ax.set_ylabel("speed-up over 1 thread")
         ax.legend(loc="upper left")
@@ -336,7 +322,9 @@ def main() -> None:
     ap.add_argument("results", type=Path)
     ap.add_argument("--paper", type=Path, default=Path("paper"))
     ap.add_argument("--tune", type=Path, default=Path("benchmarks/out/tune.jsonl"))
+    ap.add_argument("--no-latex", action="store_true", help="render figure text without TeX")
     a = ap.parse_args()
+    use_style(latex=not a.no_latex)
     rows = load(a.results)
     by = defaultdict(list)
     for r in rows:

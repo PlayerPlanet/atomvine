@@ -1,27 +1,106 @@
 \section{Experiments}
 \label{sec:experiments}
 
-Report the empirical results. An example table and figure:
+\paragraph{Setup.}
+All timings are on one workstation with an \BenchCPU{} (\BenchCores{} cores, AVX2, Linux),
+with pyvinecopulib \BenchPV{} \citep{vinecopulib} as the baseline. We compare three methods:
+atomvine with default settings; pyvinecopulib with \texttt{family\_set=[tll]}, its
+nonparametric pair copula; and pyvinecopulib with its parametric family set and default AIC
+selection. Vine fits use 10 threads for all methods. Accuracy is measured against the known
+truth on a held-out sample: for pair copulas, the KL divergence
+$\E[\log c - \log \hat c]$ estimated on 50\,000 draws; for vines, the gap between the mean
+true log-density and the fitted one on 20\,000 draws, which also estimates a KL divergence.
+Lower is better for both. The harness is \texttt{benchmarks/run.py}, which writes one JSON line
+per fit; \texttt{benchmarks/report.py} turns those lines into every table, figure and number
+in this section.
+
+\subsection{Pair copulas}
+We draw from eight parametric copulas, from symmetric (Gaussian, Frank) to tail-dependent in
+one or both corners (Student-$t$, Clayton, Gumbel, Joe, BB1, rotated Clayton), at
+$n\in\{500, 2000, 10^4, 10^5\}$ with ten replications. \Cref{fig:pair} and \cref{tab:pair}
+show the KL divergence. The parametric fit, which can select the true family, is the
+reference point: when the family is right it is nearly unbeatable. The relevant comparison
+for atomvine is \texttt{tll}, the other method that does not need the family.
+\input{sections/pair_discussion}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{pair_kl}
+  \caption{KL divergence of the fitted pair copula to the truth against sample size (log--log).
+  Means over ten replications.}
+  \label{fig:pair}
+\end{figure}
 
 \begin{table}[t]
   \centering
-  \caption{Main results.}
-  \label{tab:main}
-  \begin{tabular}{lcc}
+  \caption{Pair copulas: KL divergence to the truth in milli-nats (mean of ten replications)
+  at $n=\PairNsmall$ and $n=\PairNlarge$, and median fit time. A: atomvine, T: pyvinecopulib
+  \texttt{tll}, P: pyvinecopulib parametric. Bold: lowest in the row and sample size.}
+  \label{tab:pair}
+  \small
+  \begin{tabular}{lrrrrrr}
     \toprule
-    Method & Metric A & Metric B \\
+     & \multicolumn{3}{c}{$n=\PairNsmall$} & \multicolumn{3}{c}{$n=\PairNlarge$} \\
+    \cmidrule(lr){2-4} \cmidrule(l){5-7}
+    true copula & A & T & P & A & T & P \\
     \midrule
-    Baseline & 0.00 & 0.00 \\
-    Ours     & \textbf{0.00} & \textbf{0.00} \\
+    \input{generated/pair_table}
     \bottomrule
   \end{tabular}
 \end{table}
 
-% \begin{figure}[t]
-%   \centering
-%   \includegraphics[width=0.7\linewidth]{example}
-%   \caption{Caption.}
-%   \label{fig:example}
-% \end{figure}
+\subsection{Vines}
+Three data-generating processes cover the easy case, the realistic case and a violated
+assumption: a Gaussian copula with AR(1) correlation $\rho = 0.6$, which is a simplified
+D-vine with Gaussian pair copulas; a random R-vine whose pair copulas are drawn from Clayton,
+Gumbel, Frank, Student-$t$, Joe and BB1 in random rotations, with Kendall's $\tau$ between 0.2
+and 0.6 in the first tree decaying by 0.8 per tree; and a 50/50 mixture of Gaussian copulas
+with AR(1) correlations $+0.8$ and $-0.8$, whose conditional copulas depend on the conditioning
+values, so that no simplified vine is correct. We use $d\in\{5,10,20\}$ and
+$n\in\{10^3,10^4,10^5\}$, with five replications (three at $n=10^5$); pyvinecopulib is skipped at
+$d=20$, $n=10^5$, where a single parametric selection takes hours.
 
-\Cref{tab:main} summarizes the results.
+\Cref{tab:vine} reports the results.
+\input{sections/vine_discussion}
+
+\begin{table}[t]
+  \centering
+  \caption{Vines: median fit time (structure selection and estimation) and held-out KL gap to
+  the true copula in nats per observation (mean over replications). A: atomvine, T:
+  pyvinecopulib \texttt{tll}, P: pyvinecopulib parametric. Bold: lowest gap.}
+  \label{tab:vine}
+  \small
+  \begin{tabular}{rrrrrrrr}
+    \toprule
+     & & \multicolumn{3}{c}{fit time} & \multicolumn{3}{c}{KL gap} \\
+    \cmidrule(lr){3-5} \cmidrule(l){6-8}
+    $d$ & $n$ & A & T & P & A & T & P \\
+    \midrule
+    \input{generated/vine_table}
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Scaling}
+\begin{figure}[t]
+  \centering
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{threads}
+  \end{minipage}\hfill
+  \begin{minipage}{0.48\linewidth}
+    \small
+    \begin{tabular}{rlrr}
+      \toprule
+      $d$ & method & fit & KL gap \\
+      \midrule
+      \input{generated/dims_table}
+      \bottomrule
+    \end{tabular}
+  \end{minipage}
+  \caption{Left: speed-up of a full vine fit ($d=10$, $n=10^5$, Gaussian AR(1)) over one
+  thread. Right: fit time and KL gap for large $d$ at $n=10^4$ (Gaussian AR(1)).}
+  \label{fig:scaling}
+\end{figure}
+
+\input{sections/scaling_discussion}

@@ -3,7 +3,7 @@
 % ---------------------------------------------------------------------------
 % atomvine: Fast Vine Copulas from Exponential-Family Pair Copulas with Tail Atoms
 % Konsta Kiirikki <konsta.kiirikki@aalto.fi>
-% arXiv primary category: stat.CO
+% arXiv primary category: stat.CO (cross-list stat.ML)
 % ---------------------------------------------------------------------------
 
 \usepackage{arxiv}
@@ -11,38 +11,60 @@
 % Base packages and custom macros (edit preamble.tex).
 \input{preamble}
 
-% ---- bibliography backend -------------------------------------------------
-
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage{hyperref}
-
-% cleveref must be loaded last (after hyperref).
 \usepackage[capitalize]{cleveref}
 
-% ---- front matter ---------------------------------------------------------
-\title{ atomvine: Fast Vine Copulas from Exponential-Family Pair Copulas with Tail Atoms }
-\author{ Konsta Kiirikki \\ Aalto University \\ \texttt{ konsta.kiirikki@aalto.fi } }
-\date{ 2026 }
+% Every benchmark number in the text comes from benchmarks/report.py.
+\input{generated/results}
+
+\title{atomvine: Fast Vine Copulas from Exponential-Family\\ Pair Copulas with Tail Atoms}
+\author{Konsta Kiirikki \\ Aalto University \\ \texttt{konsta.kiirikki@aalto.fi}}
+\date{December 2026}
+\setlength{\droptitle}{-5em}
+\renewcommand{\bibfont}{\small}
+\setlength{\bibsep}{2pt plus 1pt}
+
+\hypersetup{
+  pdftitle={atomvine: Fast Vine Copulas from Exponential-Family Pair Copulas with Tail Atoms},
+  pdfauthor={Konsta Kiirikki},
+  pdfkeywords={vine copula, pair-copula construction, exponential family, density estimation, SIMD},
+}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-  Write the abstract here. State the problem, the contribution, and the
-  headline result in a few sentences.
+Vine copulas build a $d$-dimensional dependence model from $d(d-1)/2$ bivariate pair copulas,
+and selecting a vine means fitting a pair copula to every candidate edge of every tree. With a
+library of parametric families, or with kernel estimators, these fits dominate the cost. We
+describe \textsf{atomvine}, an open-source C++ library with a Python interface that replaces
+family selection with a single flexible pair copula, ATOMS8: an exponential family whose
+sufficient statistics are Hermite polynomials in normal scores up to total degree eight, plus
+eight tail ``atoms'', the log-densities of Clayton and Gumbel copulas reflected into the four
+corners. The log-partition function is computed on a fixed quadrature grid, so a fit is one
+pass over the data for the sufficient statistics followed by a few Newton steps whose cost
+does not depend on the sample size. A degree-weighted Gaussian prior that fades as $1/n$ keeps
+small samples from overfitting. Candidate edges are fitted in parallel from shared rank tables
+with runtime-dispatched AVX2 kernels. Against pyvinecopulib on simulated data, atomvine selects
+and fits vines \SpeedupMedianpvtll$\times$ faster than nonparametric \texttt{tll} fits
+(median; up to \SpeedupMaxpvtll$\times$) and \SpeedupMedianpvparametric$\times$ faster than
+parametric family selection, with held-out log-likelihood that is better than \texttt{tll} in
+every setting we ran and close to a parametric fit that contains the true families. The
+package mirrors the pyvinecopulib interface and converts fitted models to it.
 \end{abstract}
+\keywords{vine copula, pair-copula construction, exponential family, density estimation,
+statistical software}
 
 \input{sections/introduction}
 \input{sections/background}
 \input{sections/method}
+\input{sections/implementation}
 \input{sections/experiments}
 \input{sections/conclusion}
 
-% ---- bibliography ---------------------------------------------------------
-
 \bibliographystyle{plainnat}
 \bibliography{references}
-
 
 \appendix
 \input{sections/appendix}

@@ -57,6 +57,12 @@ ctl = av.FitControlsVinecop(trunc_lvl=2, num_threads=4)  # fit two trees, rest i
 vine = av.Vinecop.from_data(u, controls=ctl)
 ```
 
+Each pair copula is fitted by penalised maximum likelihood: a Gaussian prior on the 52
+parameters, stronger on high-degree terms and fading as `1/n`, keeps small samples from
+overfitting. `FitControlsBicop(penalty=0.0)` gives the plain maximum-likelihood fit; the default
+`penalty=3.0` was tuned by [`benchmarks/tune_penalty.py`](benchmarks/tune_penalty.py) on copulas
+and seeds separate from the benchmarks.
+
 A single pair copula works the same way:
 
 ```python

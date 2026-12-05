@@ -1,5 +1,52 @@
-\section{Background and Related Work}
+\section{Background}
 \label{sec:background}
 
-Summarize the necessary background and position the work against the
-literature. Cite with \citet{example2026} and \citep{example2026}.
+\paragraph{Copulas and pseudo-observations.}
+A copula is a distribution on $[0,1]^d$ with uniform margins. By Sklar's theorem
+\citep{sklar1959}, any continuous distribution with margins $F_1,\dots,F_d$ has a unique copula
+$C$ with $F(\vect x) = C(F_1(x_1),\dots,F_d(x_d))$. In practice the margins are unknown, and the
+copula is fitted to pseudo-observations $u_{ij} = r_{ij}/(n+1)$, where $r_{ij}$ is the rank of
+$x_{ij}$ among $x_{1j},\dots,x_{nj}$.
+
+\paragraph{Pair copulas and $h$-functions.}
+For a bivariate copula $C$ with density $c$, the $h$-functions are the conditional distribution
+functions
+\begin{equation}
+  h_1(v \mid u) = \frac{\partial C(u,v)}{\partial u} = \int_0^v c(u,t)\,dt, \qquad
+  h_2(u \mid v) = \frac{\partial C(u,v)}{\partial v} = \int_0^u c(s,v)\,ds,
+  \label{eq:hfunc}
+\end{equation}
+and their inverses in the second argument. They move data between the trees of a vine, and
+they drive simulation through the inverse Rosenblatt transform.
+
+\paragraph{Regular vines.}
+A regular vine on $d$ variables is a sequence of trees $T_1,\dots,T_{d-1}$; the nodes of $T_1$
+are the variables, the edges of $T_t$ are the nodes of $T_{t+1}$, and two edges of $T_t$ may be
+joined in $T_{t+1}$ only if they share a node (the proximity condition)
+\citep{bedford2002,czado2019}. Each edge $e$ of $T_t$ carries a pair copula
+$c_{a_e b_e; D_e}$ for the conditioned pair $(a_e,b_e)$ given the conditioning set $D_e$, of
+size $t-1$. Under the simplifying assumption that these pair copulas do not depend on the
+values of the conditioning variables \citep{haff2010,spanhel2019}, the copula density factors as
+\begin{equation}
+  c(\vect u) = \prod_{t=1}^{d-1} \prod_{e \in T_t}
+  c_{a_e b_e; D_e}\!\left(u_{a_e \mid D_e},\, u_{b_e \mid D_e}\right),
+  \label{eq:vine}
+\end{equation}
+where $u_{a \mid D}$ are conditional distribution functions computed recursively with
+$h$-functions. A vine truncated at level $k$ sets every pair copula above tree $k$ to
+independence \citep{brechmann2012}.
+
+\paragraph{Structure selection.}
+The Di\ss mann algorithm \citep{dissmann2013} builds the trees greedily. For $T_1$, it computes a
+weight for every pair of variables, takes a maximum spanning tree, and fits pair copulas on its
+edges. The pseudo-observations for $T_2$ are $h$-transforms of the $T_1$ data; every pair of
+$T_1$ edges allowed by the proximity condition is a candidate edge of $T_2$, and so on. The
+usual weight is $|\hat\tau|$, Kendall's tau of the candidate pair; with a library of families,
+each kept edge then needs a family selection by AIC or BIC over a dozen or more families and
+rotations. With $m$ candidates per tree, a full selection makes $O(d^2)$ fits in the first
+trees alone and $O(d^3)$ candidates overall in the worst case.
+
+\paragraph{Nonparametric pair copulas.}
+The \texttt{tll} estimator of pyvinecopulib is a local-likelihood kernel estimator on the
+probit scale \citep{geenens2017,nagler2016}, evaluated on a $30\times30$ grid and interpolated.
+Its cost grows with $n$ through the kernel smoothing.

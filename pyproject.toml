@@ -28,7 +28,7 @@ dependencies = ["numpy>=1.23"]
 [project.optional-dependencies]
 pyvinecopulib = ["pyvinecopulib>=1.0; python_version>='3.11'"]
 test = ["pytest>=8", "scipy>=1.10"]
-bench = ["pyvinecopulib>=1.0; python_version>='3.11'", "scipy>=1.10", "matplotlib>=3.7"]
+bench = ["pyvinecopulib>=1.0; python_version>='3.11'", "scipy>=1.10", "matplotlib>=3.7", "SciencePlots>=2.1"]
 
 [project.urls]
 Homepage = "https://github.com/PlayerPlanet/atomvine"

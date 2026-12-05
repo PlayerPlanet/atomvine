@@ -1,16 +1,151 @@
-\section{Method}
+\section{The ATOMS8 pair copula}
 \label{sec:method}
 
-Describe the approach. An example theorem and equation:
-
-\begin{definition}[Object of interest]
-  \label{def:object}
-  Let $X \in \R^d$ be \todo{...}.
-\end{definition}
-
+\subsection{Definition}
+Write $z_u = \Phi^{-1}(u)$ and $z_v = \Phi^{-1}(v)$ for the normal scores of $(u,v)\in(0,1)^2$,
+and let $\mathrm{He}_k$ be the orthonormal probabilists' Hermite polynomials,
+$\mathrm{He}_0 = 1$, $\mathrm{He}_1(z) = z$ and
+$\mathrm{He}_{k+1}(z) = (z\,\mathrm{He}_k(z) - \sqrt{k}\,\mathrm{He}_{k-1}(z))/\sqrt{k+1}$.
+ATOMS8 is the exponential family
 \begin{equation}
-  \label{eq:objective}
-  \mathcal{L}(\theta) = \E_{x \sim p}\!\left[ \ell(x; \theta) \right].
+  \log c_{\vect\theta}(u,v) =
+  \sum_{1 \le j+k \le 8} \theta_{jk}\, \mathrm{He}_j(\bar z_u)\, \mathrm{He}_k(\bar z_v)
+  + \sum_{a=1}^{8} \beta_a\, g_a(u,v) - A(\vect\theta),
+  \label{eq:atoms8}
 \end{equation}
+with $\bar z = \max(-3.5, \min(3.5, z))$ and natural parameter
+$\vect\theta = (\theta_{jk}, \beta_a)$: 44 Hermite terms and 8 atoms, 52 parameters in all.
+Under independence the Hermite products are orthonormal, so the polynomial part is a
+Gram--Charlier-type expansion of $\log c$ in normal scores. Terms with $j=0$ or $k=0$ are
+included; they let the fit correct the marginal distortion that the interaction terms would
+otherwise introduce, so the fitted density keeps its margins close to uniform.
 
-\Cref{eq:objective} defines the training objective.
+The \emph{atoms} $g_a$ are fixed tail shapes. The first four are the log-density of the
+Clayton copula with parameter 2,
+$\log c^{\mathrm{Cl}}(u,v) = \log 3 - 3\log(uv) - \tfrac52 \log(u^{-2}+v^{-2}-1)$, and the last
+four the log-density of the Gumbel copula with parameter 2, each evaluated at the four
+reflections $(u,v)$, $(1-u,1-v)$, $(u,1-v)$, $(1-u,v)$. Clayton and survival Gumbel place
+dependence in the lower-left corner, their reflections in the other three. Each atom is
+standardised to mean zero and unit variance under independence, and its arguments are clipped
+to $[\Phi(-3.5), \Phi(3.5)]$. Clipping makes every sufficient statistic bounded, so
+$A(\vect\theta)$ is finite for every $\vect\theta$ and the natural parameter space is all of
+$\R^{52}$.
+
+The atoms make tail dependence cheap. A Clayton or Gumbel atom with weight $\beta_a$
+multiplies the density by $c^{\mathrm{Cl}}(u,v)^{\beta_a}$ (up to standardisation), so a single
+parameter moves mass into a corner along the shape of a known tail-dependent copula; the
+polynomial part would need high degrees to do the same.
+
+\subsection{Log-partition by fixed quadrature}
+The log-partition function is
+$A(\vect\theta) = \log \int_{\R^2} \exp(\vect\theta^\top \vect\phi(\Phi(x),\Phi(y)))\,
+\varphi(x)\varphi(y)\,dx\,dy$, where $\vect\phi$ collects the 52 features and $\varphi$ is the
+standard normal density. atomvine evaluates it with a $48\times48$ Gauss--Legendre rule on
+$[-6,6]^2$, with the normal density folded into the weights. The rule is fixed: the
+$G = 2304$ nodes $\vect q_i$, weights $w_i$ and the feature matrix
+$\Phi_{ip} = \phi_p(\vect q_i)$ are computed once per process. Then
+\begin{equation}
+  A(\vect\theta) \approx \log \sum_{i=1}^{G} w_i \exp\big((\Phi\vect\theta)_i\big),
+  \label{eq:quad}
+\end{equation}
+and its gradient and Hessian are the mean and covariance of $\vect\phi$ under the quadrature
+measure $\pi_i \propto w_i \exp((\Phi\vect\theta)_i)$:
+$\nabla A = \Phi^\top\vect\pi$ and $\nabla^2 A = \Phi^\top \mathrm{diag}(\vect\pi)\Phi -
+\nabla A\, \nabla A^\top$.
+
+\subsection{Penalised maximum likelihood}
+Given pseudo-observations $(u_i,v_i)_{i=1}^n$, the sufficient statistic is the vector of
+feature means $\hat{\vect m} = n^{-1}\sum_i \vect\phi(u_i,v_i)$, computed in one pass. atomvine
+maximises the penalised mean log-likelihood
+\begin{equation}
+  \ell_\lambda(\vect\theta) = \vect\theta^\top \hat{\vect m} - A(\vect\theta)
+  - \sum_{p} r_p\, \theta_p^2, \qquad
+  r_p = \varepsilon + \frac{\lambda}{n}\, w_p,
+  \label{eq:objective}
+\end{equation}
+with $w_p = (j+k)^q$ for the Hermite term $\mathrm{He}_j\mathrm{He}_k$, $w_p = 1$ for an atom,
+and a numerical floor $\varepsilon = 10^{-6}$. The penalty is the log-density of a Gaussian
+prior on $\vect\theta$ divided by $n$, so \cref{eq:objective} is a MAP estimate whose prior
+weight fades as data accumulate; the degree weights shrink rough, high-order terms more than
+smooth ones. Because $A$ is convex, $\ell_\lambda$ is strictly concave and has a unique
+maximiser.
+
+We maximise it with damped Newton steps from $\vect\theta = 0$ (the independence copula).
+Each step forms $\nabla A$ and $\nabla^2 A$ from \cref{eq:quad}, solves the $52\times52$ system
+by Cholesky, and halves the step until the objective improves; it stops when the largest
+gradient entry falls below $10^{-6}$. The data never appear again after $\hat{\vect m}$: one
+iteration costs $O(GP^2)$ with $P=52$, about $6\times10^6$ multiply-adds, whatever $n$ is.
+On the pair copulas of \cref{sec:experiments} the fit takes a median of 9 Newton iterations
+(3 to 29).
+
+\paragraph{Choosing $\lambda$ and $q$.}
+Without the penalty ($\lambda = 0$) the fit overfits badly below a few thousand observations:
+52 parameters chase sampling noise in the high-degree terms. We chose the default
+$\lambda = 3$, $q = 3$ by a grid search over $\lambda\in\{1,2,3,5,10\}$ and $q\in\{1,2,3\}$, on
+nine true copulas (independence, Gaussian with $\rho\in\{0.3,0.8\}$, Student-$t$, Clayton,
+rotated Gumbel and Joe, Frank, BB8) whose parameters and random seeds differ from those of the
+benchmarks in \cref{sec:experiments}. \Cref{tab:tune} shows the effect: the penalty cuts the
+KL divergence at $n=300$ by a factor of fifty and costs nothing at $n=10^5$.
+
+\begin{table}[t]
+  \centering
+  \caption{Mean KL divergence to the true copula (milli-nats, held-out sample of 50\,000) over
+  nine tuning copulas, four replications each, for the plain maximum-likelihood fit and a few
+  penalty settings. The script is \texttt{benchmarks/tune\_penalty.py}.}
+  \label{tab:tune}
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    penalty & \multicolumn{5}{c}{$n$} \\
+    \cmidrule(l){2-6}
+     & \TuneNs \\
+    \midrule
+    \input{generated/tune_table}
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{$h$-functions, inverses and the CDF}
+The $h$-functions in \cref{eq:hfunc} have no closed form for ATOMS8. After a fit, atomvine
+evaluates the density at the midpoints of a $256\times256$ partition of the unit square
+(one matrix product through the Hermite basis and one vectorised exponential), and stores the
+cumulative sums along each axis, normalised so that each column is a proper conditional
+distribution function at the cell edges. $h_1(v\mid u)$ interpolates linearly in $v$ between
+cell edges and in $u$ between cell midpoints; $h^{-1}$ inverts the interpolant by bisection to
+machine precision, so $h$ and $h^{-1}$ are exact inverses of each other. The tables are built
+lazily, once per pair copula, and cost about a millisecond. The CDF uses a two-dimensional
+cumulative table on the cell corners. The density itself is always evaluated exactly from
+\cref{eq:atoms8}; only $h$, $h^{-1}$ and the CDF use tables, with a discretisation error of
+order $1/256$.
+
+\section{Fitting vines}
+\label{sec:vine}
+
+atomvine follows the Di\ss mann algorithm (\cref{sec:background}) with three changes that
+exploit the cost structure of ATOMS8.
+
+\paragraph{Fit every candidate, weight by log-likelihood.}
+Because an ATOMS8 fit is cheap, atomvine fits every admissible candidate pair of a tree and
+uses the fitted mean log-likelihood as the edge weight in Kruskal's maximum spanning tree
+\citep{kruskal1956}, instead of $|\hat\tau|$. The weight then measures the dependence the
+pair copula actually captures, including non-monotone dependence that Kendall's tau misses.
+The fitted copulas of the kept edges are reused, so the tree costs no extra fits.
+
+\paragraph{Shared rank tables.}
+Every column of pseudo-observations, in every tree, is kept as ranks on the common grid
+$i/(n+1)$: after the $h$-transforms that produce the next tree's data, the columns are re-ranked
+with a radix sort on their 64-bit bit patterns. Two lookup tables of length $n$, $u(r)$ and
+$\Phi^{-1}(u(r))$, are shared by all columns. Feature evaluation then reads integer ranks and
+table entries instead of computing $\Phi^{-1}$ for every candidate, which matters because the
+normal quantile is the most expensive scalar operation in the data pass. Re-ranking is the
+usual rank transform of pseudo-observations, applied at every tree.
+
+\paragraph{Parallel candidates.}
+The candidate fits of a tree are independent and run on a thread pool; the data pass of each
+fit is vectorised. Above the truncation level, edges are completed with independence copulas,
+so a vine truncated at level $k$ costs $k$ trees of fits and still has a valid structure matrix.
+
+The selected vine is stored as an R-vine matrix in vinecopulib's convention, so pyvinecopulib
+accepts it unchanged. The log-density, Rosenblatt transform and its inverse follow the standard
+recursions over that matrix \citep{czado2019}; simulation is the inverse Rosenblatt transform
+of independent uniforms.
