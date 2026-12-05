@@ -1,0 +1,71 @@
+name: Bug report
+description: Report something that is broken or gives wrong results.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. For usage questions, please use
+        [Discussions](https://github.com/PlayerPlanet/atomvine/discussions) instead.
+        Do not report security vulnerabilities here; see SECURITY.md.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproducible example
+      description: >-
+        Self-contained code that reproduces the problem, ideally with simulated data or a
+        fixed random seed.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: traceback
+    attributes:
+      label: Error output or traceback
+      description: The full error message or traceback, if any.
+      render: text
+  - type: input
+    id: atomvine-version
+    attributes:
+      label: atomvine version
+      description: 'Output of `python -c "import atomvine; print(atomvine.__version__)"`'
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      placeholder: "3.12.7"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and CPU
+      description: Include the CPU model if the problem may be related to performance or AVX2.
+      placeholder: "Ubuntu 24.04, x86_64 (AMD Ryzen 7 5800X)"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install atomvine?
+      options:
+        - pip / uv from PyPI (wheel)
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Anything else that might help, such as results from pyvinecopulib for comparison.

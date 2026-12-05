@@ -1,0 +1,155 @@
+"""Bivariate ATOMS8 copula with a pyvinecopulib-style interface."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import numpy as np
+
+from . import _core
+from ._controls import FitControlsBicop
+from ._util import as_unit_array
+
+#: Number of natural parameters of an ATOMS8 pair copula.
+NPARS = 52
+
+
+class Bicop:
+    """An ATOMS8 pair copula.
+
+    The log-density is an exponential family on the unit square: Hermite tensor terms in
+    normal scores up to total degree 8, plus eight "atoms", the log-densities of Clayton(2)
+    and Gumbel(2) copulas reflected into each corner, which capture tail dependence.
+
+    Create one with :meth:`from_data`, or from stored parameters with
+    ``Bicop(parameters=..., log_normalizer=...)``. With no arguments it is the independence
+    copula.
+    """
+
+    family = "atoms8"
+
+    def __init__(
+        self,
+        parameters: Sequence[float] | np.ndarray | None = None,
+        log_normalizer: float = 0.0,
+        *,
+        _core_obj: _core.PairCopula | None = None,
+    ) -> None:
+        if _core_obj is not None:
+            self._c = _core_obj
+        else:
+            theta = np.zeros(NPARS) if parameters is None else np.asarray(parameters, dtype=float)
+            if theta.shape != (NPARS,):
+                raise ValueError(f"expected {NPARS} parameters, got shape {theta.shape}")
+            self._c = _core.PairCopula(theta.tolist(), float(log_normalizer))
+
+    # ---- construction ----------------------------------------------------------------
+    @classmethod
+    def from_data(cls, data: np.ndarray, controls: FitControlsBicop | None = None) -> Bicop:
+        """Fit to an ``n x 2`` array of pseudo-observations in ``[0, 1]``."""
+        b = cls()
+        b.fit(data, controls)
+        return b
+
+    def fit(self, data: np.ndarray, controls: FitControlsBicop | None = None) -> None:
+        """Fit in place to an ``n x 2`` array of pseudo-observations."""
+        u = as_unit_array(data, 2)
+        if u.shape[0] < 2:
+            raise ValueError("need at least 2 observations")
+        self._c = _core.PairCopula.fit(u, (controls or FitControlsBicop())._to_core())
+
+    # ---- properties --------------------------------------------------------------------
+    @property
+    def parameters(self) -> np.ndarray:
+        """The 52 natural parameters: 44 Hermite tensor terms, then 8 atom weights."""
+        return np.asarray(self._c.parameters)
+
+    @property
+    def log_normalizer(self) -> float:
+        return self._c.log_normalizer
+
+    @property
+    def npars(self) -> int:
+        return NPARS
+
+    @property
+    def rotation(self) -> int:
+        """Always 0: the atoms already cover all four corners."""
+        return 0
+
+    @property
+    def fit_iterations(self) -> int:
+        """Newton iterations used by the last fit."""
+        return self._c.iterations
+
+    # ---- evaluation (all take an n x 2 array) ------------------------------------------
+    def pdf(self, u: np.ndarray) -> np.ndarray:
+        """Copula density."""
+        return np.exp(self._c.logpdf(as_unit_array(u, 2)))
+
+    def logpdf(self, u: np.ndarray) -> np.ndarray:
+        """Log of the copula density."""
+        return self._c.logpdf(as_unit_array(u, 2))
+
+    def cdf(self, u: np.ndarray) -> np.ndarray:
+        """Copula distribution function C(u1, u2)."""
+        return self._c.cdf(as_unit_array(u, 2))
+
+    def hfunc1(self, u: np.ndarray) -> np.ndarray:
+        """h(u2 | u1) = P(U2 <= u2 | U1 = u1)."""
+        return self._c.hfunc1(as_unit_array(u, 2))
+
+    def hfunc2(self, u: np.ndarray) -> np.ndarray:
+        """h(u1 | u2) = P(U1 <= u1 | U2 = u2)."""
+        return self._c.hfunc2(as_unit_array(u, 2))
+
+    def hinv1(self, u: np.ndarray) -> np.ndarray:
+        """Inverse of :meth:`hfunc1` in the second argument."""
+        return self._c.hinv1(as_unit_array(u, 2))
+
+    def hinv2(self, u: np.ndarray) -> np.ndarray:
+        """Inverse of :meth:`hfunc2` in the first argument."""
+        return self._c.hinv2(as_unit_array(u, 2))
+
+    def loglik(self, u: np.ndarray) -> float:
+        """Total log-likelihood of the data."""
+        return float(np.sum(self.logpdf(u)))
+
+    def aic(self, u: np.ndarray) -> float:
+        return -2.0 * self.loglik(u) + 2.0 * NPARS
+
+    def bic(self, u: np.ndarray) -> float:
+        n = np.asarray(u).shape[0]
+        return -2.0 * self.loglik(u) + np.log(n) * NPARS
+
+    def simulate(self, n: int, seeds: Sequence[int] = ()) -> np.ndarray:
+        """Draw ``n`` samples by inverting the conditional distribution."""
+        rng = np.random.default_rng(list(seeds) if seeds else None)
+        w = rng.random((n, 2))
+        u2 = self._c.hinv1(np.ascontiguousarray(w))
+        return np.column_stack([w[:, 0], u2])
+
+    def sample(self, n: int, seeds: Sequence[int] = ()) -> np.ndarray:
+        """Alias of :meth:`simulate` (pyvinecopulib >= 1.0 name)."""
+        return self.simulate(n, seeds)
+
+    def density_grid(self) -> np.ndarray:
+        """Density on the 256 x 256 midpoint grid (row = u1 cell, column = u2 cell)."""
+        return np.asarray(self._c.density_grid()).reshape(256, 256)
+
+    # ---- (de)serialisation -------------------------------------------------------------
+    def to_dict(self) -> dict:
+        return {
+            "family": self.family,
+            "parameters": self.parameters.tolist(),
+            "log_normalizer": self.log_normalizer,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Bicop:
+        if d.get("family", "atoms8") != "atoms8":
+            raise ValueError(f"unsupported family {d.get('family')!r}")
+        return cls(d["parameters"], d["log_normalizer"])
+
+    def __repr__(self) -> str:
+        return f"<atomvine.Bicop atoms8, {NPARS} parameters>"

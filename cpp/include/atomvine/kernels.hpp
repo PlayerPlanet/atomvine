@@ -1,0 +1,36 @@
+// Hot numerical kernels with a portable implementation and an AVX2/FMA one.
+// The library picks the fastest one the running CPU supports (see dispatch.cpp),
+// so a single binary works on any x86-64 machine, on ARM and in WebAssembly.
+#pragma once
+
+#include <cstddef>
+
+namespace atomvine {
+
+/// Padded width of one feature row (52 used: 44 Hermite products + 8 atoms).
+inline constexpr int PP = 64;
+
+struct Kernels {
+    /// out[i] = log(x[i]) for x[i] > 0.
+    void (*vlog)(const double* x, double* out, int n);
+    /// out[i] = exp(x[i]), argument clamped to [-700, 700]. In-place allowed.
+    void (*vexp)(const double* x, double* out, int n);
+    /// C (PP x PP, row-major) = A^T A for A with rows of PP floats; rows in [0, nrows).
+    void (*syrk)(const float* A, int nrows, float* C);
+    /// s[i] = dot(A row i, th) over PP floats, for i in [0, nrows).
+    void (*rowdot)(const float* A, int nrows, const float* th, double* s);
+    const char* name;
+};
+
+/// Kernels selected for this CPU (computed once, thread-safe).
+const Kernels& kernels();
+
+/// Override the selection ("generic" or "avx2"); returns false if unavailable.
+bool set_kernels(const char* name);
+
+namespace detail {
+const Kernels& generic_kernels();
+const Kernels* avx2_kernels();  // nullptr when not compiled in
+}  // namespace detail
+
+}  // namespace atomvine

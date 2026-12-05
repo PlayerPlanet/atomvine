@@ -1,0 +1,45 @@
+# Secrets
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+wheelhouse/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# C++ / CMake
+_skbuild/
+CMakeFiles/
+CMakeCache.txt
+*.o
+*.obj
+*.exe
+
+# WebAssembly build output
+wasm/dist/
+
+# Benchmark scratch
+benchmarks/out/
+benchmarks/data/
+
+# Paper build
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.synctex.gz
+
+# Local working copies
+_origin/

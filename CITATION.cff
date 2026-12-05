@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+title: "atomvine: fast vine copulas from exponential-family pair copulas with tail atoms"
+abstract: >-
+  atomvine is a Python package with a C++17 core for fast vine copula modelling. Its pair
+  copulas form an exponential family (ATOMS8): Hermite tensor terms in normal scores up to
+  total degree 8, plus 8 tail atoms given by the log-densities of Clayton(2) and Gumbel(2)
+  copulas reflected into each corner. The Python API mirrors pyvinecopulib.
+authors:
+  - family-names: Kiirikki
+    given-names: Konsta
+    affiliation: Aalto University
+    email: konsta.kiirikki@aalto.fi
+version: 0.1.0
+date-released: 2026-12-05
+license: MIT
+repository-code: "https://github.com/PlayerPlanet/atomvine"
+url: "https://github.com/PlayerPlanet/atomvine"
+keywords:
+  - copula
+  - vine copula
+  - pair copula construction
+  - dependence modelling
+  - exponential family
+  - tail dependence
+  - statistics
+  - Python
+  - C++

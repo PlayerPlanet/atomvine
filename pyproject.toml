@@ -1,0 +1,62 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "nanobind>=2.4"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "atomvine"
+version = "0.1.0"
+description = "Fast vine copulas from exponential-family pair copulas with tail atoms, with a pyvinecopulib-compatible API"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Konsta Kiirikki", email = "konsta.kiirikki@aalto.fi" }]
+keywords = ["copula", "vine copula", "dependence modelling", "exponential family", "statistics"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Scientific/Engineering :: Mathematics",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+  "Typing :: Typed",
+]
+dependencies = ["numpy>=1.23"]
+
+[project.optional-dependencies]
+pyvinecopulib = ["pyvinecopulib>=1.0"]
+test = ["pytest>=8", "scipy>=1.10"]
+bench = ["pyvinecopulib>=1.0", "scipy>=1.10"]
+
+[project.urls]
+Homepage = "https://github.com/PlayerPlanet/atomvine"
+Documentation = "https://github.com/PlayerPlanet/atomvine#readme"
+Issues = "https://github.com/PlayerPlanet/atomvine/issues"
+Changelog = "https://github.com/PlayerPlanet/atomvine/blob/main/CHANGELOG.md"
+Demo = "https://kiirikki.fi/lab/"
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+build-dir = "build/{wheel_tag}"
+wheel.packages = ["src/atomvine"]
+cmake.build-type = "Release"
+sdist.exclude = ["_origin", "paper", "benchmarks/out", ".github", "wasm/dist"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY"]
+
+[tool.cibuildwheel]
+build = "cp310-* cp311-* cp312-* cp313-* cp314-*"
+skip = "*-musllinux_i686 *-win32 *-manylinux_i686"
+test-extras = ["test"]
+test-command = "pytest {project}/tests -x -q"

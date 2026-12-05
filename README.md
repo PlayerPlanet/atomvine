@@ -1,0 +1,132 @@
+# atomvine
+
+[![CI](https://github.com/PlayerPlanet/atomvine/actions/workflows/ci.yml/badge.svg)](https://github.com/PlayerPlanet/atomvine/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/atomvine.svg)](https://pypi.org/project/atomvine/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+atomvine fits vine copulas with one flexible pair-copula family, ATOMS8, instead of picking a
+family for every edge. Each pair copula is an exponential family: Hermite polynomial terms up to
+total degree 8 for the body of the distribution, plus eight tail "atoms" (Clayton and Gumbel
+log-densities reflected into the four corners) for tail dependence. Fitting one pair is a
+convex problem solved by a few Newton steps, so a whole vine fits in about the time
+pyvinecopulib needs for a few edges.
+
+The Python interface follows [pyvinecopulib](https://github.com/vinecopulib/pyvinecopulib),
+and fitted models convert to pyvinecopulib objects.
+
+Try it in the browser: the pair-copula fit runs as WebAssembly on
+[kiirikki.fi/lab](https://kiirikki.fi/lab/).
+
+## Install
+
+```bash
+pip install atomvine
+```
+
+Wheels are built for CPython 3.10–3.14 on Linux (x86-64, aarch64), macOS (Intel, Apple
+silicon) and Windows (x86-64). The only runtime dependency is NumPy. To build from source you
+need a C++17 compiler and CMake; `pip install .` does the rest.
+
+## Use
+
+```python
+import numpy as np
+import atomvine as av
+
+x = np.random.default_rng(0).standard_normal((10_000, 5)).cumsum(axis=1)  # any data
+u = av.to_pseudo_obs(x)                       # ranks scaled into (0, 1)
+
+vine = av.Vinecop.from_data(u)                # Dissmann selection, all threads
+print(vine)                                   # <atomvine.Vinecop d=5, trunc_lvl=4, 520 parameters>
+
+vine.loglik(u)                                # log-likelihood
+vine.pdf(u[:5])                               # copula density
+w = vine.rosenblatt(u)                        # to independent uniforms and back
+u_new = vine.simulate(1_000, seeds=[1])       # sampling
+
+vine.matrix                                   # R-vine matrix, vinecopulib convention
+vine.get_pair_copula(0, 0)                    # an av.Bicop
+
+pv_vine = av.to_pyvinecopulib(vine)           # a pyvinecopulib.Vinecop (needs pyvinecopulib)
+```
+
+Options go in `FitControlsVinecop`:
+
+```python
+ctl = av.FitControlsVinecop(trunc_lvl=2, num_threads=4)  # fit two trees, rest independent
+vine = av.Vinecop.from_data(u, controls=ctl)
+```
+
+A single pair copula works the same way:
+
+```python
+b = av.Bicop.from_data(u[:, :2])
+b.hfunc1(u[:, :2])          # h(v | u), as in pyvinecopulib
+b.hinv1(u[:, :2])
+b.to_dict()                 # JSON-serialisable; Bicop.from_dict reads it back
+```
+
+### Coming from pyvinecopulib
+
+| pyvinecopulib | atomvine |
+| --- | --- |
+| `pv.Vinecop.from_data(u, controls=pv.FitControlsVinecop(...))` | `av.Vinecop.from_data(u, controls=av.FitControlsVinecop(...))` |
+| `pdf`, `loglik`, `aic`, `bic`, `rosenblatt`, `inverse_rosenblatt`, `simulate`/`sample` | same names |
+| `matrix`, `get_pair_copula(t, e)`, `trunc_lvl` | same names, same matrix convention |
+| `family_set=...` | not needed: every edge uses ATOMS8 |
+
+atomvine does not do family selection, discrete margins, or structures given in advance
+(`from_structure`). Convert a fitted model with `to_pyvinecopulib` when you need those tools.
+
+## How fast
+
+Fitting a vine selects a structure tree by tree; each tree fits every admissible pair and keeps
+a maximum spanning tree. atomvine makes each fit cheap:
+
+- The log-partition function is integrated on a fixed 48 × 48 Gauss–Legendre grid in normal
+  scores, so a Newton step costs the same whatever the sample size.
+- Data enter only through sufficient statistics, computed once per pair from rank tables.
+- Candidate pairs are fitted on all cores. The hot loops use AVX2/FMA kernels chosen at run
+  time, with a portable fallback.
+- h-functions come from 256 × 256 cumulative tables built once per pair copula.
+
+On a 10-core Intel Core Ultra 5 225 (Linux, AVX2), selecting and fitting a full vine for a
+Gaussian AR(1) copula with d = 10 and n = 100 000 takes **0.29 s** on 10 threads and 1.03 s on
+one. The AVX2 kernels are 1.5× faster than the portable ones.
+
+The full comparison with pyvinecopulib's `tll` and parametric families, with held-out
+log-likelihoods, is in [`benchmarks/`](benchmarks/) and in the white paper.
+
+## Accuracy, and its limits
+
+ATOMS8 is a smooth density with 52 parameters. In held-out log-likelihood it lands close to
+pyvinecopulib's nonparametric `tll` fits, usually within a few hundredths of a nat per
+observation, and somewhat below a parametric fit when the true families are in the parametric
+set. [`examples/quickstart.py`](examples/quickstart.py) runs that comparison on a heavy-tailed
+factor model. Two limits worth knowing:
+
+- Like every vine fitter, atomvine relies on the simplifying assumption. When conditional
+  dependence changes with the conditioning value, the vine misses it.
+- With one family, structure selection ranks edges by the ATOMS8 fit. On data with very strong
+  tail dependence, a parametric fit with the right family can choose a better structure.
+
+## Development
+
+```bash
+git clone https://github.com/PlayerPlanet/atomvine.git
+cd atomvine
+uv venv && uv pip install -e ".[test,pyvinecopulib]"
+uv run pytest
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The C++ core lives in `cpp/` and has no Python
+dependency; `src/atomvine/_core.cpp` binds it with nanobind.
+
+## Citing
+
+If you use atomvine in research, please cite it with the metadata in
+[CITATION.cff](CITATION.cff) (GitHub shows a "Cite this repository" button).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
