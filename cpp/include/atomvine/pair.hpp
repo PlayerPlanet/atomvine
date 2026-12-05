@@ -51,6 +51,14 @@ void atom_values(double u, double v, double* out);
 struct FitOptions {
     int max_iter = 50;
     double grad_tol = 1e-6;
+    /// Gaussian-prior penalty: parameter p gets (penalty / n) * w_p * theta_p^2 added to the
+    /// mean negative log-likelihood, with w_p = (j + k)^penalty_power for the Hermite term
+    /// He_j He_k and w_p = atom_weight for a tail atom. The penalty fades as n grows.
+    /// Defaults chosen by benchmarks/tune_penalty.py on copulas and seeds disjoint from the
+    /// benchmark suite.
+    double penalty = 3.0;
+    double penalty_power = 3.0;
+    double atom_weight = 1.0;
 };
 
 class PairCopula {

@@ -95,10 +95,24 @@ def fit_vine(method: str, u: np.ndarray, threads: int):
     return m, time.perf_counter() - t0
 
 
-def mean_loglik(m, u: np.ndarray) -> float:
-    if isinstance(m, av.Vinecop):
-        return float(np.mean(m.logpdf(u)))
-    return float(np.mean(np.log(np.maximum(m.pdf(u), 1e-300))))
+def log_density(m, u: np.ndarray) -> tuple[np.ndarray, int]:
+    """Log-density at u, and how many points gave a non-finite density.
+
+    pyvinecopulib occasionally returns NaN densities (seen with BB7 fits). Those points are
+    dropped from the mean and counted in the "nonfinite" column, so the paper can report them.
+    """
+    if isinstance(m, (av.Vinecop, av.Bicop)):
+        lf = m.logpdf(u)
+    else:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            lf = np.log(np.maximum(m.pdf(u), 1e-300))
+    ok = np.isfinite(lf)
+    return np.where(ok, lf, np.nan), int((~ok).sum())
+
+
+def mean_loglik(m, u: np.ndarray) -> tuple[float, int]:
+    lf, bad = log_density(m, u)
+    return float(np.nanmean(lf)), bad
 
 
 def suite_vine(log: Log, threads: int, quick: bool) -> None:
@@ -125,6 +139,7 @@ def suite_vine(log: Log, threads: int, quick: bool) -> None:
                         if key in log.done:
                             continue
                         m, secs = fit_vine(method, pseudo(u_train), threads)
+                        test_ll, bad = mean_loglik(m, u_test)
                         log.write(
                             {
                                 "key": key,
@@ -136,7 +151,8 @@ def suite_vine(log: Log, threads: int, quick: bool) -> None:
                                 "method": method,
                                 "threads": threads,
                                 "fit_s": secs,
-                                "test_ll": mean_loglik(m, u_test),
+                                "test_ll": test_ll,
+                                "nonfinite": bad,
                                 "truth_ll": truth,
                                 "npars": int(m.npars),
                             }
@@ -179,12 +195,11 @@ def suite_pair(log: Log, quick: bool) -> None:
                     if method == "atomvine":
                         m = av.Bicop.from_data(up)
                         secs = time.perf_counter() - t0
-                        lf = m.logpdf(ut)
                     else:
                         fs = [pv.BicopFamily.tll] if method == "pv-tll" else pv.parametric
                         m = pv.Bicop.from_data(up, controls=pv.FitControlsBicop(family_set=fs))
                         secs = time.perf_counter() - t0
-                        lf = np.log(np.maximum(m.pdf(ut), 1e-300))
+                    lf, bad = log_density(m, ut)
                     log.write(
                         {
                             "key": key,
@@ -194,7 +209,8 @@ def suite_pair(log: Log, quick: bool) -> None:
                             "seed": seed,
                             "method": method,
                             "fit_s": secs,
-                            "kl": float(np.mean(lt - lf)),
+                            "kl": float(np.nanmean(lt - lf)),
+                            "nonfinite": bad,
                             "chosen": None if method == "atomvine" else str(m.family),
                         }
                     )
@@ -243,7 +259,7 @@ def suite_dims(log: Log, threads: int, quick: bool) -> None:
                     "method": method,
                     "threads": threads,
                     "fit_s": secs,
-                    "test_ll": mean_loglik(m, ut),
+                    "test_ll": mean_loglik(m, ut)[0],
                     "truth_ll": truth,
                 }
             )

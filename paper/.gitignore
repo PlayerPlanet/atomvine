@@ -1,0 +1,34 @@
+# LaTeX build artifacts
+*.aux
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+*.lof
+*.lot
+*.nav
+*.snm
+*.vrb
+*.xdv
+*.dvi
+
+# biber / biblatex
+*.bbl-SAVE-ERROR
+*.run.xml
+
+# Keep .bbl OUT of git normally, but it is regenerated for arXiv by `make arxiv`.
+*.bbl
+
+# Build output
+main.pdf
+arxiv-submission/
+arxiv-submission.tar.gz
+
+# Editor / OS cruft
+*.swp
+.DS_Store

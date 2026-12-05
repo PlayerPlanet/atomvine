@@ -1,0 +1,43 @@
+% ===========================================================================
+% arxiv.sty -- a lightweight arXiv preprint style.
+%
+% Original, minimal implementation (MIT-licensed with the template). Provides
+% comfortable margins, a compact title block, a running header with the short
+% title, and a \keywords command. Load with \usepackage{arxiv} in main.tex.
+% ===========================================================================
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{arxiv}[2026/07/16 v1.0 minimal arXiv preprint style]
+
+\RequirePackage[letterpaper,margin=1in]{geometry}
+\RequirePackage{fancyhdr}
+\RequirePackage{titling}
+
+% --- spacing ---
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5\baselineskip}
+
+% --- title block ---
+\pretitle{\begin{center}\LARGE\bfseries}
+\posttitle{\par\end{center}\vskip 0.5em}
+\preauthor{\begin{center}\large}
+\postauthor{\par\end{center}}
+\predate{\begin{center}\normalsize}
+\postdate{\par\end{center}}
+
+% --- running headers ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Preprint}}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{%
+  \fancyhf{}%
+  \fancyfoot[C]{\small\thepage}%
+  \renewcommand{\headrulewidth}{0pt}%
+}
+
+% --- keywords command ---
+\providecommand{\keywords}[1]{%
+  \vspace{0.5em}\noindent\small\textbf{Keywords:} #1\par}
+
+\endinput

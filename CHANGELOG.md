@@ -16,6 +16,8 @@ First public release (alpha).
 - `Bicop`: ATOMS8 pair copula, an exponential family built from Hermite tensor terms in normal
   scores up to total degree 8 plus 8 tail atoms (the log-densities of Clayton(2) and Gumbel(2)
   copulas reflected into each corner).
+  - Fitting maximises a penalised likelihood: an n-scaled Gaussian prior, weighted by Hermite
+    degree, keeps small samples from overfitting (`FitControlsBicop.penalty`).
   - `fit`, `pdf`, `cdf`, `hfunc1`, `hfunc2`, `hinv1`, `hinv2`.
   - `simulate` and `sample`.
   - `loglik`, `aic`, `bic`.

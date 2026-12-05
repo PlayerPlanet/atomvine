@@ -26,9 +26,9 @@ classifiers = [
 dependencies = ["numpy>=1.23"]
 
 [project.optional-dependencies]
-pyvinecopulib = ["pyvinecopulib>=1.0"]
+pyvinecopulib = ["pyvinecopulib>=1.0; python_version>='3.11'"]
 test = ["pytest>=8", "scipy>=1.10"]
-bench = ["pyvinecopulib>=1.0", "scipy>=1.10"]
+bench = ["pyvinecopulib>=1.0; python_version>='3.11'", "scipy>=1.10", "matplotlib>=3.7"]
 
 [project.urls]
 Homepage = "https://github.com/PlayerPlanet/atomvine"
@@ -50,6 +50,7 @@ addopts = "-ra"
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["*.md"]
 target-version = "py310"
 
 [tool.ruff.lint]
@@ -60,3 +61,7 @@ build = "cp310-* cp311-* cp312-* cp313-* cp314-*"
 skip = "*-musllinux_i686 *-win32 *-manylinux_i686"
 test-extras = ["test"]
 test-command = "pytest {project}/tests -x -q"
+
+[tool.cibuildwheel.macos.environment]
+# nanobind uses C++17 aligned new/delete, available from macOS 10.14.
+MACOSX_DEPLOYMENT_TARGET = "10.14"

@@ -17,10 +17,20 @@ class FitControlsBicop:
         Maximum number of damped Newton iterations.
     grad_tol:
         Stop when the largest gradient entry falls below this value.
+    penalty:
+        Strength ``lambda`` of the small-sample penalty. The fit maximises the mean
+        log-likelihood minus ``(lambda / n) * sum_p w_p * theta_p**2``, a Gaussian prior on the
+        natural parameters, so the penalty fades as ``n`` grows. ``0`` gives the plain
+        maximum-likelihood fit, which overfits below a few thousand observations.
+    penalty_power:
+        The Hermite term ``He_j(z_u) He_k(z_v)`` gets weight ``w = (j + k) ** penalty_power``,
+        so rougher terms are shrunk harder. Tail atoms get weight 1.
     """
 
     max_iter: int = 50
     grad_tol: float = 1e-6
+    penalty: float = 3.0
+    penalty_power: float = 3.0
 
     def _to_core(self) -> _core.FitOptions:
         if self.max_iter < 1:
@@ -30,6 +40,10 @@ class FitControlsBicop:
         o = _core.FitOptions()
         o.max_iter = int(self.max_iter)
         o.grad_tol = float(self.grad_tol)
+        if self.penalty < 0 or self.penalty_power < 0:
+            raise ValueError("penalty and penalty_power must be non-negative")
+        o.penalty = float(self.penalty)
+        o.penalty_power = float(self.penalty_power)
         return o
 
 
@@ -44,7 +58,7 @@ class FitControlsVinecop(FitControlsBicop):
         truncation level are independence copulas.
     num_threads:
         Worker threads for fitting candidate pairs; ``0`` uses every hardware thread.
-    max_iter, grad_tol:
+    max_iter, grad_tol, penalty, penalty_power:
         Passed to every pair-copula fit (see :class:`FitControlsBicop`).
     """
 

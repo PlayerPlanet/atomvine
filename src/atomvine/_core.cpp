@@ -55,7 +55,10 @@ NB_MODULE(_core, m) {
     nb::class_<FitOptions>(m, "FitOptions")
         .def(nb::init<>())
         .def_rw("max_iter", &FitOptions::max_iter)
-        .def_rw("grad_tol", &FitOptions::grad_tol);
+        .def_rw("grad_tol", &FitOptions::grad_tol)
+        .def_rw("penalty", &FitOptions::penalty)
+        .def_rw("penalty_power", &FitOptions::penalty_power)
+        .def_rw("atom_weight", &FitOptions::atom_weight);
 
     nb::class_<PairCopula>(m, "PairCopula")
         .def(nb::init<std::vector<double>, double>(), nb::arg("parameters"), nb::arg("log_normalizer"))

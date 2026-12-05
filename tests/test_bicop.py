@@ -114,3 +114,22 @@ def test_aic_bic(fitted):
     b, u = fitted
     assert b.aic(u) == pytest.approx(-2 * b.loglik(u) + 2 * 52)
     assert b.bic(u) > b.aic(u)
+
+
+def test_penalty_helps_small_samples():
+    rng = np.random.default_rng(11)
+    z = rng.multivariate_normal([0, 0], [[1, 0.5], [0.5, 1]], size=300)
+    u = av.to_pseudo_obs(z)
+    ut = gaussian_pairs(20_000, 0.5, seed=12)
+    truth = np.mean(gaussian_logc(ut, 0.5))
+    pen = av.Bicop.from_data(u)
+    mle = av.Bicop.from_data(u, controls=av.FitControlsBicop(penalty=0.0))
+    kl_pen = truth - np.mean(pen.logpdf(ut))
+    kl_mle = truth - np.mean(mle.logpdf(ut))
+    assert kl_pen < 0.03
+    assert kl_pen < kl_mle
+
+
+def test_penalty_validation():
+    with pytest.raises(ValueError):
+        av.FitControlsBicop(penalty=-1.0)._to_core()

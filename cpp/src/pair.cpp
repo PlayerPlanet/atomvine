@@ -299,6 +299,14 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     }
 
     // ---- damped Newton on the concave log-likelihood ----
+    // Per-parameter ridge: a tiny fixed floor plus the n-scaled Gaussian-prior penalty.
+    std::vector<double> ridge(PF, RIDGE);
+    if (opts.penalty > 0.0) {
+        const double scale = opts.penalty / static_cast<double>(n);
+        for (int p = 0; p < P0; ++p)
+            ridge[p] += scale * std::pow(static_cast<double>(M.ij[p] + M.ik[p]), opts.penalty_power);
+        for (int p = P0; p < PF; ++p) ridge[p] += scale * opts.atom_weight;
+    }
     std::vector<double> theta(PF, 0.0), grad(PF), mu(PF), step(PF), th_new(PF);
     std::vector<double> s(NG), e(NG), H(static_cast<std::size_t>(PF) * PF), L(static_cast<std::size_t>(PF) * PF);
     std::vector<float> As(static_cast<std::size_t>(NG) * PP), Cf(static_cast<std::size_t>(PP) * PP),
@@ -320,11 +328,11 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
         Aout = std::log(Z) + mx;
         double rr = 0.0, dot = 0.0;
         for (int p = 0; p < PF; ++p) {
-            rr += th[p] * th[p];
+            rr += ridge[p] * th[p] * th[p];
             dot += th[p] * mhat[p];
         }
         for (int i = 0; i < NG; ++i) e[i] /= Z;
-        return Aout - dot + RIDGE * rr;
+        return Aout - dot + rr;
     };
     double f0 = objective(theta, A);
     int iters = 0;
@@ -337,7 +345,7 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
         }
         double gmax = 0.0;
         for (int p = 0; p < PF; ++p) {
-            grad[p] = mu[p] - mhat[p] + 2.0 * RIDGE * theta[p];
+            grad[p] = mu[p] - mhat[p] + 2.0 * ridge[p] * theta[p];
             gmax = std::max(gmax, std::fabs(grad[p]));
         }
         if (gmax < opts.grad_tol) break;
@@ -352,7 +360,7 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
             for (int j = 0; j < PF; ++j)
                 H[static_cast<std::size_t>(i) * PF + j] =
                     static_cast<double>(Cf[static_cast<std::size_t>(i) * PP + j]) - mu[i] * mu[j];
-        for (int p = 0; p < PF; ++p) H[static_cast<std::size_t>(p) * PF + p] += 2.0 * RIDGE + 1e-10;
+        for (int p = 0; p < PF; ++p) H[static_cast<std::size_t>(p) * PF + p] += 2.0 * ridge[p] + 1e-10;
         std::memcpy(L.data(), H.data(), sizeof(double) * PF * PF);
         bool ok = true;
         for (int j = 0; j < PF && ok; ++j) {  // Cholesky, lower triangle

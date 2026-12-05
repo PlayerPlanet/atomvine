@@ -20,9 +20,8 @@ train, test = u[: n // 2], u[n // 2 :]
 
 t0 = time.perf_counter()
 vine = av.Vinecop.from_data(train)
-print(
-    f"atomvine   fit {time.perf_counter() - t0:6.2f} s   test loglik/n {vine.loglik(test) / len(test):.4f}"
-)
+secs = time.perf_counter() - t0
+print(f"atomvine   fit {secs:6.2f} s   test loglik/n {vine.loglik(test) / len(test):.4f}")
 print(vine)
 print("R-vine matrix:\n", vine.matrix)
 

@@ -1,0 +1,50 @@
+\documentclass[11pt]{article}
+
+% ---------------------------------------------------------------------------
+% atomvine: Fast Vine Copulas from Exponential-Family Pair Copulas with Tail Atoms
+% Konsta Kiirikki <konsta.kiirikki@aalto.fi>
+% arXiv primary category: stat.CO
+% ---------------------------------------------------------------------------
+
+\usepackage{arxiv}
+
+% Base packages and custom macros (edit preamble.tex).
+\input{preamble}
+
+% ---- bibliography backend -------------------------------------------------
+
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref}
+
+% cleveref must be loaded last (after hyperref).
+\usepackage[capitalize]{cleveref}
+
+% ---- front matter ---------------------------------------------------------
+\title{ atomvine: Fast Vine Copulas from Exponential-Family Pair Copulas with Tail Atoms }
+\author{ Konsta Kiirikki \\ Aalto University \\ \texttt{ konsta.kiirikki@aalto.fi } }
+\date{ 2026 }
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+  Write the abstract here. State the problem, the contribution, and the
+  headline result in a few sentences.
+\end{abstract}
+
+\input{sections/introduction}
+\input{sections/background}
+\input{sections/method}
+\input{sections/experiments}
+\input{sections/conclusion}
+
+% ---- bibliography ---------------------------------------------------------
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+
+\appendix
+\input{sections/appendix}
+
+\end{document}

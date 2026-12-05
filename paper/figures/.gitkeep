@@ -1,0 +1,3 @@
+Place figure assets (PDF/PNG/JPG) here.
+Referenced via \includegraphics{name}; the figures/ path is registered by
+\graphicspath in preamble.tex, so no directory prefix is needed.
