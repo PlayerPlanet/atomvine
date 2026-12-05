@@ -10,6 +10,7 @@
 // normal-score space for A(theta) and its derivatives.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -66,6 +67,10 @@ public:
     PairCopula() = default;
     /// Rebuild from stored parameters (52 natural parameters and the log-normaliser).
     PairCopula(std::vector<double> theta, double log_normalizer);
+    PairCopula(const PairCopula& o);
+    PairCopula(PairCopula&& o) noexcept;
+    PairCopula& operator=(const PairCopula& o);
+    PairCopula& operator=(PairCopula&& o) noexcept;
 
     /// Fit to n pseudo-observations. z arrays are Phi^{-1} of u and v; pass nullptr to compute.
     static PairCopula fit(const double* u, const double* v, std::size_t n,
@@ -114,7 +119,11 @@ private:
     std::vector<double> theta_;
     double A_ = 0.0, ll_ = 0.0;
     int iters_ = 0;
-    mutable std::shared_ptr<const Tables> tables_;  // built once, then read-only
+    // h-function tables, built once on first use and read-only afterwards. tables_ owns them;
+    // tables_ptr_ is what readers load, because loading an atomic raw pointer is free, while
+    // std::atomic_load on a shared_ptr takes a lock and contends across threads.
+    mutable std::shared_ptr<const Tables> tables_;
+    mutable std::atomic<const Tables*> tables_ptr_{nullptr};
 };
 
 /// Linear interpolation of a cumulative table along `run`, across neighbouring `cond` columns.

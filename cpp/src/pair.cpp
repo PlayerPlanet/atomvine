@@ -126,17 +126,31 @@ Model build_model() {
 
 double norm_cdf(double z) { return 0.5 * std::erfc(-z / std::sqrt(2.0)); }
 
+// Acklam's rational approximation (relative error ~1e-7) refined by one Halley step on
+// norm_cdf, which brings it to about 1e-15. The upper half uses the symmetry
+// Phi^{-1}(u) = -Phi^{-1}(1 - u), so the Halley residual never suffers cancellation near 1.
 double norm_quantile(double u) {
     u = std::clamp(u, 1e-12, 1.0 - 1e-12);
-    double p = std::min(u, 1.0 - u);
-    double t = std::sqrt(-2.0 * std::log(p));
-    double z = t - (2.30753 + 0.27061 * t) / (1.0 + 0.99229 * t + 0.04481 * t * t);
-    if (u < 0.5) z = -z;
-    for (int it = 0; it < 4; ++it) {
-        double f = std::exp(-0.5 * z * z) / std::sqrt(2.0 * PI);
-        z -= (norm_cdf(z) - u) / f;
+    const bool upper = u > 0.5;
+    const double p = upper ? 1.0 - u : u;
+    double x;
+    if (p < 0.02425) {
+        const double q = std::sqrt(-2.0 * std::log(p));
+        x = (((((-7.784894002430293e-03 * q - 3.223964580411365e-01) * q - 2.400758277161838e+00) * q -
+               2.549732539343734e+00) * q + 4.374664141464968e+00) * q + 2.938163982698783e+00) /
+            ((((7.784695709041462e-03 * q + 3.224671290700398e-01) * q + 2.445134137142996e+00) * q +
+              3.754408661907416e+00) * q + 1.0);
+    } else {
+        const double q = p - 0.5, r = q * q;
+        x = (((((-3.969683028665376e+01 * r + 2.209460984245205e+02) * r - 2.759285104469687e+02) * r +
+               1.383577518672690e+02) * r - 3.066479806614716e+01) * r + 2.506628277459239e+00) * q /
+            (((((-5.447609879822406e+01 * r + 1.615858368580409e+02) * r - 1.556989798598866e+02) * r +
+               6.680131188771972e+01) * r - 1.328068155111930e+01) * r + 1.0);
     }
-    return z;
+    const double e = norm_cdf(x) - p;
+    const double w = e * std::sqrt(2.0 * PI) * std::exp(0.5 * x * x);
+    x -= w / (1.0 + 0.5 * x * w);
+    return upper ? -x : x;
 }
 
 const Model& Model::get() {
@@ -436,11 +450,45 @@ double PairCopula::logpdf(double u, double v) const {
     return logpdf_z(u, v, norm_quantile(u), norm_quantile(v));
 }
 
+PairCopula::PairCopula(const PairCopula& o)
+    : theta_(o.theta_), A_(o.A_), ll_(o.ll_), iters_(o.iters_) {
+    if (o.tables_ptr_.load(std::memory_order_acquire)) {
+        tables_ = o.tables_;
+        tables_ptr_.store(tables_.get(), std::memory_order_release);
+    }
+}
+
+PairCopula::PairCopula(PairCopula&& o) noexcept
+    : theta_(std::move(o.theta_)), A_(o.A_), ll_(o.ll_), iters_(o.iters_),
+      tables_(std::move(o.tables_)) {
+    tables_ptr_.store(tables_.get(), std::memory_order_release);
+    o.tables_ptr_.store(nullptr, std::memory_order_release);
+}
+
+PairCopula& PairCopula::operator=(const PairCopula& o) {
+    if (this != &o) {
+        PairCopula tmp(o);
+        *this = std::move(tmp);
+    }
+    return *this;
+}
+
+PairCopula& PairCopula::operator=(PairCopula&& o) noexcept {
+    if (this != &o) {
+        theta_ = std::move(o.theta_);
+        A_ = o.A_;
+        ll_ = o.ll_;
+        iters_ = o.iters_;
+        tables_ = std::move(o.tables_);
+        tables_ptr_.store(tables_.get(), std::memory_order_release);
+        o.tables_ptr_.store(nullptr, std::memory_order_release);
+    }
+    return *this;
+}
+
 const PairCopula::Tables& PairCopula::tables() const {
-    if (auto t = std::atomic_load(&tables_)) return *t;
-    static std::mutex mtx;
-    std::lock_guard<std::mutex> lock(mtx);
-    if (auto t = std::atomic_load(&tables_)) return *t;
+    if (const Tables* t = tables_ptr_.load(std::memory_order_acquire)) return *t;
+    // Build without holding a lock, so different copulas build their tables in parallel.
 
     const Model& M = Model::get();
     auto T = std::make_shared<Tables>();
@@ -496,9 +544,14 @@ const PairCopula::Tables& PairCopula::tables() const {
     }
     const double tot = T->cdf.back();
     for (double& x : T->cdf) x /= tot;
-    std::shared_ptr<const Tables> done = T;
-    std::atomic_store(&tables_, done);
-    return *done;
+    // Install under a lock; if another thread installed tables for this copula first, keep
+    // theirs (identical) and drop ours.
+    static std::mutex install;
+    std::lock_guard<std::mutex> lock(install);
+    if (const Tables* t = tables_ptr_.load(std::memory_order_acquire)) return *t;
+    tables_ = std::move(T);
+    tables_ptr_.store(tables_.get(), std::memory_order_release);
+    return *tables_;
 }
 
 const std::vector<double>& PairCopula::density_grid() const { return tables().dens; }

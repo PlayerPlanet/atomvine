@@ -82,9 +82,15 @@ def fmt_time(s: float) -> str:
 
 
 def fmt_n(n: int) -> str:
-    return {500: "500", 1000: "$10^3$", 2000: "2000", 10_000: "$10^4$", 100_000: "$10^5$"}.get(
-        n, str(n)
-    )
+    return {
+        300: "300",
+        500: "500",
+        1000: "$10^3$",
+        2000: "2000",
+        3000: "3000",
+        10_000: "$10^4$",
+        100_000: "$10^5$",
+    }.get(n, str(n))
 
 
 # ---- pair suite -------------------------------------------------------------------------
@@ -303,10 +309,33 @@ def scaling_outputs(rows_t, rows_k, rows_d, fig_dir: Path, macros: list[str]) ->
     return "\n".join(lines)
 
 
+def tune_outputs(path: Path, macros: list[str]) -> str:
+    """Mean KL (milli-nats) over the tuning copulas for no penalty and a few settings."""
+    if not path.exists():
+        return ""
+    kl = defaultdict(list)
+    for r in load(path):
+        kl[(r["lam"], r["q"], r["n"])].append(r["kl"])
+    ns = sorted({k[2] for k in kl})
+    show = [(0.0, 0.0), (3.0, 1.0), (3.0, 2.0), (3.0, 3.0), (10.0, 3.0)]
+    lines = []
+    for lam, q in show:
+        if (lam, q, ns[0]) not in kl:
+            continue
+        head = "none" if lam == 0 else f"$\\lambda={lam:g},\\ q={q:g}$"
+        cells = [f"{np.mean(kl[(lam, q, n)]) * 1000:.1f}" for n in ns]
+        if (lam, q) == (3.0, 3.0):
+            head += " (default)"
+        lines.append(" & ".join([head, *cells]) + r" \\")
+    macros.append("\\newcommand{\\TuneNs}{" + " & ".join(fmt_n(n) for n in ns) + "}")
+    return "\n".join(lines)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("results", type=Path)
     ap.add_argument("--paper", type=Path, default=Path("paper"))
+    ap.add_argument("--tune", type=Path, default=Path("benchmarks/out/tune.jsonl"))
     a = ap.parse_args()
     rows = load(a.results)
     by = defaultdict(list)
@@ -329,6 +358,7 @@ def main() -> None:
     (gen / "dims_table.tex").write_text(
         scaling_outputs(by["threads"], by["kernels"], by["dims"], fig_dir, macros) + "\n"
     )
+    (gen / "tune_table.tex").write_text(tune_outputs(a.tune, macros) + "\n")
     (gen / "results.tex").write_text("\n".join(macros) + "\n")
     counts = {k: len(v) for k, v in by.items()}
     print("rows per suite:", counts)

@@ -55,10 +55,10 @@ def test_hfunc_inverse_roundtrip(fitted):
     u = rng.uniform(0.02, 0.98, (500, 2))
     p = b.hfunc1(u)
     back = b.hinv1(np.column_stack([u[:, 0], p]))
-    np.testing.assert_allclose(back, u[:, 1], atol=2e-3)
+    np.testing.assert_allclose(back, u[:, 1], atol=1e-8)
     p2 = b.hfunc2(u)
     back2 = b.hinv2(np.column_stack([p2, u[:, 1]]))
-    np.testing.assert_allclose(back2, u[:, 0], atol=2e-3)
+    np.testing.assert_allclose(back2, u[:, 0], atol=1e-8)
 
 
 def test_hfunc_is_conditional_cdf(fitted):
