@@ -24,6 +24,8 @@ First public release (alpha).
   - `to_dict` and `from_dict` for serialization.
 - `Vinecop`: vine copula built from ATOMS8 pair copulas.
   - Structure selection with Dissmann's algorithm, with optional truncation.
+  - Per-edge choice of the independence copula by AIC or BIC on the penalised fit's effective
+    degrees of freedom (`FitControlsVinecop.selection_criterion`, `Bicop.edf`).
   - `logpdf`, `pdf`, `loglik`.
   - `rosenblatt` and `inverse_rosenblatt`.
   - `simulate` and `sample`.

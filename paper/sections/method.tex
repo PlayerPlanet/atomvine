@@ -31,10 +31,9 @@ to $[\Phi(-3.5), \Phi(3.5)]$. Clipping makes every sufficient statistic bounded,
 $A(\vect\theta)$ is finite for every $\vect\theta$ and the natural parameter space is all of
 $\R^{52}$.
 
-The atoms make tail dependence cheap. A Clayton or Gumbel atom with weight $\beta_a$
-multiplies the density by $c^{\mathrm{Cl}}(u,v)^{\beta_a}$ (up to standardisation), so a single
-parameter moves mass into a corner along the shape of a known tail-dependent copula; the
-polynomial part would need high degrees to do the same.
+An atom with weight $\beta_a$ multiplies the density by a power of a tail-dependent copula
+density, so one parameter moves mass into a corner that the polynomial part would need high
+degrees to reach.
 
 \subsection{Log-partition by fixed quadrature}
 The log-partition function is
@@ -121,7 +120,7 @@ order $1/256$.
 \section{Fitting vines}
 \label{sec:vine}
 
-atomvine follows the Di\ss mann algorithm (\cref{sec:background}) with three changes that
+atomvine follows the Di\ss mann algorithm (\cref{sec:background}) with four changes that
 exploit the cost structure of ATOMS8.
 
 \paragraph{Fit every candidate, weight by log-likelihood.}
@@ -130,6 +129,18 @@ uses the fitted mean log-likelihood as the edge weight in Kruskal's maximum span
 \citep{kruskal1956}, instead of $|\hat\tau|$. The weight then measures the dependence the
 pair copula actually captures, including non-monotone dependence that Kendall's tau misses.
 The fitted copulas of the kept edges are reused, so the tree costs no extra fits.
+
+\paragraph{Independence by AIC.}
+Once a tree is chosen, each kept edge compares its fit with the independence copula. The
+penalised fit does not use all 52 parameters: its effective degrees of freedom are
+$\mathrm{edf} = \operatorname{tr}\big((H + 2R)^{-1} H\big)$, with $H = \nabla^2 A$ the Fisher
+information at the optimum and $R = \mathrm{diag}(r_p)$, which costs one more Hessian and
+Cholesky factorisation per fit. The edge becomes the independence copula if
+$n\,\hat\ell \le \mathrm{edf}$, where $\hat\ell$ is its fitted mean log-likelihood (AIC; BIC
+replaces $\mathrm{edf}$ by $\tfrac12 \mathrm{edf}\log n$). Without this step every pair of a deep tree carries a small
+fitting error, and in high dimensions there are thousands of such pairs: on a 50-dimensional
+Gaussian AR(1) vine with $n=10^4$ the held-out KL gap falls from 1.98 to 0.054 nats, the value
+reached by truncating after the first tree, which is the true structure.
 
 \paragraph{Shared rank tables.}
 Every column of pseudo-observations, in every tree, is kept as ranks on the common grid
@@ -145,7 +156,5 @@ The candidate fits of a tree are independent and run on a thread pool; the data 
 fit is vectorised. Above the truncation level, edges are completed with independence copulas,
 so a vine truncated at level $k$ costs $k$ trees of fits and still has a valid structure matrix.
 
-The selected vine is stored as an R-vine matrix in vinecopulib's convention, so pyvinecopulib
-accepts it unchanged. The log-density, Rosenblatt transform and its inverse follow the standard
-recursions over that matrix \citep{czado2019}; simulation is the inverse Rosenblatt transform
-of independent uniforms.
+The vine is stored as an R-vine matrix in vinecopulib's convention; the log-density and the
+Rosenblatt transform and its inverse follow the standard recursions \citep{czado2019}.
