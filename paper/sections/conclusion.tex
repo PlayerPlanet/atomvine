@@ -30,8 +30,9 @@ Discrete or mixed margins are not supported.
 
 atomvine replaces family selection in vine copulas with one exponential-family pair copula
 whose fit costs a single pass over the data and a handful of $52\times52$ Newton steps. In our
-benchmarks that makes vine selection one to two orders of magnitude faster than pyvinecopulib,
-with held-out accuracy at or above its nonparametric fits, which makes vines cheap enough to
-refit inside bootstraps, rolling windows and simulation studies. The code, benchmark harness and
-raw results are at \url{https://github.com/PlayerPlanet/atomvine} under the MIT license, and the
-package installs with \texttt{pip install atomvine}.
+benchmarks that makes vine selection about two orders of magnitude faster than parametric
+selection in pyvinecopulib, and up to two orders faster than its nonparametric fits on large
+samples, with held-out accuracy above the nonparametric fits everywhere. That makes vines cheap
+enough to refit inside bootstraps, rolling windows and simulation studies. The code, benchmark
+harness and raw results are at \url{https://github.com/PlayerPlanet/atomvine} under the MIT
+license.

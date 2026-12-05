@@ -1,1 +1,27 @@
-\todo{discussion from final results}
+atomvine's held-out KL gap is smaller than that of \texttt{tll} in all 24 settings where both
+were run. The difference is largest in small samples and high dimensions: at $d=20$, $n=10^3$,
+\texttt{tll} is 5.36 nats from the truth on the Gaussian AR(1) model, against 0.13 for atomvine.
+There, most of the 190 pairs are conditionally independent, and per-edge independence by AIC
+(\cref{sec:vine}) is what keeps their fitting noise out of the model.
+
+Against parametric selection the result depends on the model. On the Gaussian AR(1) vine, whose
+true pair copulas are all one-parameter Gaussians from pyvinecopulib's library, the parametric
+fit is best in seven of the eight settings where it ran, though atomvine is never far behind (0.010 against 0.003
+nats at $d=10$, $n=10^4$). On the random parametric R-vine, whose families are also in the
+library, atomvine has the smallest gap in six of the eight settings where all three ran, including every
+setting with $n\ge10^4$. On the non-simplified mixture it is best in all eight. On these two models the gaps of
+all three methods level off as $n$ grows. For the mixture this is expected, since no
+simplified vine is correct. For the R-vine it points at the greedy structure selection, shared
+by all three methods, rather than at the pair fits. We have not separated the two effects
+further.
+
+atomvine's fit time stays between 25\,ms and 1.1\,s across the whole grid and grows slowly with
+$n$, because each candidate costs one pass over the data plus a fixed Newton solve. The time of
+\texttt{tll} grows in proportion to $n$, reaching 21--28\,s at $d=10$, $n=10^5$, where the
+parametric fit takes 130--218\,s. Across all settings atomvine is
+\SpeedupMedianpvtll$\times$ faster than \texttt{tll} in the median (up to
+\SpeedupMaxpvtll$\times$) and \SpeedupMedianpvparametric$\times$ faster than parametric
+selection (\SpeedupMinpvparametric$\times$ to \SpeedupMaxpvparametric$\times$). The exception is
+small samples: at $n=10^3$, \texttt{tll} is about as fast at $d=5$ and up to 1.7 times faster
+at $d\ge10$, because there the fixed Newton cost of each of atomvine's candidate fits outweighs the
+data pass.

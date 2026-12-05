@@ -151,8 +151,9 @@ def pair_outputs(rows, fig_dir: Path, macros: list[str]) -> str:
             time_cells.append(fmt_time(float(np.median(t))) if t else "--")
     lines.append(r"\midrule")
     lines.append(" & ".join(time_cells) + r" \\")
-    macros.append(f"\\newcommand{{\\PairNlarge}}{{{fmt_n(n_show[-1])}}}")
-    macros.append(f"\\newcommand{{\\PairNsmall}}{{{fmt_n(n_show[0])}}}")
+    # \ensuremath, so the macros work both in text and inside $...$.
+    for name, n_val in (("PairNlarge", n_show[-1]), ("PairNsmall", n_show[0])):
+        macros.append(f"\\newcommand{{\\{name}}}{{\\ensuremath{{{fmt_n(n_val).strip('$')}}}}}")
     for n in ns:
         for m in METHODS:
             t = tim.get((n, m))
@@ -179,6 +180,11 @@ DGP_LABEL = {
     "param-vine": "Random parametric R-vine",
     "gauss-mixture": "Gaussian mixture (non-simplified)",
 }
+DGP_SHORT = {
+    "gauss-ar1": "Gaussian AR(1)",
+    "param-vine": "parametric R-vine",
+    "gauss-mixture": "Gaussian mixture",
+}
 
 
 def vine_outputs(rows, fig_dir: Path, macros: list[str]) -> str:
@@ -188,33 +194,39 @@ def vine_outputs(rows, fig_dir: Path, macros: list[str]) -> str:
         k = (r["dgp"], r["d"], r["n"], r["method"])
         gap[k].append(r["truth_ll"] - r["test_ll"])
         tim[k].append(r["fit_s"])
+    # One row per (d, n): fit time (median over all models and replications), then the KL gap
+    # of each method for each model side by side.
     lines = []
     speedups = []
-    for dgp in DGP_LABEL:
-        settings = sorted({(k[1], k[2]) for k in gap if k[0] == dgp})
-        if not settings:
-            continue
-        lines.append(f"\\multicolumn{{8}}{{l}}{{\\emph{{{DGP_LABEL[dgp]}}}}} \\\\")
-        for d, n in settings:
-            cells = [str(d), fmt_n(n)]
+    dgps = [g for g in DGP_LABEL if any(k[0] == g for k in gap)]
+    settings = sorted({(k[1], k[2]) for k in gap})
+    for d, n in settings:
+        cells = [str(d), fmt_n(n)]
+        for m in METHODS:
+            t = [x for g in dgps for x in tim.get((g, d, n, m), [])]
+            cells.append(fmt_time(float(np.median(t))) if t else "--")
+        for dgp in dgps:
             vals = {m: np.mean(gap[(dgp, d, n, m)]) for m in METHODS if gap.get((dgp, d, n, m))}
             best = min(vals.values()) if vals else None
-            for m in METHODS:
-                t = tim.get((dgp, d, n, m))
-                cells.append(fmt_time(float(np.median(t))) if t else "--")
             for m in METHODS:
                 if m not in vals:
                     cells.append("--")
                     continue
-                s = f"{vals[m]:.3f}"
+                s = f"{vals[m]:.3f}" if vals[m] < 1 else f"{vals[m]:.2f}"
                 cells.append(f"\\textbf{{{s}}}" if np.isclose(vals[m], best) else s)
-            lines.append(" & ".join(cells) + r" \\")
             ta = tim.get((dgp, d, n, "atomvine"))
             for m in ("pv-tll", "pv-parametric"):
                 tm = tim.get((dgp, d, n, m))
                 if ta and tm:
                     speedups.append((m, float(np.median(tm)) / float(np.median(ta))))
-        lines.append(r"\addlinespace")
+        lines.append(" & ".join(cells) + r" \\")
+        if n == max(nn for dd, nn in settings if dd == d) and d != settings[-1][0]:
+            lines.append(r"\addlinespace")
+    macros.append(
+        "\\newcommand{\\VineDGPHeads}{"
+        + " & ".join(f"\\multicolumn{{3}}{{c}}{{{DGP_SHORT[g]}}}" for g in dgps)
+        + "}"
+    )
     for m in ("pv-tll", "pv-parametric"):
         s = [x for mm, x in speedups if mm == m]
         if s:

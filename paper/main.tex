@@ -45,13 +45,16 @@ eight tail ``atoms'', the log-densities of Clayton and Gumbel copulas reflected 
 corners. The log-partition function is computed on a fixed quadrature grid, so a fit is one
 pass over the data for the sufficient statistics followed by a few Newton steps whose cost
 does not depend on the sample size. A degree-weighted Gaussian prior that fades as $1/n$ keeps
-small samples from overfitting. Candidate edges are fitted in parallel from shared rank tables
-with runtime-dispatched AVX2 kernels. Against pyvinecopulib on simulated data, atomvine selects
-and fits vines \SpeedupMedianpvtll$\times$ faster than nonparametric \texttt{tll} fits
-(median; up to \SpeedupMaxpvtll$\times$) and \SpeedupMedianpvparametric$\times$ faster than
-parametric family selection, with held-out log-likelihood that is better than \texttt{tll} in
-every setting we ran and close to a parametric fit that contains the true families. The
-package mirrors the pyvinecopulib interface and converts fitted models to it.
+small samples from overfitting, and each vine edge falls back to independence when AIC, counted
+with the penalised fit's effective degrees of freedom, says so. Candidate edges are fitted in
+parallel from shared rank tables with runtime-dispatched AVX2 kernels. Against pyvinecopulib
+on simulated vines in up to 20 dimensions, atomvine is \SpeedupMedianpvtll$\times$ faster than
+nonparametric \texttt{tll} fits in the median (up to \SpeedupMaxpvtll$\times$ at large $n$)
+and \SpeedupMedianpvparametric$\times$ faster than parametric family selection. Its held-out
+log-likelihood is better than that of \texttt{tll} in every setting, and better than parametric
+selection on a random parametric vine and a non-simplified model once $n\ge10^4$; parametric
+selection is more accurate on a Gaussian vine, whose pair copulas are all in its library. The package mirrors the
+pyvinecopulib interface and converts fitted models to it.
 \end{abstract}
 \keywords{vine copula, pair-copula construction, exponential family, density estimation,
 statistical software}

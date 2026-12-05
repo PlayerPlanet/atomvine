@@ -1,1 +1,10 @@
-\todo{discussion from final results}
+A full fit of the 10-dimensional vine at $n=10^5$ takes \ThreadsOne{} on one thread and
+\ThreadsMax{} on \ThreadsMaxN{}, a speed-up of \ThreadsSpeedup. Scaling flattens beyond eight
+threads: trees are processed one after another, the later trees have few candidates to share
+out, and the $h$-transforms between trees are partly memory-bound. The AVX2 kernels make the same
+fit \KernSpeedup{} times faster than the portable kernels (\KernAVX{} against \KernGeneric{}).
+In large dimensions (\cref{fig:scaling}, right), atomvine selects and fits a 100-dimensional
+vine, with 4950 candidate pairs in the first tree alone, in \DimsatomvineOZZ{}, and its KL gap
+grows only from 0.024 to 0.107 nats between $d=25$ and $d=100$. Without per-edge independence
+the gap at $d=50$ is 1.98 nats (\cref{sec:vine}); \texttt{tll} reaches 7.25 nats there, after
+\DimspvtllFZ.

@@ -1,1 +1,16 @@
-\todo{discussion from final results}
+atomvine is closer to the truth than \texttt{tll} for every copula at both sample sizes in
+\cref{tab:pair}, usually by a factor of between two and seven. The gap is largest for the
+tail-dependent copulas: for Clayton at $n=\PairNsmall$ the KL divergence is
+\PairKLclaytonatomvineTZZZ{} milli-nats against \PairKLclaytonpvtllTZZZ{} for \texttt{tll},
+whose kernel smoothing flattens the corner peak that a Clayton atom captures with one
+parameter. Frank is the hardest case for ATOMS8 (\PairKLfrankatomvineTZZZ{} against
+\PairKLfrankpvtllTZZZ{}): it has no tails for an atom to match, and the penalised polynomial
+part approaches its shape slowly. The parametric fit, which can select the true family, is best
+almost everywhere, as it should be. The price of not knowing the family stays small, though:
+for Clayton at $n=10^4$ atomvine is \PairKLclaytonatomvineOZZZZ{} milli-nats from the truth
+against \PairKLclaytonpvparametricOZZZZ{} for the parametric fit. atomvine's fit time grows
+only through its one data pass: the median is \PairTimeatomvineFZZ{} at $n=500$ and
+\PairTimeatomvineOZZZZZ{} at $n=10^5$, where \texttt{tll} takes \PairTimepvtllOZZZZZ{} and
+parametric selection \PairTimepvparametricOZZZZZ{}. At $n=500$ \texttt{tll} is faster
+(\PairTimepvtllFZZ{}), because the Newton iterations have a fixed cost that does not shrink
+with the sample.

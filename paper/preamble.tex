@@ -55,6 +55,12 @@
 \newcommand{\vect}[1]{\bm{#1}}
 \newcommand{\mat}[1]{\bm{#1}}
 
+% Generated table rows: the primitive \@@input, because LaTeX's \input is not allowed between
+% rows of a tabular.
+\makeatletter
+\newcommand{\inputrows}[1]{\@@input #1 }
+\makeatother
+
 % --- editorial notes (comment out for camera-ready) ---
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 \newcommand{\note}[1]{\textcolor{blue}{[#1]}}

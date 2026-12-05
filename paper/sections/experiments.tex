@@ -10,7 +10,8 @@ selection. Vine fits use 10 threads for all methods. Accuracy is measured agains
 truth on a held-out sample: for pair copulas, the KL divergence
 $\E[\log c - \log \hat c]$ estimated on 50\,000 draws; for vines, the gap between the mean
 true log-density and the fitted one on 20\,000 draws, which also estimates a KL divergence.
-Lower is better for both. The harness is \texttt{benchmarks/run.py}, which writes one JSON line
+Lower is better for both. In five of its fits the parametric method returned a non-finite
+density at 3 to 14 held-out points; those points are left out of its mean. The harness is \texttt{benchmarks/run.py}, which writes one JSON line
 per fit; \texttt{benchmarks/report.py} turns those lines into every table, figure and number
 in this section.
 
@@ -44,7 +45,7 @@ for atomvine is \texttt{tll}, the other method that does not need the family.
     \cmidrule(lr){2-4} \cmidrule(l){5-7}
     true copula & A & T & P & A & T & P \\
     \midrule
-    \input{generated/pair_table}
+    \inputrows{generated/pair_table.tex}
     \bottomrule
   \end{tabular}
 \end{table}
@@ -61,25 +62,30 @@ $n\in\{10^3,10^4,10^5\}$, with five replications (three at $n=10^5$); pyvinecopu
 $d=20$, $n=10^5$, where a single parametric selection takes hours.
 
 \Cref{tab:vine} reports the results.
-\input{sections/vine_discussion}
 
 \begin{table}[t]
   \centering
-  \caption{Vines: median fit time (structure selection and estimation) and held-out KL gap to
-  the true copula in nats per observation (mean over replications). A: atomvine, T:
-  pyvinecopulib \texttt{tll}, P: pyvinecopulib parametric. Bold: lowest gap.}
+  \caption{Vines: median fit time (structure selection and estimation, over all three models
+  and replications) and held-out KL gap to the true copula for each model, in nats per
+  observation (mean over replications). A: atomvine, T: pyvinecopulib \texttt{tll}, P:
+  pyvinecopulib parametric. Bold: lowest gap. pyvinecopulib was not run at $d=20$, $n=10^5$.}
   \label{tab:vine}
-  \small
-  \begin{tabular}{rrrrrrrr}
+  \footnotesize
+  \setlength{\tabcolsep}{3.2pt}
+  \begin{tabular}{rr rrr rrr rrr rrr}
     \toprule
-     & & \multicolumn{3}{c}{fit time} & \multicolumn{3}{c}{KL gap} \\
-    \cmidrule(lr){3-5} \cmidrule(l){6-8}
-    $d$ & $n$ & A & T & P & A & T & P \\
+     & & \multicolumn{3}{c}{fit time} & \multicolumn{9}{c}{KL gap} \\
+    \cmidrule(lr){3-5} \cmidrule(l){6-14}
+     & & & & & \VineDGPHeads \\
+    \cmidrule(lr){6-8} \cmidrule(lr){9-11} \cmidrule(l){12-14}
+    $d$ & $n$ & A & T & P & A & T & P & A & T & P & A & T & P \\
     \midrule
-    \input{generated/vine_table}
+    \inputrows{generated/vine_table.tex}
     \bottomrule
   \end{tabular}
 \end{table}
+
+\input{sections/vine_discussion}
 
 \subsection{Scaling}
 \begin{figure}[t]
@@ -94,7 +100,7 @@ $d=20$, $n=10^5$, where a single parametric selection takes hours.
       \toprule
       $d$ & method & fit & KL gap \\
       \midrule
-      \input{generated/dims_table}
+      \inputrows{generated/dims_table.tex}
       \bottomrule
     \end{tabular}
   \end{minipage}

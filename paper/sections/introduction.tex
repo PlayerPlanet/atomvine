@@ -11,10 +11,11 @@ and also the cost: to select a vine from data, the standard algorithm of
 maximum spanning tree, and transforms the data for the next tree. Each fit is itself a model
 selection over a library of parametric families, or a nonparametric density estimate.
 
-On a modern laptop, pyvinecopulib \citep{vinecopulib}, the reference implementation, selects a
-parametric vine on ten variables and ten thousand observations in about ten to twenty seconds, and a
-nonparametric (\texttt{tll}) vine in a few seconds. That is fast for one model, but slow inside a
-loop: bootstrap confidence bands, rolling-window refits of a portfolio, simulation studies,
+On a 10-core workstation, pyvinecopulib \citep{vinecopulib}, the reference implementation,
+selects a parametric vine on ten variables and ten thousand observations in 13 to 21 seconds,
+and in two to four minutes at a hundred thousand; a nonparametric (\texttt{tll}) vine takes
+under a second and 21 to 28 seconds respectively (\cref{sec:experiments}). That is fast for one
+model, but slow inside a loop: bootstrap confidence bands, rolling-window refits of a portfolio, simulation studies,
 or vine fits on every node of a larger model all multiply that cost.
 
 This paper describes \textsf{atomvine} \citep{atomvine}, which makes a different trade. It
@@ -30,8 +31,9 @@ step afterwards costs the same for ten observations or ten million. The contribu
   quadrature grid and a degree-weighted, $1/n$-scaled Gaussian prior that controls overfitting
   in small samples (\cref{sec:method}).
   \item A vine fitting scheme around it: Di\ss mann selection with all candidate pairs fitted
-  in parallel from shared rank tables, cumulative tables for $h$-functions, and edge weights
-  given by the fitted log-likelihood (\cref{sec:vine}).
+  in parallel from shared rank tables, cumulative tables for $h$-functions, edge weights
+  given by the fitted log-likelihood, and a per-edge choice of independence by AIC on the
+  effective degrees of freedom (\cref{sec:vine}).
   \item An open-source implementation: a dependency-free C++17 core with AVX2 kernels chosen at
   run time, Python bindings that mirror pyvinecopulib's interface and convert to it, wheels for
   the major platforms, and a WebAssembly build of the pair fit that runs in the browser

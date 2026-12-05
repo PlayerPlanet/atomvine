@@ -103,19 +103,36 @@ a maximum spanning tree. atomvine makes each fit cheap:
   time, with a portable fallback.
 - h-functions come from 256 × 256 cumulative tables built once per pair copula.
 
-On a 10-core Intel Core Ultra 5 225 (Linux, AVX2), selecting and fitting a full vine for a
-Gaussian AR(1) copula with d = 10 and n = 100 000 takes **0.29 s** on 10 threads and 1.03 s on
-one. The AVX2 kernels are 1.5× faster than the portable ones.
+On a 10-core Intel Core Ultra 5 225 (Linux, AVX2, 10 threads for every method):
 
-The full comparison with pyvinecopulib's `tll` and parametric families, with held-out
-log-likelihoods, is in [`benchmarks/`](benchmarks/) and in the white paper.
+| d = 10, n = 100 000 (full selection and fit) | atomvine | pyvinecopulib `tll` | pyvinecopulib parametric |
+| --- | --- | --- | --- |
+| Gaussian AR(1) vine | **0.21 s** | 25 s | 218 s |
+| random parametric R-vine | **0.27 s** | 21 s | 130 s |
+| Gaussian mixture | **0.23 s** | 28 s | 197 s |
+
+| one pair copula, median over 8 families | atomvine | `tll` | parametric |
+| --- | --- | --- | --- |
+| n = 100 000 | **16 ms** | 1.3 s | 12.8 s |
+
+Across the 24 vine settings of the benchmark (d = 5, 10, 20; n = 10³, 10⁴, 10⁵; three models),
+atomvine is 5× faster than `tll` in the median (up to 136×) and 113× faster than parametric
+selection (8× to 1038×). At n = 1000 `tll` is as fast or up to 1.7× faster, because each
+atomvine fit has a fixed Newton cost. A 100-dimensional vine at n = 10 000 takes 9.7 s.
+The d = 10, n = 100 000 fit takes 0.85 s on one thread (4.2× slower than on 10), and the
+AVX2 kernels are 1.6× faster than the portable ones.
+
+Raw results, the machine description and the scripts are in [`benchmarks/`](benchmarks/);
+the white paper is in [`paper/`](paper/).
 
 ## Accuracy, and its limits
 
-ATOMS8 is a smooth density with 52 parameters. In held-out log-likelihood it lands close to
-pyvinecopulib's nonparametric `tll` fits, usually within a few hundredths of a nat per
-observation, and somewhat below a parametric fit when the true families are in the parametric
-set. [`examples/quickstart.py`](examples/quickstart.py) runs that comparison on a heavy-tailed
+ATOMS8 is a smooth density with 52 parameters. In the benchmark's held-out log-likelihood it
+beats pyvinecopulib's nonparametric `tll` fits in every vine setting and for every pair-copula
+family tested. Against parametric selection it wins on a random parametric R-vine and on a
+non-simplified Gaussian mixture once n ≥ 10 000, and loses on a Gaussian vine, whose pair
+copulas are all in the parametric library.
+[`examples/quickstart.py`](examples/quickstart.py) runs the comparison on a heavy-tailed
 factor model. Two limits worth knowing:
 
 - Like every vine fitter, atomvine relies on the simplifying assumption. When conditional
