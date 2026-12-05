@@ -37,6 +37,8 @@ def _tll_grid_points() -> np.ndarray:
 def bicop_to_pyvinecopulib(b: Bicop):
     """Return a ``pyvinecopulib.Bicop`` (family ``tll``) approximating ``b``."""
     pv = _pv()
+    if b.is_independence:
+        return pv.Bicop()
     g = _tll_grid_points()
     uu, vv = np.meshgrid(g, g, indexing="ij")
     dens = b.pdf(np.column_stack([uu.ravel(), vv.ravel()])).reshape(30, 30)

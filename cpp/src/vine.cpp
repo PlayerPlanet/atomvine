@@ -217,6 +217,13 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
             E.b = cd.b;
             E.s = cd.s;
             E.pc = std::move(fitted[chosen[e]]);
+            if (fit_level && ctl.indep_criterion > 0) {
+                const double gain = static_cast<double>(n) * E.pc.mean_loglik();
+                const double cost = ctl.indep_criterion == 2
+                                        ? 0.5 * E.pc.edf() * std::log(static_cast<double>(n))
+                                        : E.pc.edf();
+                if (gain <= cost) E.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+            }
             const auto& A = nodes[cd.a].vars;
             const auto& B = nodes[cd.b].vars;
             E.var_a = set_diff(A, B).at(0);

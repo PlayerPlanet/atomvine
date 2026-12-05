@@ -33,7 +33,8 @@ def test_independence_default():
     u = np.random.default_rng(1).random((100, 2))
     np.testing.assert_allclose(b.pdf(u), 1.0, atol=1e-6)
     np.testing.assert_allclose(b.hfunc1(u), u[:, 1], atol=1e-3)
-    assert b.npars == av.NPARS == 52
+    assert b.is_independence
+    assert b.npars == 0 and av.NPARS == 52
 
 
 def test_fit_close_to_truth(fitted):

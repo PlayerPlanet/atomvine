@@ -58,12 +58,17 @@ class FitControlsVinecop(FitControlsBicop):
         truncation level are independence copulas.
     num_threads:
         Worker threads for fitting candidate pairs; ``0`` uses every hardware thread.
+    selection_criterion:
+        How each selected edge chooses between its fitted ATOMS8 copula and the independence
+        copula: ``"aic"`` (default) or ``"bic"`` compare the fitted log-likelihood with the
+        penalised fit's effective degrees of freedom; ``"loglik"`` always keeps the fit.
     max_iter, grad_tol, penalty, penalty_power:
         Passed to every pair-copula fit (see :class:`FitControlsBicop`).
     """
 
     trunc_lvl: int | None = None
     num_threads: int = 0
+    selection_criterion: str = "aic"
 
     def _to_core_vine(self) -> _core.VineControls:
         if self.trunc_lvl is not None and self.trunc_lvl < 0:
@@ -73,5 +78,9 @@ class FitControlsVinecop(FitControlsBicop):
         c = _core.VineControls()
         c.trunc_lvl = -1 if self.trunc_lvl is None else int(self.trunc_lvl)
         c.num_threads = int(self.num_threads)
+        crit = {"loglik": 0, "aic": 1, "bic": 2}
+        if self.selection_criterion not in crit:
+            raise ValueError("selection_criterion must be 'aic', 'bic' or 'loglik'")
+        c.indep_criterion = crit[self.selection_criterion]
         c.fit = self._to_core()
         return c

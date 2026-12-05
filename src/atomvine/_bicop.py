@@ -70,7 +70,17 @@ class Bicop:
 
     @property
     def npars(self) -> int:
-        return NPARS
+        return self._c.npars
+
+    @property
+    def edf(self) -> float:
+        """Effective degrees of freedom of the penalised fit (0 before fitting)."""
+        return self._c.edf
+
+    @property
+    def is_independence(self) -> bool:
+        """True if this is the independence copula (all parameters zero)."""
+        return self._c.is_independence
 
     @property
     def rotation(self) -> int:

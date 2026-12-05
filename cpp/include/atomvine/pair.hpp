@@ -100,7 +100,12 @@ public:
     /// Mean log-likelihood on the fitting data (0 if not fitted here).
     double mean_loglik() const { return ll_; }
     int iterations() const { return iters_; }
-    int npars() const { return static_cast<int>(theta_.size()); }
+    /// Effective degrees of freedom of the penalised fit, tr((H + 2R)^{-1} H) with H the
+    /// Fisher information and R the ridge (0 if not fitted here). Used by AIC and BIC.
+    double edf() const { return edf_; }
+    /// True for the independence copula (all parameters zero).
+    bool is_independence() const { return indep_; }
+    int npars() const { return indep_ ? 0 : static_cast<int>(theta_.size()); }
 
     /// Density tabulated on the MH x MH midpoint grid (row = u index, column = v index).
     const std::vector<double>& density_grid() const;
@@ -117,8 +122,9 @@ private:
     static PairCopula fit_impl(std::size_t n, const Access& get, const FitOptions& opts);
 
     std::vector<double> theta_;
-    double A_ = 0.0, ll_ = 0.0;
+    double A_ = 0.0, ll_ = 0.0, edf_ = 0.0;
     int iters_ = 0;
+    bool indep_ = false;
     // h-function tables, built once on first use and read-only afterwards. tables_ owns them;
     // tables_ptr_ is what readers load, because loading an atomic raw pointer is free, while
     // std::atomic_load on a shared_ptr takes a lock and contends across threads.

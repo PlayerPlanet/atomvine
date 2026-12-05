@@ -105,6 +105,8 @@ NB_MODULE(_core, m) {
         .def_prop_ro("mean_loglik", &PairCopula::mean_loglik)
         .def_prop_ro("iterations", &PairCopula::iterations)
         .def_prop_ro("npars", &PairCopula::npars)
+        .def_prop_ro("edf", &PairCopula::edf)
+        .def_prop_ro("is_independence", &PairCopula::is_independence)
         .def("density_grid", [](const PairCopula& c) {
             std::vector<double> g = c.density_grid();
             return to_numpy(std::move(g));
@@ -114,6 +116,7 @@ NB_MODULE(_core, m) {
         .def(nb::init<>())
         .def_rw("trunc_lvl", &VineControls::trunc_lvl)
         .def_rw("num_threads", &VineControls::num_threads)
+        .def_rw("indep_criterion", &VineControls::indep_criterion)
         .def_rw("fit", &VineControls::fit);
 
     nb::class_<VineEdge>(m, "VineEdge")

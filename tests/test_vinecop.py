@@ -37,7 +37,8 @@ def test_fit_quality(vine, test_data):
 def test_dimensions(vine):
     assert vine.dim == D
     assert vine.trunc_lvl == D - 1
-    assert vine.npars == 52 * D * (D - 1) // 2
+    edges = [e for tree in vine.pair_copulas for e in tree]
+    assert vine.npars == 52 * sum(not e.is_independence for e in edges)
     assert len(vine.pair_copulas) == D - 1
 
 
@@ -116,3 +117,23 @@ def test_rejects_bad_input():
         av.Vinecop.from_data(np.random.default_rng(0).random((100, 1)))
     with pytest.raises(ValueError):
         av.FitControlsVinecop(trunc_lvl=-2)._to_core_vine()
+
+
+def test_independence_selection():
+    """Pairs that are truly independent become independence copulas; 'loglik' keeps every fit."""
+    rng = np.random.default_rng(7)
+    n, d = 3000, 6
+    z = rng.standard_normal((n, d))
+    z[:, 1] = 0.7 * z[:, 0] + np.sqrt(1 - 0.49) * z[:, 1]  # one dependent pair, rest independent
+    u = (z.argsort(0).argsort(0) + 1) / (n + 1)
+    v = av.Vinecop.from_data(u, controls=av.FitControlsVinecop(num_threads=2))
+    edges = [e for tree in v.pair_copulas for e in tree]
+    n_indep = sum(e.is_independence for e in edges)
+    assert any(not e.is_independence for e in v.pair_copulas[0])
+    assert n_indep >= len(edges) - 3
+    full = av.Vinecop.from_data(
+        u, controls=av.FitControlsVinecop(num_threads=2, selection_criterion="loglik")
+    )
+    assert all(not e.is_independence for tree in full.pair_copulas for e in tree)
+    with pytest.raises(ValueError):
+        av.FitControlsVinecop(selection_criterion="mbic")._to_core_vine()

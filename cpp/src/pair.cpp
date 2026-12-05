@@ -180,6 +180,7 @@ PairCopula::PairCopula(std::vector<double> theta, double log_normalizer)
     : theta_(std::move(theta)), A_(log_normalizer) {
     if (static_cast<int>(theta_.size()) != Model::get().PF)
         throw std::invalid_argument("ATOMS8 pair copula needs 52 parameters");
+    indep_ = A_ == 0.0 && std::all_of(theta_.begin(), theta_.end(), [](double t) { return t == 0.0; });
 }
 
 // Data accessor for fit_impl: fills u, v and their normal scores for observation i.
@@ -424,7 +425,60 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
         ++iters;
         if (f_prev - f0 < 1e-14 * (1.0 + std::fabs(f0))) break;
     }
+    // Effective degrees of freedom at the optimum: tr((H + 2R)^{-1} H) = sum_p (1 - 2 r_p [(H + 2R)^{-1}]_pp),
+    // with H the Hessian of A (the Fisher information). The weights e belong to the final theta.
+    double edf = 0.0;
+    {
+        std::fill(mu.begin(), mu.end(), 0.0);
+        for (int i = 0; i < NG; ++i) {
+            const float* row = &M.PhiF[static_cast<std::size_t>(i) * PP];
+            for (int p = 0; p < PF; ++p) mu[p] += e[i] * static_cast<double>(row[p]);
+        }
+        for (int i = 0; i < NG; ++i) {
+            const float se = static_cast<float>(std::sqrt(std::max(e[i], 0.0)));
+            const float* src = &M.PhiF[static_cast<std::size_t>(i) * PP];
+            float* dst = &As[static_cast<std::size_t>(i) * PP];
+            for (int p = 0; p < PP; ++p) dst[p] = se * src[p];
+        }
+        K.syrk(As.data(), NG, Cf.data());
+        for (int i = 0; i < PF; ++i)
+            for (int j = 0; j < PF; ++j)
+                L[static_cast<std::size_t>(i) * PF + j] =
+                    static_cast<double>(Cf[static_cast<std::size_t>(i) * PP + j]) - mu[i] * mu[j];
+        for (int p = 0; p < PF; ++p) L[static_cast<std::size_t>(p) * PF + p] += 2.0 * ridge[p] + 1e-10;
+        bool ok = true;
+        for (int j = 0; j < PF && ok; ++j) {
+            double dd = L[static_cast<std::size_t>(j) * PF + j];
+            for (int k = 0; k < j; ++k) dd -= L[static_cast<std::size_t>(j) * PF + k] * L[static_cast<std::size_t>(j) * PF + k];
+            if (dd <= 0.0) { ok = false; break; }
+            dd = std::sqrt(dd);
+            L[static_cast<std::size_t>(j) * PF + j] = dd;
+            for (int i = j + 1; i < PF; ++i) {
+                double acc = L[static_cast<std::size_t>(i) * PF + j];
+                for (int k = 0; k < j; ++k) acc -= L[static_cast<std::size_t>(i) * PF + k] * L[static_cast<std::size_t>(j) * PF + k];
+                L[static_cast<std::size_t>(i) * PF + j] = acc / dd;
+            }
+        }
+        if (ok) {
+            // [M^{-1}]_pp = ||L^{-1} e_p||^2: solve L x = e_p by forward substitution.
+            std::vector<double> x(PF);
+            for (int p = 0; p < PF; ++p) {
+                double sq = 0.0;
+                for (int i = 0; i < PF; ++i) {
+                    if (i < p) { x[i] = 0.0; continue; }
+                    double acc = i == p ? 1.0 : 0.0;
+                    for (int k = p; k < i; ++k) acc -= L[static_cast<std::size_t>(i) * PF + k] * x[k];
+                    x[i] = acc / L[static_cast<std::size_t>(i) * PF + i];
+                    sq += x[i] * x[i];
+                }
+                edf += 1.0 - 2.0 * ridge[p] * sq;
+            }
+        } else {
+            edf = static_cast<double>(PF);
+        }
+    }
     PairCopula pc;
+    pc.edf_ = edf;
     double dot = 0.0;
     for (int p = 0; p < PF; ++p) dot += theta[p] * mhat[p];
     pc.theta_ = std::move(theta);
@@ -435,6 +489,7 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
 }
 
 double PairCopula::logpdf_z(double u, double v, double zu, double zv) const {
+    if (indep_) return 0.0;
     const Model& M = Model::get();
     double fu[NH], fv[NH], av[NATOM];
     hermite(zu, fu);
@@ -451,7 +506,7 @@ double PairCopula::logpdf(double u, double v) const {
 }
 
 PairCopula::PairCopula(const PairCopula& o)
-    : theta_(o.theta_), A_(o.A_), ll_(o.ll_), iters_(o.iters_) {
+    : theta_(o.theta_), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_), indep_(o.indep_) {
     if (o.tables_ptr_.load(std::memory_order_acquire)) {
         tables_ = o.tables_;
         tables_ptr_.store(tables_.get(), std::memory_order_release);
@@ -459,8 +514,8 @@ PairCopula::PairCopula(const PairCopula& o)
 }
 
 PairCopula::PairCopula(PairCopula&& o) noexcept
-    : theta_(std::move(o.theta_)), A_(o.A_), ll_(o.ll_), iters_(o.iters_),
-      tables_(std::move(o.tables_)) {
+    : theta_(std::move(o.theta_)), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_),
+      indep_(o.indep_), tables_(std::move(o.tables_)) {
     tables_ptr_.store(tables_.get(), std::memory_order_release);
     o.tables_ptr_.store(nullptr, std::memory_order_release);
 }
@@ -478,7 +533,9 @@ PairCopula& PairCopula::operator=(PairCopula&& o) noexcept {
         theta_ = std::move(o.theta_);
         A_ = o.A_;
         ll_ = o.ll_;
+        edf_ = o.edf_;
         iters_ = o.iters_;
+        indep_ = o.indep_;
         tables_ = std::move(o.tables_);
         tables_ptr_.store(tables_.get(), std::memory_order_release);
         o.tables_ptr_.store(nullptr, std::memory_order_release);
@@ -575,8 +632,12 @@ double table_eval(const std::vector<double>& H, double run, double cond) {
     return std::clamp(h, 1e-10, 1.0 - 1e-10);
 }
 
-double PairCopula::hfunc1(double u, double v) const { return table_eval(tables().hv_given_u, v, u); }
-double PairCopula::hfunc2(double u, double v) const { return table_eval(tables().hu_given_v, u, v); }
+double PairCopula::hfunc1(double u, double v) const {
+    return indep_ ? std::clamp(v, 0.0, 1.0) : table_eval(tables().hv_given_u, v, u);
+}
+double PairCopula::hfunc2(double u, double v) const {
+    return indep_ ? std::clamp(u, 0.0, 1.0) : table_eval(tables().hu_given_v, u, v);
+}
 
 namespace {
 template <class F>
@@ -591,16 +652,19 @@ double invert_monotone(F f, double p) {
 }  // namespace
 
 double PairCopula::hinv1(double u, double p) const {
+    if (indep_) return std::clamp(p, 0.0, 1.0);
     const auto& T = tables().hv_given_u;
     return invert_monotone([&](double v) { return table_eval(T, v, u); }, p);
 }
 
 double PairCopula::hinv2(double p, double v) const {
+    if (indep_) return std::clamp(p, 0.0, 1.0);
     const auto& T = tables().hu_given_v;
     return invert_monotone([&](double u) { return table_eval(T, u, v); }, p);
 }
 
 double PairCopula::cdf(double u, double v) const {
+    if (indep_) return std::clamp(u, 0.0, 1.0) * std::clamp(v, 0.0, 1.0);
     const auto& C = tables().cdf;
     const double x = std::clamp(u, 0.0, 1.0) * MH, y = std::clamp(v, 0.0, 1.0) * MH;
     const int a = std::min(static_cast<int>(x), MH - 1), b = std::min(static_cast<int>(y), MH - 1);

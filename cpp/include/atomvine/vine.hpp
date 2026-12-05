@@ -17,6 +17,9 @@ namespace atomvine {
 struct VineControls {
     int trunc_lvl = -1;   // number of trees to fit; -1 = all (d - 1)
     int num_threads = 0;  // 0 = all hardware threads
+    // Per-edge choice between the fitted copula and independence: 0 = always keep the fit,
+    // 1 = AIC (independence if n * loglik <= edf), 2 = BIC (n * loglik <= edf * log(n) / 2).
+    int indep_criterion = 1;
     FitOptions fit;
 };
 
