@@ -34,6 +34,10 @@ else
   [[ -d sections ]] && cp -r sections "${STAGE}/"
 fi
 
+# Generated tables and macros. Always shipped: \inputrows reads them with the
+# primitive \@@input, which latexpand does not inline.
+[[ -d generated ]] && cp -r generated "${STAGE}/"
+
 # Compiled bibliography + local styles/classes.
 [[ -f "${MAIN}.bbl" ]] && cp "${MAIN}.bbl" "${STAGE}/"
 shopt -s nullglob
