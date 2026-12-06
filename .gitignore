@@ -46,3 +46,4 @@ _origin/
 
 # Example data downloaded at run time (not redistributed)
 examples/finance/data/
+examples/energy/data/
