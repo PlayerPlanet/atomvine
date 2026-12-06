@@ -58,6 +58,7 @@ def parse_args(argv=None):
 # Adjusted closes (dividends reinvested, which matters for bond ETFs) from Yahoo Finance via
 # `yfinance`, cached in `data/` next to this file. The data are not redistributed with atomvine.
 
+
 # %%
 def load_prices(refresh: bool = False):
     import pandas as pd
@@ -90,6 +91,7 @@ def factor_returns(px, freq: str):
 # filter the copula would mostly see that regime change. An EWMA (RiskMetrics) filter divides each
 # return by its volatility forecast from the previous period, so the copula sees dependence only.
 
+
 # %%
 def ewma_standardise(r: np.ndarray, lam: float, warmup: int = 26) -> np.ndarray:
     var = np.empty_like(r)
@@ -106,6 +108,7 @@ def ewma_standardise(r: np.ndarray, lam: float, warmup: int = 26) -> np.ndarray:
 # credit factor among the worst (crash) and best (rally) `tail` share of equity periods. Model
 # draws are mapped back through the empirical credit distribution, so the three models differ in
 # their dependence only.
+
 
 # %%
 def bands_from_uniforms(u_eq, u_cr, z_cr, tail):
@@ -124,7 +127,10 @@ def gaussian_draws(u, nsim, seed):
 
 
 def all_bands(z, tail, nsim, seed):
-    """z: columns (equity, credit) or (equity, credit, next-week credit). Returns bands per model."""
+    """Credit bands per model.
+
+    z has columns (equity, credit) or (equity, credit, next-period credit).
+    """
     u = av.to_pseudo_obs(z)
     target = z.shape[1] - 1  # the credit column we look at
     z_cr = z[:, target]
@@ -151,6 +157,7 @@ def asymmetry(b):
 # Moving blocks keep the short-range dependence the filter leaves behind. Every resample refits
 # all three models from scratch.
 
+
 # %%
 def block_bootstrap(z, args, seed=0):
     rng = np.random.default_rng(seed)
@@ -168,6 +175,7 @@ def block_bootstrap(z, args, seed=0):
 
 # %% [markdown]
 # ## Run
+
 
 # %%
 def main(argv=None):
@@ -210,6 +218,7 @@ def main(argv=None):
 # %% [markdown]
 # ## Figure
 
+
 # %%
 def plot(results, args):
     import matplotlib.pyplot as plt
@@ -222,7 +231,7 @@ def plot(results, args):
         pass
     models = ["data", "Gaussian copula", "atomvine"]
     fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.8), sharey=True)
-    for ax, (h, (point, _)) in zip(axes, results.items()):
+    for ax, (h, (point, _)) in zip(axes, results.items(), strict=True):
         for i, m in enumerate(models):
             for j, (case, colour) in enumerate((("crash", "C3"), ("rally", "C0"))):
                 q = point[m][case]
@@ -233,7 +242,8 @@ def plot(results, args):
         ax.axhline(0, color="0.7", lw=0.6)
         ax.set_title(f"credit, {h}")
     axes[0].set_ylabel("credit factor, vol units")
-    axes[0].plot([], [], color="C3", lw=2.2, label=f"after the worst {args.tail:.0%} of equity periods")
+    worst = f"after the worst {args.tail:.0%} of equity periods"
+    axes[0].plot([], [], color="C3", lw=2.2, label=worst)
     axes[0].plot([], [], color="C0", lw=2.2, label=f"after the best {args.tail:.0%}")
     fig.legend(loc="lower center", ncol=2, fontsize=7, frameon=False)
     fig.tight_layout(rect=(0, 0.07, 1, 1))
