@@ -43,3 +43,6 @@ paper/*.synctex.gz
 
 # Local working copies
 _origin/
+
+# Example data downloaded at run time (not redistributed)
+examples/finance/data/

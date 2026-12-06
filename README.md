@@ -133,7 +133,8 @@ family tested. Against parametric selection it wins on a random parametric R-vin
 non-simplified Gaussian mixture once n ≥ 10 000, and loses on a Gaussian vine, whose pair
 copulas are all in the parametric library.
 [`examples/quickstart.py`](examples/quickstart.py) runs the comparison on a heavy-tailed
-factor model. Two limits worth knowing:
+factor model, and [`examples/finance/`](examples/finance/) tests on market data whether credit
+spreads out more after equity crashes than after rallies. Two limits worth knowing:
 
 - Like every vine fitter, atomvine relies on the simplifying assumption. When conditional
   dependence changes with the conditioning value, the vine misses it.
