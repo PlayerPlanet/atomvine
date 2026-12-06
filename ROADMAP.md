@@ -56,6 +56,44 @@ Work happens on the `v0.2.0` branch and is merged to `main` for the release.
   AVX2 path but not yet measured.
 - [ ] Update the paper and README.
 
+## Next bridge: Bayesian models with a copula dependence term
+
+The finance example (`examples/finance/`) shows atomvine inside a frequentist loop. The next set
+of examples puts it inside Bayesian models, where a copula joins margins that carry their own
+parameters and priors.
+
+- **Copula likelihoods in a probabilistic programming language.** Write a model's joint density
+  as c(F1(y1 | θ), ..., Fd(yd | θ)) · ∏ fi(yi | θ) and sample θ with HMC. This needs the gradient
+  of log c with respect to its uniform inputs. ATOMS8 is built from Hermite polynomials and fixed
+  tail atoms, so that gradient is analytic. Add `logpdf_grad` to `Bicop` and `Vinecop`, then wrap
+  it as a PyMC Op and a NumPyro or JAX primitive.
+- **Uncertainty for the copula itself.** The penalised fit is a MAP estimate under a Gaussian
+  prior, and the Newton solver already holds the Hessian at the optimum. A Laplace approximation
+  gives a posterior over the 52 parameters almost for free. That gives credible bands for
+  conditional quantiles like those in the finance example, without bootstrapping.
+- **Copulas as priors.** Fit a vine to posterior draws from one analysis and use it as the joint
+  prior of the next ("posterior passing"), keeping dependence between parameters that independent
+  marginal priors would drop.
+- **Examples to write:** a regression whose residual dependence is an ATOMS8 copula (PyMC);
+  insurance claim frequency and severity joined by a copula; sequential updating with a vine
+  prior.
+
+## Later: a PyTorch / CUDA backend
+
+ATOMS8 suits a GPU: every pair fit is the same small dense problem. Sufficient statistics are one
+feature map over the data. Each Newton step evaluates a fixed 48 × 48 quadrature grid and solves
+a 52 × 52 system. A tree's candidate pairs can therefore be fitted as one batch: batched feature
+means, batched grid evaluations, batched Cholesky factorisations.
+
+- `atomvine.torch`: `Bicop` and `Vinecop` whose `logpdf`, h-functions and inverses are
+  differentiable torch operations, so a fitted vine can sit inside a neural network or a
+  variational model. This also serves the Bayesian bridge above.
+- Batched selection of a whole tree on CUDA, with CPU fallback through the same code.
+- Interoperate with torchvinecopulib (Cheng, Vatter and Nagler), which already treats vines as
+  differentiable computational graphs. A GPU ATOMS8 family there may be the better place for it.
+- GPUs do not guarantee bitwise-identical results across devices. The CPU path keeps the v0.2.0
+  guarantee; the GPU path documents a tolerance instead.
+
 ## Later
 
 - An ARM NEON backend for `Lanes`.
