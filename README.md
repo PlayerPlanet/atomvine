@@ -79,6 +79,30 @@ b.hinv1(u[:, :2])
 b.to_dict()                 # JSON-serialisable; Bicop.from_dict reads it back
 ```
 
+### GPU-assisted selection (experimental)
+
+The first one or two trees of the Dissmann loop can run as batched PyTorch
+kernels on CUDA (or CPU). This is optional and needs the `gpu` extra:
+
+```bash
+pip install "atomvine[gpu]"
+atomvine-gpu --d 100 --n 100000 --compare-cpu
+```
+
+```python
+from atomvine.gpu import GpuSelector
+
+result = GpuSelector(device="cuda", max_trees=2).select(u)
+print(result.summary())
+vine = result.to_vinecop()          # AIC independence choice, like the CPU path
+```
+
+The selector fits the first two trees on the GPU and completes the remaining
+trees with independence edges, so the result is a valid truncated
+`atomvine.Vinecop`. Deeper GPU trees are future work. The CPU core remains the
+reference implementation; GPU results are numerically close, not bitwise
+identical. See [`docs/design/gpu-selection.md`](docs/design/gpu-selection.md).
+
 ### Coming from pyvinecopulib
 
 | pyvinecopulib | atomvine |

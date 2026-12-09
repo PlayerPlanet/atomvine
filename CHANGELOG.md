@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental `atomvine.gpu`: batched PyTorch selection of the first one or two trees of an
+  R-vine, with a CPU fallback and an optional `gpu` dependency extra. Results are validated
+  against the C++ selector and can be converted to a truncated `atomvine.Vinecop` with
+  `SelectionResult.to_vinecop()`. Deeper GPU-fitted trees are not implemented yet.
+- `atomvine-gpu` command line entry point and `python -m atomvine.gpu` for demo and benchmark
+  runs, including an optional `--compare-cpu` check.
+- NumPy float64 reference implementation of the pair-copula data pass and Newton solver in
+  `atomvine.gpu._reference`, used by tests and debugging.
+
 ## [0.1.0] - 2026-12-05
 
 First public release (alpha).

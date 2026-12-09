@@ -42,6 +42,21 @@ jobs:
       - name: Test
         run: python -m pytest -q
 
+  gpu:
+    name: GPU selector (CPU torch)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2"
+      - name: Build and install
+        run: python -m pip install -v ".[test]"
+      - name: Test
+        run: python -m pytest tests/test_gpu_model.py tests/test_gpu_selection.py -q
+
   cpp:
     name: C++ smoke test (sanitizers)
     runs-on: ubuntu-latest

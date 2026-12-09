@@ -1,0 +1,72 @@
+"""Pure-NumPy checks for the GPU model constants (no PyTorch needed)."""
+
+import math
+
+import numpy as np
+import pytest
+from scipy.special import eval_hermitenorm
+from scipy.stats import norm
+
+from atomvine.gpu._model import (
+    NG,
+    P0,
+    PF,
+    Model,
+    atom_values,
+    default_model,
+    hermite,
+    norm_cdf,
+    norm_quantile,
+)
+from atomvine.gpu._types import PairFitOptions
+
+
+def test_norm_quantile_roundtrip():
+    z = np.linspace(-3.5, 3.5, 4001)
+    assert np.abs(norm_quantile(norm_cdf(z)) - z).max() < 1e-12
+    assert np.abs(norm_quantile(norm.cdf(z)) - z).max() < 1e-12
+
+
+def test_norm_quantile_tail():
+    z = np.linspace(-6.0, 6.0, 4001)
+    assert np.abs(norm_quantile(norm.cdf(z)) - z).max() < 1e-7
+
+
+def test_hermite_matches_scipy():
+    h = hermite(np.array([2.0]))[0]
+    for k in range(9):
+        want = eval_hermitenorm(k, 2.0) / math.sqrt(math.factorial(k))
+        assert abs(h[k] - want) < 1e-12
+
+
+def test_atom_values_are_finite():
+    u = np.linspace(0.01, 0.99, 25)
+    a = atom_values(u, u)
+    assert a.shape == (25, 8)
+    assert np.all(np.isfinite(a))
+
+
+def test_model_shapes_and_normalisation():
+    m = Model()
+    assert m.Phi.shape == (NG, PF)
+    assert m.ij.shape == m.ik.shape == (P0,)
+    assert m.W.sum() == pytest.approx(1.0, abs=1e-6)
+    assert m.gHg.shape[1] == 9
+    assert m.gAtom.shape[-1] == 8
+
+
+def test_default_model_is_cached_and_read_only():
+    a = default_model()
+    b = default_model()
+    assert a is b
+    with pytest.raises(ValueError):
+        a.Phi[0, 0] = 1.0
+
+
+def test_pair_fit_options_validate():
+    with pytest.raises(ValueError):
+        PairFitOptions(max_iter=0)
+    with pytest.raises(ValueError):
+        PairFitOptions(grad_tol=0.0)
+    with pytest.raises(ValueError):
+        PairFitOptions(penalty=-1.0)
