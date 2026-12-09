@@ -1,0 +1,55 @@
+$ cd /tmp/boats/bc9183750/tmp/opencode/proto && ../venv/bin/python level01.py --d 100 --n 100000 --chunk-pairs 128 --skip-cpu 2>&1 | tail -20
+
+device: NVIDIA GeForce RTX 3080  torch 2.15.0+cu132 cuda 13.2
+model constants built in 0.10s
+
+level 0: 4950 candidates
+  chosen 99 edges, newton iters 22075 (max 11), cholesky failures 0
+level 1: 98 candidates
+  chosen 98 edges, newton iters 408 (max 7), cholesky failures 0
+
+stage                                     ms    share
+rank columns                            51.0     3.5%
+level tables                            13.2     0.9%
+hermite stats                          113.9     7.8%
+atom kernel compile                    582.1    39.8%
+atom stats                             234.6    16.1%
+newton                                 410.0    28.0%
+host sync + mst                          0.6     0.0%
+h tables                                 4.6     0.3%
+h interp                                28.6     2.0%
+re-rank                                 23.1     1.6%
+total                                 1461.6
+
+
+$ cd /tmp/boats/bc9183750/tmp/opencode/proto && ../venv/bin/python level01.py --d 100 --n 100000 --chunk-pairs 128 2>&1 | tail -28
+
+level 1: 98 candidates
+  chosen 98 edges, newton iters 408 (max 7), cholesky failures 0
+
+stage                                     ms    share
+rank columns                            53.9     3.6%
+level tables                            12.9     0.9%
+hermite stats                          113.0     7.6%
+atom kernel compile                    593.2    40.2%
+atom stats                             236.0    16.0%
+newton                                 411.2    27.8%
+host sync + mst                          0.6     0.0%
+h tables                                 4.8     0.3%
+h interp                                28.7     1.9%
+re-rank                                 23.0     1.6%
+total                                 1477.2
+
+--- CPU baseline (atomvine C++) ---
+  from_data(trunc_lvl=2) in 12.97s  fit_stats={'candidate_fits': 5048, 'newton_iterations': 26057, 'train_mean_loglik': 14.280145523786748}
+  tree 0: cpu 99 edges, gpu 99 edges, identical set: True
+  tree 1: cpu 98 edges
+  tree 1: gpu 98 edges, identical set: True
+  tree 0 fitted edges compared: 99
+    max |dtheta|   2.124e-04   median 2.791e-05
+    max |dA|       2.094e-05
+    max |dll|      1.001e-07
+    max |dedf|     2.685e-02
+    newton iters gpu [8, 8, 8, 8, 9, 8, 8, 8, 8, 9, 10, 8] ... cpu [8, 8, 8, 8, 9, 8, 8, 8, 8, 16, 10, 8] ...
+    iters identical: False
+

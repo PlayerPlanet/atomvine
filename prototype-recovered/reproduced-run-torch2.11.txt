@@ -1,0 +1,34 @@
+selftest ok: norm_quantile, Hermite recurrence, quadrature weights
+device: NVIDIA GeForce RTX 3080  torch 2.11.0+cu128 cuda 12.8
+model constants built in 0.12s
+
+level 0: 4950 candidates
+  chosen 99 edges, newton iters 22075 (max 11), cholesky failures 0
+level 1: 98 candidates
+  chosen 98 edges, newton iters 408 (max 7), cholesky failures 0
+
+stage                                     ms    share
+rank columns                            59.7     1.1%
+level tables                            16.5     0.3%
+hermite stats                          128.1     2.3%
+atom kernel compile                   3563.7    65.0%
+atom stats                            1283.2    23.4%
+newton                                 371.3     6.8%
+host sync + mst                          0.7     0.0%
+h tables                                 4.8     0.1%
+h interp                                28.4     0.5%
+re-rank                                 29.7     0.5%
+total                                 5486.1
+
+--- CPU baseline (atomvine C++) ---
+  from_data(trunc_lvl=2) in 20.09s  fit_stats={'candidate_fits': 5048, 'newton_iterations': 26057, 'train_mean_loglik': 14.280145523786748}
+  tree 0: cpu 99 edges, gpu 99 edges, identical set: True
+  tree 1: cpu 98 edges
+  tree 1: gpu 98 edges, identical set: True
+  tree 0 fitted edges compared: 99
+    max |dtheta|   2.124e-04   median 2.791e-05
+    max |dA|       2.094e-05
+    max |dll|      1.001e-07
+    max |dedf|     2.685e-02
+    newton iters gpu [8, 8, 8, 8, 9, 8, 8, 8, 8, 9, 10, 8] ... cpu [8, 8, 8, 8, 9, 8, 8, 8, 8, 16, 10, 8] ...
+    iters identical: False
