@@ -94,5 +94,9 @@ def test_validation():
         GpuSelector(device="mps", compile=False).select(np.random.default_rng(0).random((20, 3)))
 
 
+def test_compile_is_opt_in():
+    assert GpuSelector().compile is False
+
+
 def test_torch_available():
     assert torch_available()

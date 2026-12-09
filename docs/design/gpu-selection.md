@@ -36,7 +36,7 @@ selector = GpuSelector(
     device="cuda",       # None: CUDA if available, else CPU
     stat_dtype="float32",# sufficient-statistics gathers
     max_trees=2,         # 1 or 2
-    compile=None,        # None: on for CUDA, off for CPU
+    compile=False,       # opt in for repeated runs; see below
 )
 result = selector.select(u)
 vine = result.to_vinecop("aic")
@@ -62,6 +62,28 @@ float32 feature grid and accumulates pair statistics in double. A float32
 *objective* is deliberately not supported: its ~1e-6 noise floor equals the
 default `grad_tol`, so Newton stalls. The `--stat-dtype fp64` switch is useful
 for checking the effect of the data-pass precision.
+
+## Compile policy
+
+`torch.compile` is opt-in (`compile=True` / `--compile`). On the torch
+2.11.0+cu128 and 2.14.1+cu130 installations used here, the first compiled call
+in a fresh process costs about 3–6 s: roughly 2–3 s to create the
+`torch.compile` wrapper and initialise Dynamo/Inductor, then a few seconds for
+the first graph, even with a warm Inductor/Triton disk cache. The eager atom
+pass at d=100, n=100 000 is only about 1.0 s, so compile is a net loss for a
+single selection. Once warm, the compiled atom pass is about 64 ms.
+
+The original prototype reported a 0.59 s compile stage on torch 2.15+cu132,
+but it created the `torch.compile` wrapper at module import, outside the timed
+stage, and used a different Triton version. That number is not comparable.
+For repeated selection (bootstraps, model search), `compile=True` pays off
+after a handful of calls.
+
+`dynamic=False` is the best first-call configuration in the sweep;
+`dynamic=True` was 2–4× slower, and `mode="reduce-overhead"` was slower still.
+Keep the atom columns contiguous: the original strided column slices cost
+8.5 s to compile on torch 2.11 and 21 s on 2.14, versus 4.0 s and 2.1 s for
+contiguous chunks.
 
 ## Validation
 

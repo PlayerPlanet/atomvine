@@ -171,8 +171,11 @@ class GpuSelector:
     chunk_pairs:
         Number of candidate pairs per atom-kernel chunk.
     compile:
-        Use ``torch.compile`` for the atom kernel. ``None`` enables it on CUDA
-        and disables it on CPU.
+        Use ``torch.compile`` for the atom kernel. Off by default: on the
+        tested torch 2.11/2.14 builds the one-time Dynamo/Inductor startup is
+        several seconds, which is more than the whole eager atom pass for a
+        single selection. Enable it when the selector will be called many
+        times or when the atom pass dominates.
     max_trees:
         Number of trees to fit: ``1`` or ``2``. Deeper trees are completed with
         independence edges.
@@ -183,7 +186,7 @@ class GpuSelector:
     device: str | None = None
     stat_dtype: str = "float32"
     chunk_pairs: int = 128
-    compile: bool | None = None
+    compile: bool = False
     max_trees: int = 2
     fit: PairFitOptions = field(default_factory=PairFitOptions)
 
@@ -208,7 +211,7 @@ class GpuSelector:
 
         torch = _torch.torch
         device = _torch.resolve_device(self.device)
-        compile_atoms = self.compile if self.compile is not None else device.type == "cuda"
+        compile_atoms = self.compile
         dtype = torch.float32 if self.stat_dtype == "float32" else torch.float64
         model = default_model()
         watch = _torch.Stopwatch(device)

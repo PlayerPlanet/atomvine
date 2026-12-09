@@ -108,7 +108,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--max-trees", type=int, default=2, choices=(1, 2))
     ap.add_argument("--stat-dtype", choices=("float32", "float64"), default="float32")
     ap.add_argument("--chunk-pairs", type=int, default=128)
-    ap.add_argument("--compile", dest="compile", action="store_true", default=None)
+    ap.add_argument(
+        "--compile",
+        dest="compile",
+        action="store_true",
+        default=False,
+        help="opt in to torch.compile (slower for a single run; see docs)",
+    )
     ap.add_argument("--no-compile", dest="compile", action="store_false")
     ap.add_argument("--compare-cpu", action="store_true", help="compare with Vinecop.from_data")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads for --compare-cpu")
