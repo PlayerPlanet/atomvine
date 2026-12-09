@@ -1,13 +1,13 @@
 """GPU-accelerated ATOMS8 structure selection (experimental).
 
-The module mirrors the first two trees of the C++ Dissmann loop with batched
-PyTorch kernels.  It is deliberately optional: install it with
+The module mirrors the C++ Dissmann loop with batched PyTorch kernels, fitting
+all ``d - 1`` trees by default.  It is deliberately optional: install it with
 ``pip install "atomvine[gpu]"`` and use it as::
 
     import atomvine as av
     from atomvine.gpu import select
 
-    result = select(av.to_pseudo_obs(x), max_trees=2)
+    result = select(av.to_pseudo_obs(x))
     vine = result.to_vinecop()
 
 The implementation is validated against the CPU selector but is not bitwise

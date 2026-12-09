@@ -4,9 +4,9 @@ Status: experimental, shipped as the optional `atomvine[gpu]` extra.
 
 ## Scope
 
-`atomvine.gpu` moves the expensive part of Dissmann selection for the first one
-or two trees to batched PyTorch kernels. The CPU core remains the reference
-implementation and the default.
+`atomvine.gpu` moves the expensive part of Dissmann selection to batched
+PyTorch kernels, all the way to the last tree by default. The CPU core remains
+the reference implementation and the default.
 
 For each level the selector:
 
@@ -18,12 +18,16 @@ For each level the selector:
 4. fits every candidate pair with a batched damped Newton solve, using one
    GEMM against a precomputed outer-product basis for the Hessian;
 5. keeps a maximum spanning tree on the fitted mean log-likelihood;
-6. builds the h-function tables of the chosen edges, interpolates them, and
+6. decides per edge between the fit and independence (AIC, BIC or loglik);
+7. builds the h-function tables of the chosen edges, interpolates them, and
    re-ranks the transformed columns for the next tree.
 
-Trees above the fitted depth are completed with independence edges so the result
-is a valid truncated `atomvine.Vinecop`. The completion is structural only; its
-pair copulas are independence, as in the CPU path above `trunc_lvl`.
+The transformed columns are rank arrays, not the raw uniform values, exactly as
+in `cpp/src/vine.cpp`: each level uses `u_of[rank]` as the h-function input and
+re-ranks the two outputs. That keeps memory at two rank columns per node instead
+of storing the full data through the sequence. Trees above an explicit
+`max_trees` truncation are completed with independence edges so the result is a
+valid `atomvine.Vinecop`.
 
 ## API
 
@@ -35,17 +39,27 @@ u = av.to_pseudo_obs(x)
 selector = GpuSelector(
     device="cuda",       # None: CUDA if available, else CPU
     stat_dtype="float32",# sufficient-statistics gathers
-    max_trees=2,         # 1 or 2
+    max_trees=None,      # None: all d-1 trees; or truncate
+    selection_criterion="aic",
+    fallback="cpu",      # or "raise" for strict GPU-only behaviour
     compile=False,       # opt in for repeated runs; see below
 )
 result = selector.select(u)
-vine = result.to_vinecop("aic")
+vine = result.to_vinecop()
 ```
 
 `result.trees` holds `dim - 1` trees of `GpuEdge`; `result.metrics` holds stage
 timings, candidate-fit counts, Newton iterations and Cholesky failures.
-`to_vinecop` applies the same AIC/BIC independence rule as the CPU selector
-(`"loglik"` keeps every fitted edge).
+Independence is decided during selection, before the next tree is transformed,
+so `to_vinecop()` uses the recorded decisions; passing a different criterion is
+an error. `"loglik"` keeps every fitted edge.
+
+The tree-by-tree greedy MST is not guaranteed to produce a valid R-vine when
+candidate weights are numerically tied (typically among nearly independent
+variables). The selector rejects such a continuation rather than emitting an
+invalid vine; with the default `fallback="cpu"` it then reruns
+`Vinecop.from_data` and marks `SelectionResult.fallback`. Use
+`fallback="raise"` to see the structural error instead.
 
 The command line wrapper is `atomvine-gpu` or `python -m atomvine.gpu`:
 
@@ -87,33 +101,39 @@ contiguous chunks.
 
 ## Validation
 
-The test suite compares the GPU selector with `Vinecop.from_data(...,
-trunc_lvl=2)` on a Gaussian AR(1) sample: the selected edge sets must match and
-the `logpdf` of the converted vine must agree with the CPU vine to a small
-tolerance. The full-size prototype run at d=100, n=100 000 produced identical
-tree-0/tree-1 edge sets and `max |dtheta| = 2.1e-4`, `max |dA| = 2.1e-5`,
-`max |dll| = 1.0e-7` against the C++ core. The cleaned-up module reproduces the
-same edge sets at that size; against `Vinecop.from_data(trunc_lvl=2)` the
-per-row `logpdf` difference is at most 1.9e-4. Do not expect bitwise identity:
-CUDA reductions and the fp32 data pass are allowed to differ. The v0.2.0
-bitwise-reproducibility guarantee remains CPU-only.
+The test suite compares the GPU selector with full-depth
+`Vinecop.from_data(...)` on Gaussian AR(1) samples: the selected edge sets must
+match at every tree and the `logpdf` of the converted vine must agree with the
+CPU vine to a small tolerance. The prototype's full-size two-tree run at
+d=100, n=100 000 produced identical edge sets and `max |dtheta| = 2.1e-4`,
+`max |dA| = 2.1e-5`, `max |dll| = 1.0e-7` against the C++ core. The cleaned-up
+module reproduces the same two-tree edge sets; against
+`Vinecop.from_data(trunc_lvl=2)` the per-row `logpdf` difference is at most
+1.9e-4. Do not expect bitwise identity: CUDA reductions and the fp32 data pass
+are allowed to differ. The v0.2.0 bitwise-reproducibility guarantee remains
+CPU-only.
 
 ## Limitations
 
-- Only the first two trees are fitted on the GPU. Deeper trees are future work;
-  they would need the transformed uniform columns carried through each level,
-  not just their ranks.
+- Selection still materialises `O(n d)` rank columns and `O(n)` statistics per
+  candidate and level; there is no memory guard. Very large `n d` can exhaust
+  device memory.
+- Numerically tied candidate weights can lead to an incomplete structure; the
+  default CPU fallback handles that case, at CPU cost.
 - The selector needs at least 10 observations, like `Vinecop.from_data`.
 - CUDA is recommended. The CPU fallback works and is useful for tests, but it
   is not faster than the C++ core.
 - `torch.compile` is optional and lazily initialised. The atom kernel pads its
   last chunk to a fixed shape so a run compiles once, not once per tail size.
 - `SelectionResult.to_vinecop` uses the whole selected structure, including
-  the independence completion. `Vinecop.matrix` is therefore valid for the
+  any independence completion. `Vinecop.matrix` is therefore valid for the
   result.
+- This is still a batched ATOMS8 selection backend, not the differentiable
+  `atomvine.torch` logpdf/h-function API from issue #4.
 
 ## Provenance
 
-This package is the cleaned-up form of the levels 0→1 prototype recovered from
-the session log in commit `2337da7`; the raw recovered files remain in that
-commit's history. The prototype itself was never committed at the time.
+This package started as the levels 0→1 prototype recovered from the session log
+in commit `2337da7`; it is now generalized to the full tree sequence. The raw
+recovered files remain in that commit's history. The prototype itself was never
+committed at the time.

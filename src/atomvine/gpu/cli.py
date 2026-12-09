@@ -43,6 +43,8 @@ def _result_dict(result: SelectionResult) -> dict:
         "dim": result.dim,
         "n_obs": result.n_obs,
         "device": result.device,
+        "selection_criterion": result.selection_criterion,
+        "fallback": result.fallback,
         "metrics": dict(result.metrics),
         "trees": [
             [
@@ -71,7 +73,11 @@ def _compare_with_cpu(
     u: np.ndarray, result: SelectionResult, num_threads: int, file=sys.stdout
 ) -> None:
     fitted_trees = int(result.metrics["fitted_trees"])
-    ctl = av.FitControlsVinecop(trunc_lvl=fitted_trees, num_threads=num_threads)
+    ctl = av.FitControlsVinecop(
+        trunc_lvl=fitted_trees,
+        num_threads=num_threads,
+        selection_criterion=result.selection_criterion,
+    )
     with np.errstate(all="ignore"):
         cpu = av.Vinecop.from_data(u, controls=ctl)
     print("\nCPU comparison (atomvine C++)", file=file)
@@ -97,7 +103,7 @@ def _compare_with_cpu(
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="atomvine-gpu",
-        description="Select the first one or two trees of an ATOMS8 vine on the GPU.",
+        description="Select an ATOMS8 vine structure on the GPU (all trees by default).",
     )
     ap.add_argument("--data", help="CSV or .npy file of pseudo-observations in [0, 1]")
     ap.add_argument("--d", type=int, default=10, help="dimension of the synthetic data")
@@ -105,7 +111,24 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--rho", type=float, default=0.5, help="AR(1) coefficient")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", help="torch device, e.g. cuda, cuda:1 or cpu")
-    ap.add_argument("--max-trees", type=int, default=2, choices=(1, 2))
+    ap.add_argument(
+        "--max-trees",
+        type=int,
+        default=None,
+        help="trees to fit (default: all d-1; lower values complete with independence)",
+    )
+    ap.add_argument(
+        "--selection-criterion",
+        choices=("aic", "bic", "loglik"),
+        default="aic",
+        help="per-edge independence criterion, applied during selection",
+    )
+    ap.add_argument(
+        "--fallback",
+        choices=("cpu", "raise"),
+        default="cpu",
+        help="fall back to the C++ selector if the GPU structure is not a valid R-vine",
+    )
     ap.add_argument("--stat-dtype", choices=("float32", "float64"), default="float32")
     ap.add_argument("--chunk-pairs", type=int, default=128)
     ap.add_argument(
@@ -135,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
         chunk_pairs=args.chunk_pairs,
         compile=args.compile,
         max_trees=args.max_trees,
+        selection_criterion=args.selection_criterion,
+        fallback=args.fallback,
     )
     result = selector.select(u)
     if args.json:

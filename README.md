@@ -81,8 +81,8 @@ b.to_dict()                 # JSON-serialisable; Bicop.from_dict reads it back
 
 ### GPU-assisted selection (experimental)
 
-The first one or two trees of the Dissmann loop can run as batched PyTorch
-kernels on CUDA (or CPU). This is optional and needs the `gpu` extra:
+The Dissmann loop can run as batched PyTorch kernels on CUDA (or CPU), all the
+way to the last tree. This is optional and needs the `gpu` extra:
 
 ```bash
 pip install "atomvine[gpu]"
@@ -92,16 +92,19 @@ atomvine-gpu --d 100 --n 100000 --compare-cpu
 ```python
 from atomvine.gpu import GpuSelector
 
-result = GpuSelector(device="cuda", max_trees=2).select(u)
+result = GpuSelector(device="cuda").select(u)   # all d-1 trees
 print(result.summary())
-vine = result.to_vinecop()          # AIC independence choice, like the CPU path
+vine = result.to_vinecop()          # AIC independence decisions from selection
 ```
 
-The selector fits the first two trees on the GPU and completes the remaining
-trees with independence edges, so the result is a valid truncated
-`atomvine.Vinecop`. Deeper GPU trees are future work. The CPU core remains the
-reference implementation; GPU results are numerically close, not bitwise
-identical. See [`docs/design/gpu-selection.md`](docs/design/gpu-selection.md).
+`GpuSelector(max_trees=k)` truncates after `k` trees and completes the rest with
+independence edges. `selection_criterion="aic"`, `"bic"` or `"loglik"` controls
+the per-edge fit/independence decision. If numerically tied weights produce an
+incomplete GPU structure, the default `fallback="cpu"` reruns the C++ selector
+and sets `SelectionResult.fallback`; use `fallback="raise"` to fail instead.
+The CPU core remains the reference implementation; GPU results are numerically
+close, not bitwise identical. See
+[`docs/design/gpu-selection.md`](docs/design/gpu-selection.md).
 
 ### Coming from pyvinecopulib
 
