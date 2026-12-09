@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -95,10 +94,14 @@ class SelectionResult:
     trees: tuple[tuple[GpuEdge, ...], ...]
     device: str
     metrics: Mapping[str, float]
+    selection_criterion: str = "aic"
+    fallback: bool = False
 
     def __post_init__(self) -> None:
         if self.dim < 2:
             raise ValueError("dim must be at least 2")
+        if self.selection_criterion not in {"aic", "bic", "loglik"}:
+            raise ValueError("selection_criterion must be 'aic', 'bic' or 'loglik'")
         if len(self.trees) != self.dim - 1:
             raise ValueError(f"expected {self.dim - 1} trees, got {len(self.trees)}")
         for t, tree in enumerate(self.trees):
@@ -148,39 +151,28 @@ class SelectionResult:
     def independent(self) -> np.ndarray:
         return np.asarray([e.independent for e in self.edges], dtype=bool)
 
-    def _is_independent(self, edge: GpuEdge, criterion: str) -> bool:
-        if criterion == "loglik":
-            return False
-        gain = self.n_obs * edge.mean_loglik
-        if criterion == "aic":
-            cost = edge.edf
-        elif criterion == "bic":
-            cost = 0.5 * edge.edf * math.log(self.n_obs)
-        else:
-            raise ValueError("selection_criterion must be 'aic', 'bic' or 'loglik'")
-        return gain <= cost
-
-    def to_vinecop(self, selection_criterion: str = "aic"):
+    def to_vinecop(self, selection_criterion: str | None = None):
         """Build an :class:`atomvine.Vinecop` from the selected edges.
 
-        Fitted edges are kept or replaced by independence exactly like the CPU
-        selector: AIC or BIC compares ``n * mean_loglik`` with the effective
-        degrees of freedom.  With ``"loglik"`` every fitted edge is kept.
+        Independence decisions were already made during selection, because the
+        transformed columns for the next tree depend on them.  Passing a
+        different criterion here would silently produce a vine whose higher
+        trees were fitted under another criterion, so it is rejected.
         """
         from .. import _core
         from .._bicop import Bicop
         from .._vinecop import Vinecop
 
-        if selection_criterion not in {"aic", "bic", "loglik"}:
-            raise ValueError("selection_criterion must be 'aic', 'bic' or 'loglik'")
+        if selection_criterion is not None and selection_criterion != self.selection_criterion:
+            raise ValueError(
+                f"selection_criterion was fixed during selection ({self.selection_criterion!r})"
+            )
 
         trees = []
         for tree in self.trees:
             edges = []
             for edge in tree:
-                independent = edge.independent or (
-                    edge.fitted and self._is_independent(edge, selection_criterion)
-                )
+                independent = edge.independent
                 theta = np.zeros(PF) if independent else edge.parameters
                 log_normalizer = 0.0 if independent else edge.log_normalizer
                 core_edge = _core.VineEdge()
@@ -201,7 +193,8 @@ class SelectionResult:
 
     def summary(self) -> str:
         lines = [
-            f"<atomvine.gpu.SelectionResult d={self.dim}, n={self.n_obs}, device={self.device}>"
+            f"<atomvine.gpu.SelectionResult d={self.dim}, n={self.n_obs}, "
+            f"device={self.device}, criterion={self.selection_criterion}>"
         ]
         for t, tree in enumerate(self.trees):
             fitted = sum(e.fitted for e in tree)
@@ -212,6 +205,8 @@ class SelectionResult:
         total = self.metrics.get("total")
         if total is not None:
             lines.append(f"  total: {total * 1e3:.1f} ms")
+        if self.fallback:
+            lines.append("  cpu fallback: yes")
         return "\n".join(lines)
 
 
