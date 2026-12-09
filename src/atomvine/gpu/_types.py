@@ -197,10 +197,12 @@ class SelectionResult:
             f"device={self.device}, criterion={self.selection_criterion}>"
         ]
         for t, tree in enumerate(self.trees):
-            fitted = sum(e.fitted for e in tree)
-            completed = len(tree) - fitted
+            kept = sum(e.fitted and not e.independent for e in tree)
+            independent = sum(e.independent for e in tree)
+            completed = sum(not e.fitted for e in tree)
+            suffix = f", {completed} completed" if completed else ""
             lines.append(
-                f"  tree {t}: {len(tree)} edges, {fitted} fitted, {completed} independence"
+                f"  tree {t}: {len(tree)} edges, {kept} fitted, {independent} independence{suffix}"
             )
         total = self.metrics.get("total")
         if total is not None:
