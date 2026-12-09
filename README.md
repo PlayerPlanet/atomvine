@@ -109,6 +109,32 @@ to two trees takes 1.8 s versus 8.6 s. The GPU is slower below roughly `d=20`.
 See [`docs/design/gpu-selection.md`](docs/design/gpu-selection.md) for the full
 table and stage breakdown.
 
+### Differentiable torch primitives (experimental)
+
+Pair-level ATOMS8 log-densities and h-functions are available as ordinary
+PyTorch operations, so autograd differentiates them in `u`, `v` and the 52
+natural parameters:
+
+```bash
+pip install "atomvine[torch]"
+```
+
+```python
+import torch
+from atomvine.torch import Bicop, logpdf
+
+theta = torch.tensor(fitted.parameters, dtype=torch.float64, requires_grad=True)
+lp = logpdf(u[:, 0], u[:, 1], theta)      # recomputes A(theta)
+lp.sum().backward()                        # theta.grad, grad wrt u/v
+
+b = Bicop(theta, recompute_normalizer=True)
+b.hfunc1(u[:, 0], u[:, 1])
+```
+
+This is a pair-level slice of the future `atomvine.torch` vine backend; the
+differentiable vine graph, h-function inverses and torchvinecopulib interop are
+still future work. See [`docs/design/torch-autograd.md`](docs/design/torch-autograd.md).
+
 ### Coming from pyvinecopulib
 
 | pyvinecopulib | atomvine |

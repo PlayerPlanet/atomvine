@@ -59,7 +59,10 @@ jobs:
       - name: Build and install
         run: python -m pip install -v ".[test]"
       - name: Test
-        run: python -m pytest tests/test_gpu_model.py tests/test_gpu_selection.py -q
+        run: >
+          python -m pytest
+          tests/test_gpu_model.py tests/test_gpu_selection.py tests/test_torch_pair.py
+          -q
 
   cpp:
     name: C++ smoke test (sanitizers)
