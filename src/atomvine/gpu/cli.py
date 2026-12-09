@@ -43,7 +43,7 @@ def _result_dict(result: SelectionResult) -> dict:
         "dim": result.dim,
         "n_obs": result.n_obs,
         "device": result.device,
-        "metrics": result.metrics,
+        "metrics": dict(result.metrics),
         "trees": [
             [
                 {
