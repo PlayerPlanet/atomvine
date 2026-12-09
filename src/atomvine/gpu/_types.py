@@ -186,7 +186,8 @@ class SelectionResult:
                 core_edge.pair_copula = Bicop(theta, log_normalizer)._c
                 edges.append(core_edge)
             trees.append(edges)
-        return Vinecop(_core.Vinecop(self.dim, trees, len(trees)))
+        fitted_trees = int(self.metrics.get("fitted_trees", len(trees)))
+        return Vinecop(_core.Vinecop(self.dim, trees, fitted_trees))
 
     def summary(self) -> str:
         lines = [

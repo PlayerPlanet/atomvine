@@ -55,6 +55,7 @@ def test_two_trees_match_cpu(device):
     assert result.n_fitted == 7
 
     gpu_vine = result.to_vinecop()
+    assert gpu_vine.trunc_lvl == 2
     np.testing.assert_allclose(gpu_vine.logpdf(u[:64]), cpu.logpdf(u[:64]), atol=5e-3)
     assert gpu_vine.matrix.shape == (5, 5)
 
@@ -66,6 +67,7 @@ def test_one_tree_and_completion():
     assert edge_set(result, 0) == cpu_edge_set(cpu, 0)
     assert result.n_fitted == 3
     gpu_vine = result.to_vinecop()
+    assert gpu_vine.trunc_lvl == 1
     np.testing.assert_allclose(gpu_vine.logpdf(u[:64]), cpu.logpdf(u[:64]), atol=5e-3)
 
 
