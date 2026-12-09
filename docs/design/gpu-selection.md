@@ -99,6 +99,30 @@ Keep the atom columns contiguous: the original strided column slices cost
 8.5 s to compile on torch 2.11 and 21 s on 2.14, versus 4.0 s and 2.1 s for
 contiguous chunks.
 
+## Speed
+
+Measured on the RTX 3080 / 10-core workstation, torch 2.11+cu128, `compile=False`
+(the default), against `Vinecop.from_data(..., num_threads=8)`. Full-depth
+selection, after a warm CUDA context:
+
+| d | n | GPU | CPU | speedup |
+|---:|---:|---:|---:|---:|
+| 10 | 1 000 | 0.13 s | 0.10 s | 0.8× |
+| 10 | 10 000 | 0.15 s | 0.09 s | 0.6× |
+| 20 | 1 000 | 0.25 s | 0.28 s | 1.1× |
+| 20 | 10 000 | 0.28 s | 0.37 s | 1.3× |
+| 50 | 10 000 | 0.83 s | 2.34 s | 2.8× |
+| 100 | 10 000 | 2.32 s | 9.28 s | 4.0× |
+| 50 | 100 000 | 3.26 s | 5.07 s | 1.6× |
+| 100 | 100 000 | 10.4 s | 20.4 s | 2.0× |
+
+At `d=100, n=100 000` the full-depth stage split is atom stats 4.3 s, Hermite
+stats 1.9 s, h interpolation 1.4 s, re-rank 1.4 s, Newton 1.3 s, with 9801
+candidate fits. Truncating to two trees at the same size is 1.8 s GPU versus
+8.6 s CPU, so the shallow-tree case benefits far more; deep levels have small
+candidate batches and are dominated by per-level Python/kernel-launch overhead.
+The GPU is not a win at small `d` (`d ≲ 20` at these sizes).
+
 ## Validation
 
 The test suite compares the GPU selector with full-depth

@@ -103,8 +103,11 @@ the per-edge fit/independence decision. If numerically tied weights produce an
 incomplete GPU structure, the default `fallback="cpu"` reruns the C++ selector
 and sets `SelectionResult.fallback`; use `fallback="raise"` to fail instead.
 The CPU core remains the reference implementation; GPU results are numerically
-close, not bitwise identical. See
-[`docs/design/gpu-selection.md`](docs/design/gpu-selection.md).
+close, not bitwise identical. On an RTX 3080, full-depth selection at
+`d=100, n=100 000` takes about 10.4 s versus 20.4 s on 8 CPU threads; truncating
+to two trees takes 1.8 s versus 8.6 s. The GPU is slower below roughly `d=20`.
+See [`docs/design/gpu-selection.md`](docs/design/gpu-selection.md) for the full
+table and stage breakdown.
 
 ### Coming from pyvinecopulib
 

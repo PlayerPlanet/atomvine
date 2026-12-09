@@ -411,10 +411,18 @@ class GpuSelector:
                         fit.mean_loglik.cpu().numpy(), node_pairs, m, labels=labels
                     )
 
+                chosen_t = torch.as_tensor(chosen, device=device)
+                fit_params = fit.parameters[chosen_t].cpu().numpy()
+                fit_norms = fit.log_normalizer[chosen_t].cpu().numpy()
+                fit_lls = fit.mean_loglik[chosen_t].cpu().numpy()
+                fit_edfs = fit.edf[chosen_t].cpu().numpy()
+                fit_iters = fit.iterations[chosen_t].cpu().numpy()
+                fit_failed = fit.failed[chosen_t].cpu().numpy()
+
                 tree = []
                 for index, ci in enumerate(chosen):
-                    mean_loglik = fit.mean_loglik[ci].item()
-                    edf = fit.edf[ci].item()
+                    mean_loglik = float(fit_lls[index])
+                    edf = float(fit_edfs[index])
                     independent = is_independent(mean_loglik, edf, n, self.selection_criterion)
                     tree.append(
                         _make_edge(
@@ -422,12 +430,12 @@ class GpuSelector:
                             index,
                             candidates[ci],
                             nodes,
-                            fit.parameters[ci].cpu().numpy(),
-                            fit.log_normalizer[ci].item(),
+                            fit_params[index],
+                            float(fit_norms[index]),
                             mean_loglik,
                             edf,
-                            fit.iterations[ci].item(),
-                            bool(fit.failed[ci].item()),
+                            int(fit_iters[index]),
+                            bool(fit_failed[index]),
                             independent=independent,
                         )
                     )
@@ -440,7 +448,6 @@ class GpuSelector:
                 if level + 1 == max_trees:
                     break
 
-                chosen_t = torch.as_tensor(chosen, device=device)
                 theta = fit.parameters[chosen_t].clone()
                 norm = fit.log_normalizer[chosen_t].clone()
                 independent_mask = torch.as_tensor(
