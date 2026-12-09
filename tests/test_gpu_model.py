@@ -7,6 +7,8 @@ import pytest
 from scipy.special import eval_hermitenorm
 from scipy.stats import norm
 
+import atomvine as av
+from atomvine.gpu import _reference
 from atomvine.gpu._model import (
     NG,
     P0,
@@ -18,6 +20,7 @@ from atomvine.gpu._model import (
     norm_cdf,
     norm_quantile,
 )
+from atomvine.gpu._selection import _Node, enumerate_candidates, mst_kruskal
 from atomvine.gpu._types import PairFitOptions
 
 
@@ -70,3 +73,32 @@ def test_pair_fit_options_validate():
         PairFitOptions(grad_tol=0.0)
     with pytest.raises(ValueError):
         PairFitOptions(penalty=-1.0)
+
+
+def test_mst_kruskal_prefers_high_weights():
+    pairs = np.array([[0, 1], [1, 2], [0, 2]])
+    assert mst_kruskal(np.array([1.0, 3.0, 2.0]), pairs, 3) == [1, 2]
+    # Stable tie-break: lower candidate indices win.
+    assert mst_kruskal(np.array([1.0, 1.0, 1.0]), pairs, 3) == [0, 1]
+
+
+def test_enumerate_candidates_uses_proximity_condition():
+    nodes = [
+        _Node((0, 1), frozenset({0, 1})),
+        _Node((0, 2), frozenset({0, 2})),
+        _Node((2, 3), frozenset({2, 3})),
+    ]
+    assert enumerate_candidates(nodes) == [(0, 1, 0), (1, 2, 2)]
+
+
+def test_reference_pair_fit_matches_cpu():
+    rng = np.random.default_rng(0)
+    x = rng.standard_normal((500, 3)).cumsum(axis=1)
+    u = av.to_pseudo_obs(x)
+    mhat = _reference.statistics(u, 0, 1)
+    ref = _reference.fit(mhat, u.shape[0])
+    cpu = av.Bicop.from_data(u[:, [0, 1]])
+    assert np.max(np.abs(ref.parameters - cpu.parameters)) < 1e-5
+    assert abs(ref.log_normalizer - cpu.log_normalizer) < 1e-6
+    assert abs(ref.mean_loglik - cpu.loglik(u[:, [0, 1]]) / u.shape[0]) < 1e-6
+    assert ref.iterations == cpu.fit_iterations
