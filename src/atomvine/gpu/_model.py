@@ -178,7 +178,7 @@ def gauss_legendre01(n: int) -> tuple[np.ndarray, np.ndarray]:
     return q, w
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class Model:
     """The fixed ATOMS8 quadrature grid, feature map and h-function lookup grid."""
 

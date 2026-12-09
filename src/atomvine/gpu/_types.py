@@ -73,6 +73,13 @@ class GpuEdge:
         object.__setattr__(self, "parameters", theta)
         object.__setattr__(self, "conditioning", tuple(sorted(self.conditioning)))
 
+    def __repr__(self) -> str:
+        return (
+            f"GpuEdge(tree={self.tree}, index={self.index}, var_a={self.var_a}, "
+            f"var_b={self.var_b}, conditioning={self.conditioning}, "
+            f"mean_loglik={self.mean_loglik:.6g}, fitted={self.fitted})"
+        )
+
 
 @dataclass(frozen=True, eq=False)
 class SelectionResult:
@@ -188,6 +195,9 @@ class SelectionResult:
             trees.append(edges)
         fitted_trees = int(self.metrics.get("fitted_trees", len(trees)))
         return Vinecop(_core.Vinecop(self.dim, trees, fitted_trees))
+
+    def __repr__(self) -> str:
+        return self.summary()
 
     def summary(self) -> str:
         lines = [
