@@ -68,12 +68,13 @@ def _result_dict(result: SelectionResult) -> dict:
 
 
 def _compare_with_cpu(u: np.ndarray, result: SelectionResult, num_threads: int) -> None:
-    ctl = av.FitControlsVinecop(trunc_lvl=result.metrics["fitted_trees"], num_threads=num_threads)
+    fitted_trees = int(result.metrics["fitted_trees"])
+    ctl = av.FitControlsVinecop(trunc_lvl=fitted_trees, num_threads=num_threads)
     with np.errstate(all="ignore"):
         cpu = av.Vinecop.from_data(u, controls=ctl)
     print("\nCPU comparison (atomvine C++)")
     print(f"  fitted in {cpu.fit_stats['candidate_fits']} candidate fits")
-    for tree in range(int(result.metrics["fitted_trees"])):
+    for tree in range(fitted_trees):
         gpu_keys = _edge_keys(result, tree)
         cpu_keys = _cpu_edge_keys(cpu, tree)
         print(
