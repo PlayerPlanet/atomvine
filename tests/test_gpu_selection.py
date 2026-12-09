@@ -90,6 +90,8 @@ def test_validation():
         GpuSelector(device="cpu", compile=False).select(np.zeros((2, 2)))
     with pytest.raises(ValueError):
         GpuSelector(device="cpu", compile=False).select(np.full((20, 2), 1.5))
+    with pytest.raises(ValueError):
+        GpuSelector(device="mps", compile=False).select(np.random.default_rng(0).random((20, 3)))
 
 
 def test_torch_available():

@@ -32,6 +32,8 @@ def resolve_device(device: str | torch.device | None) -> torch.device:
     if device is None:
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     resolved = torch.device(device)
+    if resolved.type not in {"cpu", "cuda"}:
+        raise ValueError("atomvine.gpu supports only CPU and CUDA devices")
     if resolved.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available")
     return resolved
