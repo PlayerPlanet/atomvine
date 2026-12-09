@@ -67,25 +67,31 @@ def _result_dict(result: SelectionResult) -> dict:
     }
 
 
-def _compare_with_cpu(u: np.ndarray, result: SelectionResult, num_threads: int) -> None:
+def _compare_with_cpu(
+    u: np.ndarray, result: SelectionResult, num_threads: int, file=sys.stdout
+) -> None:
     fitted_trees = int(result.metrics["fitted_trees"])
     ctl = av.FitControlsVinecop(trunc_lvl=fitted_trees, num_threads=num_threads)
     with np.errstate(all="ignore"):
         cpu = av.Vinecop.from_data(u, controls=ctl)
-    print("\nCPU comparison (atomvine C++)")
-    print(f"  fitted in {cpu.fit_stats['candidate_fits']} candidate fits")
+    print("\nCPU comparison (atomvine C++)", file=file)
+    print(f"  fitted in {cpu.fit_stats['candidate_fits']} candidate fits", file=file)
     for tree in range(fitted_trees):
         gpu_keys = _edge_keys(result, tree)
         cpu_keys = _cpu_edge_keys(cpu, tree)
         print(
             f"  tree {tree}: gpu {len(gpu_keys)} edges, cpu {len(cpu_keys)} edges, "
-            f"identical set: {gpu_keys == cpu_keys}"
+            f"identical set: {gpu_keys == cpu_keys}",
+            file=file,
         )
     gpu_vine = result.to_vinecop()
     m = min(256, u.shape[0])
     a = np.asarray(gpu_vine.logpdf(u[:m]))
     b = np.asarray(cpu.logpdf(u[:m]))
-    print(f"  logpdf on first {m} rows: max |gpu - cpu| = {np.max(np.abs(a - b)):.3e}")
+    print(
+        f"  logpdf on first {m} rows: max |gpu - cpu| = {np.max(np.abs(a - b)):.3e}",
+        file=file,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -140,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {name}: {value * 1e3:.1f} ms")
 
     if args.compare_cpu:
-        _compare_with_cpu(u, result, args.threads)
+        _compare_with_cpu(u, result, args.threads, file=sys.stderr if args.json else sys.stdout)
     return 0
 
 

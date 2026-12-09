@@ -70,7 +70,9 @@ trunc_lvl=2)` on a Gaussian AR(1) sample: the selected edge sets must match and
 the `logpdf` of the converted vine must agree with the CPU vine to a small
 tolerance. The full-size prototype run at d=100, n=100 000 produced identical
 tree-0/tree-1 edge sets and `max |dtheta| = 2.1e-4`, `max |dA| = 2.1e-5`,
-`max |dll| = 1.0e-7` against the C++ core. Do not expect bitwise identity:
+`max |dll| = 1.0e-7` against the C++ core. The cleaned-up module reproduces the
+same edge sets at that size; against `Vinecop.from_data(trunc_lvl=2)` the
+per-row `logpdf` difference is at most 1.9e-4. Do not expect bitwise identity:
 CUDA reductions and the fp32 data pass are allowed to differ. The v0.2.0
 bitwise-reproducibility guarantee remains CPU-only.
 
