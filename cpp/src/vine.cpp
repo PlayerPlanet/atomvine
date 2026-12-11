@@ -229,23 +229,33 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
             E.var_a = set_diff(A, B).at(0);
             E.var_b = set_diff(B, A).at(0);
             E.conditioning = set_inter(A, B);
-            if (lvl + 1 < max_trees) {  // only fitted trees need transformed columns
-                E.pc.prepare();
+            next[e].ends = {cd.a, cd.b};
+            next[e].vars = set_union(A, B);
+        });
+        if (lvl + 1 < max_trees) {  // only fitted trees need transformed columns
+            // Build this tree's h-tables together (parallel over grid rows), then transform.
+            std::vector<const PairCopula*> pcs;
+            for (const auto& E : tree) pcs.push_back(&E.pc);
+            PairCopula::prepare_many(pcs.data(), pcs.size(), ctl.num_threads);
+            parallel_for(static_cast<int>(chosen.size()), ctl.num_threads, [&](int e) {
+                const Cand& cd = cand[chosen[e]];
+                const VineEdge& E = tree[e];
                 const auto& ra = ranks(nodes[cd.a], cd.s);
                 const auto& rb = ranks(nodes[cd.b], cd.s);
                 std::vector<double> h1(n), h2(n);
                 for (std::size_t i = 0; i < n; ++i) {
-                    const double u = u_of[ra[i]], v = u_of[rb[i]];
-                    h1[i] = E.pc.hfunc2(u, v);  // h(a | b)
-                    h2[i] = E.pc.hfunc1(u, v);  // h(b | a)
+                    const double u = u_of[ra[i]], v = u_of[rb[i]], zu = z_of[ra[i]], zv = z_of[rb[i]];
+                    h1[i] = E.pc.hfunc2_z(u, v, zu, zv);  // h(a | b)
+                    h2[i] = E.pc.hfunc1_z(u, v, zu, zv);  // h(b | a)
                 }
+                // Later uses rebuild the tables on demand; dropping them here bounds the
+                // memory of selection to one tree's tables.
+                E.pc.release_tables();
                 Node& nd = next[e];
                 radix_rank(h2, nd.rk1);
                 radix_rank(h1, nd.rk2);
-            }
-            next[e].ends = {cd.a, cd.b};
-            next[e].vars = set_union(A, B);
-        });
+            });
+        }
         for (const auto& E : tree) V.train_ll_ += E.pc.mean_loglik();
         V.trees_.push_back(std::move(tree));
         nodes = std::move(next);
@@ -257,6 +267,13 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
 std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_threads) const {
     const int d = d_;
     std::vector<double> out(m, 0.0);
+    {  // h-tables of every tree whose outputs feed a later tree, built together up front
+        const std::size_t nt = std::min<std::size_t>(trees_.size(), static_cast<std::size_t>(trunc_lvl_));
+        std::vector<const PairCopula*> pcs;
+        for (std::size_t t = 0; t + 1 < nt; ++t)
+            for (const auto& E : trees_[t]) pcs.push_back(&E.pc);
+        PairCopula::prepare_many(pcs.data(), pcs.size(), num_threads);
+    }
     // Rows are independent: split them into blocks and propagate each block through the vine.
     const std::size_t block = 4096;
     const int nblocks = static_cast<int>((m + block - 1) / block);
@@ -292,10 +309,11 @@ std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_t
                 }
                 for (std::size_t i = 0; i < k; ++i) {
                     const double u = ua[i], v = vb[i];
-                    out[lo + i] += E.pc.logpdf(u, v);
+                    const double zu = norm_quantile(u), zv = norm_quantile(v);
+                    out[lo + i] += E.pc.logpdf_z(u, v, zu, zv);
                     if (!last) {
-                        C.v1[i] = E.pc.hfunc1(u, v);  // h(b | a)
-                        C.v2[i] = E.pc.hfunc2(u, v);  // h(a | b)
+                        C.v1[i] = E.pc.hfunc1_z(u, v, zu, zv);  // h(b | a)
+                        C.v2[i] = E.pc.hfunc2_z(u, v, zu, zv);  // h(a | b)
                     }
                 }
             }
