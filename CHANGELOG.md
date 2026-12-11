@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental `atomvine.gpu`: batched PyTorch selection of an R-vine's full tree sequence,
+  with a CPU fallback and an optional `gpu` dependency extra. `max_trees` can truncate early;
+  the remaining trees are completed with independence. Per-edge AIC/BIC/loglik independence is
+  applied before each level's h-transform, matching the C++ selector, and results convert to an
+  `atomvine.Vinecop` with `SelectionResult.to_vinecop()`. Degenerate numerically tied structures
+  fall back to the C++ selector by default (`fallback="cpu"`).
+- `atomvine-gpu` command line entry point and `python -m atomvine.gpu` for demo and benchmark
+  runs, including an optional `--compare-cpu` check.
+- NumPy float64 reference implementation of the pair-copula data pass and Newton solver in
+  `atomvine.gpu._reference`, used by tests and debugging.
+- Experimental `atomvine.torch`: differentiable pair-level ATOMS8 `logpdf`, `log_partition`,
+  `hfunc1` and `hfunc2`, plus a small `Bicop` wrapper. Inputs, parameters and a recomputed
+  log-partition all support autograd. The optional extra is `atomvine[torch]`.
+
 ## [0.1.0] - 2026-12-05
 
 First public release (alpha).
