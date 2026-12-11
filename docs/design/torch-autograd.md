@@ -9,7 +9,8 @@ Make ATOMS8 usable inside PyTorch autograd:
 - `logpdf(u, v, theta)` differentiable in the uniform inputs and the 52 natural parameters
 - `log_partition(theta)` differentiable in the parameters
 - `hfunc1` / `hfunc2` differentiable in both inputs and the parameters
-- eventually a full vine graph, h-function inverses and torchvinecopulib interop
+- `hinv1` / `hinv2`, the inverses, differentiable in the same way
+- eventually a full vine graph and torchvinecopulib interop
 
 ## What exists
 
@@ -27,18 +28,42 @@ A(\theta) = \log \sum_q w_q e^{\theta\cdot \phi_q}.
 - `A(theta)` is the 48×48 Gauss-Legendre quadrature, evaluated with
   `logsumexp`; omitting `log_normalizer` recomputes it and keeps the parameter
   gradient exact for the tabulated target.
-- `hfunc1` / `hfunc2` integrate the density on a fixed uniform grid with
-  `torch.cumulative_trapezoid`, then interpolate at the requested point.
-  The grid default is 256 points; it is differentiable but slower than the
-  table path.
 - `torch.special.ndtri` supplies the normal score; the CPU model uses Acklam
   plus one Halley step, so the two agree to numerical precision rather than by
   construction.
 
+### h-functions
+
+`hfunc1` / `hfunc2` follow the C++ definition in `cpp/src/hfunc.cpp`: the model
+clips everything at `|z| <= ZCLIP`, so for a fixed conditioning value the
+density is constant in the running uniform outside `[Phi(-ZCLIP), Phi(ZCLIP)]`
+and both tails are closed form. Inside the clip the integral runs over the
+running normal score `s`, where `exp(eta(cond, s)) phi(s)` is smooth, and a
+composite Gauss-Legendre rule (8 panels of 24 nodes by default) integrates it
+to rounding. Everything is evaluated in log space, so steep copulas neither
+overflow nor underflow.
+
+An earlier version integrated a fixed 256-point uniform grid with
+`cumulative_trapezoid` and linear interpolation. That was differentiable but
+only accurate to about 1e-2 near the corners; the quadrature above is both more
+accurate and cheaper per point.
+
+### h-function inverses
+
+`hinv1(u, q, theta)` returns the `v` with `hfunc1(u, v, theta) = q`; `hinv2(v, q,
+theta)` returns the `u` with `hfunc2(u, v, theta) = q`. The forward pass is a
+bracketed Newton solve without gradient tracking: the first steps use an 8-node
+rule, which is four times cheaper and enough to reach the basin, and the
+remaining steps polish with the requested rule. The backward pass applies the
+implicit function theorem, `h_y dy = dq - h_cond dcond - h_theta dtheta`, using
+the partial derivatives of the differentiable h-function at the solution, so it
+costs one extra h evaluation rather than a graph over the Newton iterations.
+Second derivatives are not available.
+
 ## API
 
 ```python
-from atomvine.torch import Bicop, log_partition, logpdf, hfunc1, hfunc2
+from atomvine.torch import Bicop, log_partition, logpdf, hfunc1, hfunc2, hinv1, hinv2
 
 theta = torch.tensor(parameters, dtype=torch.float64, requires_grad=True)
 lp = logpdf(u, v, theta)          # A(theta) recomputed
@@ -48,27 +73,67 @@ A = log_partition(theta)
 b = Bicop(theta, recompute_normalizer=True)
 b.logpdf(u, v)
 b.hfunc1(u, v)
+b.hinv1(u, q)
 ```
 
-`theta` may be `[52]` or `[P, 52]` for `logpdf`; the h-functions currently
-support one parameter vector.
+`theta` may be `[52]` or `[P, 52]` for `logpdf`; the h-functions and their
+inverses currently support one parameter vector.
+
+## Measured accuracy
+
+Against `Bicop.hfunc1(u, method="exact")` (adaptive Gauss-Kronrod), over 400
+points of which 100 hug the corners of the unit square:
+
+| parameters | CPU table | torch 8×16 | torch 8×24 (default) | torch 8×32 |
+|---|---|---|---|---|
+| fitted Gaussian | 1.0e-10 | 5.3e-14 | 1.0e-14 | 2.2e-15 |
+| fitted t(3) | 9.9e-11 | 4.4e-14 | 1.9e-14 | 4.8e-15 |
+| fitted Clayton(2) | 6.7e-10 | 2.8e-11 | 6.0e-14 | 4.4e-14 |
+| fitted Gumbel(2) | 6.7e-10 | 1.2e-12 | 9.4e-15 | 1.8e-15 |
+| `theta ~ N(0, 0.05)` | 7.4e-07 | 1.1e-07 | 6.9e-14 | 6.6e-14 |
+| `theta ~ N(0, 0.1)` | 1.7e-05 | 3.7e-05 | 9.3e-09 | 1.2e-13 |
+| `theta ~ N(0, 0.2)` | 2.0e-04 | 6.2e-04 | 8.8e-06 | 2.2e-08 |
+
+The default rule is four orders of magnitude tighter than the CPU table on
+fitted copulas and stays below 1e-8 for parameters as far from a fit as
+`theta ~ N(0, 0.1)`, whose density spans 127 orders of magnitude. The inverse
+round-trips to 1e-13 or better on fitted copulas; its error is the h-function
+error divided by the slope, so it degrades with the h-function accuracy.
+
+The torch `logpdf` agrees with the CPU `Bicop.logpdf` to 3.4e-8, and its
+gradients with the CPU `logpdf_grad` to 1.8e-12 in `u` and 1.2e-12 in `theta`
+(on a gradient of scale 300).
+
+## Cost
+
+The torch h-functions are for differentiability, not speed: the CPU table path
+evaluates an h-function in 0.18 µs per point, while a torch point costs about
+400 µs single-threaded (about 900 µs with 10 threads, because the tensors are
+small enough that thread launch dominates). The inverse costs about 2 ms per
+point single-threaded. On CUDA the same code batches over points and nodes;
+that path has not been measured here.
 
 ## Tests
 
 `tests/test_torch_pair.py` checks:
 
 - `logpdf` and `log_partition` against the CPU `Bicop`;
-- `hfunc1` / `hfunc2` against the CPU table h-functions (2e-3 tolerance);
-- `torch.autograd.gradcheck` for `logpdf` in `u`, `v` and `theta`;
-- `gradcheck` for the `Bicop` wrapper and both h-functions.
+- `hfunc1` / `hfunc2` against the CPU exact h-functions, corner points included
+  (1e-10 tolerance);
+- the h-functions are normalised conditional CDFs (0 at 0, 1 at 1, increasing);
+- `hinv1` / `hinv2` round-trip against both the torch and the CPU exact
+  h-functions, and return 0 and 1 at the endpoints;
+- `torch.autograd.gradcheck` for the h-functions and both inverses in their
+  inputs and in `theta`, and for the `Bicop` wrapper;
+- chunked evaluation matches unchunked.
 
 ## Limitations / next steps
 
 - Pair-level only. The differentiable vine graph (h-function recursion,
   per-edge adjoints, Rosenblatt/inverse) is the next layer.
-- The fixed-grid h-function integration is a reference implementation; the
-  table-based reverse-mode design in `docs/design/differentiable-cpu.md`
-  (on the `exact-hfunc` branch) is the faster path.
-- No torchvinecopulib interop or differentiable sampling/inverses yet.
+- The table-based reverse-mode design in `docs/design/differentiable-cpu.md`
+  is the fast CPU path; it is not implemented.
+- No torchvinecopulib interop or differentiable sampling yet.
+- The h-function inverses support first derivatives only.
 - The `atomvine[torch]` extra is separate from `atomvine[gpu]`, though both need
   PyTorch.

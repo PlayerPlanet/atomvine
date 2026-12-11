@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Experimental `atomvine.torch`: differentiable pair-level ATOMS8 `logpdf`, `log_partition`,
   `hfunc1` and `hfunc2`, plus a small `Bicop` wrapper. Inputs, parameters and a recomputed
   log-partition all support autograd. The optional extra is `atomvine[torch]`.
+- Differentiable `hinv1` and `hinv2` in `atomvine.torch`, solved by bracketed Newton with the
+  gradient of the implicit function theorem (first derivatives only).
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
 - Gradients: `Bicop.hfunc1_grad` and `hfunc2_grad` (h and its derivatives in u, v and the 52
@@ -31,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `atomvine.torch` h-functions integrate the running normal score with a composite
+  Gauss-Legendre rule and closed-form clipped tails, replacing the fixed 256-point uniform grid.
+  They now agree with `Bicop.hfunc1(u, method="exact")` to 1e-13 for fitted copulas (was about
+  1e-2 near the corners) and are cheaper per point. The `n_grid` argument is replaced by
+  `n_panels` and `n_nodes`.
 - The more accurate tables cost more to build: about 10 ms for one pair copula on one thread
   (was about 1 ms). Vine selection builds the tables of a tree in one parallel batch; at d = 10
   with 10 threads `Vinecop.from_data` takes 0.32 s instead of 0.17 s at n = 1000 and 0.74 s
