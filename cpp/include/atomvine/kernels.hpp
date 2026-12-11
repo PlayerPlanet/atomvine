@@ -19,6 +19,8 @@ struct Kernels {
     void (*syrk)(const float* A, int nrows, float* C);
     /// s[i] = dot(A row i, th) over PP floats, for i in [0, nrows).
     void (*rowdot)(const float* A, int nrows, const float* th, double* s);
+    /// out[i] = sum_{k < m} c[k] * rows[k][i] for i in [0, n) (h-table rows).
+    void (*lincomb)(const double* const* rows, const double* c, int m, double* out, int n);
     const char* name;
 };
 
