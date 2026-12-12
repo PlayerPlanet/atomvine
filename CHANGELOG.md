@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   log-partition all support autograd. The optional extra is `atomvine[torch]`.
 - Differentiable `hinv1` and `hinv2` in `atomvine.torch`, solved by bracketed Newton with the
   gradient of the implicit function theorem (first derivatives only).
+- Experimental `atomvine.torch.Vinecop`: a whole fitted vine as torch operations, with
+  `logpdf` and `loglik` differentiable in the data and in every free edge parameter, optional
+  per-edge checkpointing to bound memory, and `to_vinecop()` to hand the current parameters
+  back to the CPU path.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
 - Gradients: `Bicop.hfunc1_grad` and `hfunc2_grad` (h and its derivatives in u, v and the 52

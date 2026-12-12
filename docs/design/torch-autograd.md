@@ -1,6 +1,6 @@
 # Differentiable torch primitives
 
-Status: experimental pair-level slice of the future `atomvine.torch` backend.
+Status: experimental pair-level and vine-level slices of the future `atomvine.torch` backend.
 
 ## Goal
 
@@ -10,7 +10,8 @@ Make ATOMS8 usable inside PyTorch autograd:
 - `log_partition(theta)` differentiable in the parameters
 - `hfunc1` / `hfunc2` differentiable in both inputs and the parameters
 - `hinv1` / `hinv2`, the inverses, differentiable in the same way
-- eventually a full vine graph and torchvinecopulib interop
+- a whole vine, differentiable in the data and in every edge parameter
+- eventually torchvinecopulib interop
 
 ## What exists
 
@@ -60,10 +61,34 @@ the partial derivatives of the differentiable h-function at the solution, so it
 costs one extra h evaluation rather than a graph over the Newton iterations.
 Second derivatives are not available.
 
+### The vine
+
+`Vinecop` composes the pair primitives into the recursion of `cpp/src/vine.cpp`:
+each tree evaluates its edges on the pseudo-observations produced by the previous
+tree, and the log-density is the sum of the edge log-densities. Autograd
+differentiates that composition, so the hand-written reverse mode of
+`docs/design/differentiable-cpu.md` is not needed on the torch side.
+
+Edges the fit called independent stay independent: they contribute nothing, pass
+their arguments through, and are not part of `parameters`. Trees at or above the
+truncation level are not evaluated. `checkpoint=True` (the default) recomputes
+each edge's h-functions in the backward pass instead of keeping them, which
+bounds memory at one edge's activations at the cost of a second forward pass.
+
+`recompute_normalizer=True` (the default) evaluates `A(theta)` from the current
+parameters, so the density stays normalised and the parameter gradient is exact
+when the parameters move. `False` reuses the normalisers stored by the fit: that
+reproduces the fitted CPU object to 1e-15, but freezes `A`, so
+`refresh_normalizers()` is needed after any parameter change. The two differ by
+about 4e-8 per edge, because the fit's stored normaliser is not exactly
+`A(theta_fitted)`; the torch `log_partition` itself matches the C++
+`PairCopula::log_partition` to 1e-14.
+
 ## API
 
 ```python
-from atomvine.torch import Bicop, log_partition, logpdf, hfunc1, hfunc2, hinv1, hinv2
+import atomvine as av
+from atomvine.torch import Bicop, Vinecop, log_partition, logpdf, hfunc1, hfunc2, hinv1, hinv2
 
 theta = torch.tensor(parameters, dtype=torch.float64, requires_grad=True)
 lp = logpdf(u, v, theta)          # A(theta) recomputed
@@ -74,6 +99,12 @@ b = Bicop(theta, recompute_normalizer=True)
 b.logpdf(u, v)
 b.hfunc1(u, v)
 b.hinv1(u, q)
+
+vine = av.Vinecop.from_data(u)
+tv = Vinecop.from_vinecop(vine)          # structure and parameters of the fit
+tv.parameters = tv.parameters.requires_grad_(True)
+tv.loglik(u).backward()                  # gradient in the data and in every edge
+tv.to_vinecop()                          # back to the CPU path, with these parameters
 ```
 
 `theta` may be `[52]` or `[P, 52]` for `logpdf`; the h-functions and their
@@ -104,14 +135,20 @@ The torch `logpdf` agrees with the CPU `Bicop.logpdf` to 3.4e-8, and its
 gradients with the CPU `logpdf_grad` to 1.8e-12 in `u` and 1.2e-12 in `theta`
 (on a gradient of scale 300).
 
+The vine log-density matches `Vinecop.logpdf` to 4e-15 on fitted vines of
+dimension 3 to 8 when the fit's normalisers are reused, and to about 1e-7 when
+they are recomputed. Its gradients agree with central finite differences to 1e-9
+relative, in the data and in the parameters.
+
 ## Cost
 
 The torch h-functions are for differentiability, not speed: the CPU table path
 evaluates an h-function in 0.18 µs per point, while a torch point costs about
 400 µs single-threaded (about 900 µs with 10 threads, because the tensors are
 small enough that thread launch dominates). The inverse costs about 2 ms per
-point single-threaded. On CUDA the same code batches over points and nodes;
-that path has not been measured here.
+point single-threaded, and a vine costs one h-function pair per edge that feeds
+a later tree: 4.5 ms per point at d = 3 and 13 ms at d = 8. On CUDA the same
+code batches over points and nodes; that path has not been measured here.
 
 ## Tests
 
@@ -127,13 +164,26 @@ that path has not been measured here.
   inputs and in `theta`, and for the `Bicop` wrapper;
 - chunked evaluation matches unchunked.
 
+`tests/test_torch_vine.py` checks:
+
+- the vine log-density against `Vinecop.logpdf`, for a full and a truncated
+  vine, with stored and with recomputed normalisers;
+- autograd against central finite differences, in the data and in the
+  parameters;
+- checkpointed and uncheckpointed evaluation agree in value and in gradient;
+- independent edges hold no parameters, and an all-independent fit has zero
+  density;
+- `to_vinecop` keeps the parameters and the density.
+
 ## Limitations / next steps
 
-- Pair-level only. The differentiable vine graph (h-function recursion,
-  per-edge adjoints, Rosenblatt/inverse) is the next layer.
-- The table-based reverse-mode design in `docs/design/differentiable-cpu.md`
-  is the fast CPU path; it is not implemented.
-- No torchvinecopulib interop or differentiable sampling yet.
+- No differentiable Rosenblatt transform yet: the forward transform reuses the
+  h-functions, but the inverse needs the inverses composed along the sampling
+  order, which is not implemented.
+- No torchvinecopulib interop yet.
 - The h-function inverses support first derivatives only.
+- The table-based reverse-mode design in `docs/design/differentiable-cpu.md`
+  is the fast CPU path; it is not implemented, and on CPU the torch path is
+  thousands of times slower than the tables.
 - The `atomvine[torch]` extra is separate from `atomvine[gpu]`, though both need
   PyTorch.
