@@ -79,6 +79,62 @@ b.hinv1(u[:, :2])
 b.to_dict()                 # JSON-serialisable; Bicop.from_dict reads it back
 ```
 
+### GPU-assisted selection (experimental)
+
+The Dissmann loop can run as batched PyTorch kernels on CUDA (or CPU), all the
+way to the last tree. This is optional and needs the `gpu` extra:
+
+```bash
+pip install "atomvine[gpu]"
+atomvine-gpu --d 100 --n 100000 --compare-cpu
+```
+
+```python
+from atomvine.gpu import GpuSelector
+
+result = GpuSelector(device="cuda").select(u)   # all d-1 trees
+print(result.summary())
+vine = result.to_vinecop()          # AIC independence decisions from selection
+```
+
+`GpuSelector(max_trees=k)` truncates after `k` trees and completes the rest with
+independence edges. `selection_criterion="aic"`, `"bic"` or `"loglik"` controls
+the per-edge fit/independence decision. If numerically tied weights produce an
+incomplete GPU structure, the default `fallback="cpu"` reruns the C++ selector
+and sets `SelectionResult.fallback`; use `fallback="raise"` to fail instead.
+The CPU core remains the reference implementation; GPU results are numerically
+close, not bitwise identical. On an RTX 3080, full-depth selection at
+`d=100, n=100 000` takes about 10.4 s versus 20.4 s on 8 CPU threads; truncating
+to two trees takes 1.8 s versus 8.6 s. The GPU is slower below roughly `d=20`.
+See [`docs/design/gpu-selection.md`](docs/design/gpu-selection.md) for the full
+table and stage breakdown.
+
+### Differentiable torch primitives (experimental)
+
+Pair-level ATOMS8 log-densities and h-functions are available as ordinary
+PyTorch operations, so autograd differentiates them in `u`, `v` and the 52
+natural parameters:
+
+```bash
+pip install "atomvine[torch]"
+```
+
+```python
+import torch
+from atomvine.torch import Bicop, logpdf
+
+theta = torch.tensor(fitted.parameters, dtype=torch.float64, requires_grad=True)
+lp = logpdf(u[:, 0], u[:, 1], theta)      # recomputes A(theta)
+lp.sum().backward()                        # theta.grad, grad wrt u/v
+
+b = Bicop(theta, recompute_normalizer=True)
+b.hfunc1(u[:, 0], u[:, 1])
+```
+
+This is a pair-level slice of the future `atomvine.torch` vine backend; the
+differentiable vine graph, h-function inverses and torchvinecopulib interop are
+still future work. See [`docs/design/torch-autograd.md`](docs/design/torch-autograd.md).
+
 ### Coming from pyvinecopulib
 
 | pyvinecopulib | atomvine |

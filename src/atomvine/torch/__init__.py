@@ -1,0 +1,24 @@
+"""Differentiable ATOMS8 primitives for PyTorch.
+
+The pair-level slice (``logpdf``, ``log_partition``, the two h-functions and
+their inverses) and the vine-level slice (``Vinecop``) are ordinary torch
+operations, so autograd differentiates them with respect to the inputs and to
+every free edge parameter.
+
+Install PyTorch with ``pip install "atomvine[torch]"``.  torchvinecopulib
+interoperability is still future work.
+"""
+
+from ._pair import Bicop, hfunc1, hfunc2, hinv1, hinv2, log_partition, logpdf
+from ._vine import Vinecop
+
+__all__ = [
+    "Bicop",
+    "Vinecop",
+    "hfunc1",
+    "hfunc2",
+    "hinv1",
+    "hinv2",
+    "log_partition",
+    "logpdf",
+]

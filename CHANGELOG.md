@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental `atomvine.gpu`: batched PyTorch selection of an R-vine's full tree sequence,
+  with a CPU fallback and an optional `gpu` dependency extra. `max_trees` can truncate early;
+  the remaining trees are completed with independence. Per-edge AIC/BIC/loglik independence is
+  applied before each level's h-transform, matching the C++ selector, and results convert to an
+  `atomvine.Vinecop` with `SelectionResult.to_vinecop()`. Degenerate numerically tied structures
+  fall back to the C++ selector by default (`fallback="cpu"`).
+- `atomvine-gpu` command line entry point and `python -m atomvine.gpu` for demo and benchmark
+  runs, including an optional `--compare-cpu` check.
+- NumPy float64 reference implementation of the pair-copula data pass and Newton solver in
+  `atomvine.gpu._reference`, used by tests and debugging.
+- Experimental `atomvine.torch`: differentiable pair-level ATOMS8 `logpdf`, `log_partition`,
+  `hfunc1` and `hfunc2`, plus a small `Bicop` wrapper. Inputs, parameters and a recomputed
+  log-partition all support autograd. The optional extra is `atomvine[torch]`.
+- Differentiable `hinv1` and `hinv2` in `atomvine.torch`, solved by bracketed Newton with the
+  gradient of the implicit function theorem (first derivatives only).
+- Experimental `atomvine.torch.Vinecop`: a whole fitted vine as torch operations, with
+  `logpdf` and `loglik` differentiable in the data and in every free edge parameter, optional
+  per-edge checkpointing to bound memory, and `to_vinecop()` to hand the current parameters
+  back to the CPU path.
+- Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
+  `hfunc2(u, method="exact")`.
+- Gradients: `Bicop.hfunc1_grad` and `hfunc2_grad` (h and its derivatives in u, v and the 52
+  parameters, by quadrature), and `Bicop.logpdf_grad`.
+- `Bicop(parameters)` without `log_normalizer` computes the normaliser.
+- Design note `docs/design/differentiable-cpu.md` on a gradient of the vine log-likelihood.
+
+### Changed
+
+- The `atomvine.torch` h-functions integrate the running normal score with a composite
+  Gauss-Legendre rule and closed-form clipped tails, replacing the fixed 256-point uniform grid.
+  They now agree with `Bicop.hfunc1(u, method="exact")` to 1e-13 for fitted copulas (was about
+  1e-2 near the corners) and are cheaper per point. The `n_grid` argument is replaced by
+  `n_panels` and `n_nodes`.
+- The more accurate tables cost more to build: about 10 ms for one pair copula on one thread
+  (was about 1 ms). Vine selection builds the tables of a tree in one parallel batch; at d = 10
+  with 10 threads `Vinecop.from_data` takes 0.32 s instead of 0.17 s at n = 1000 and 0.74 s
+  instead of 0.48 s at n = 100 000.
+
+### Fixed
+
+- h-function accuracy near the edges of the unit square. The tables behind `hfunc1`, `hfunc2`,
+  `hinv1`, `hinv2` and `cdf` were off by up to 0.5–0.95 near the corners (and up to 4e-3 in the
+  bulk) for steep copulas. They are now built in normal-score space with closed-form tails,
+  Gauss–Legendre panel masses, quintic Hermite interpolation in the running argument and 8-point
+  Lagrange interpolation in the conditioning argument: within 8e-7 of the exact h-function for
+  fitted t, Clayton, Gumbel (all rotations), Frank, Gaussian, BB and Joe copulas, and within
+  1.3e-6 for random parameters.
+- `hfunc1` and `hfunc2` are the normalised conditional CDFs,
+  ∫₀^v c(u, s) ds / ∫₀¹ c(u, s) ds, so every row ends at exactly 1; `hinv1` and `hinv2` invert
+  them by safeguarded Newton.
+- `cdf(u, v)` is ∫₀^u h(v | r) dr, the distribution `simulate` samples from.
+
 ## [0.1.0] - 2026-12-05
 
 First public release (alpha).

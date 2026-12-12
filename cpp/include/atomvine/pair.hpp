@@ -21,7 +21,34 @@ inline constexpr int DEG = 8;     // total Hermite degree
 inline constexpr int NH = 9;      // Hermite polynomials He_0..He_8
 inline constexpr int NQ = 48;     // quadrature nodes per axis
 inline constexpr int NATOM = 8;   // corner atoms
-inline constexpr int MH = 256;    // h-function table resolution per axis
+inline constexpr int MH = 256;    // density_grid() resolution per axis (cell midpoints)
+// h-function tables live on a grid in normal-score space over [-ZCLIP, ZCLIP] on both axes:
+// HT_COND intervals in the conditioning score, HT_RUN panels in the running score, each with
+// HT_GL Gauss-Legendre points for the panel masses. Overridable at build time for experiments
+// (benchmarks/hfunc_accuracy.py measures the resulting accuracy against the exact path).
+#ifndef ATOMVINE_HT_COND
+#define ATOMVINE_HT_COND 384
+#endif
+#ifndef ATOMVINE_HT_RUN
+#define ATOMVINE_HT_RUN 256
+#endif
+#ifndef ATOMVINE_HT_GL
+#define ATOMVINE_HT_GL 3
+#endif
+#ifndef ATOMVINE_HT_CORDER  // Lagrange stencil size in the conditioning score
+#define ATOMVINE_HT_CORDER 8
+#endif
+#ifndef ATOMVINE_HT_CRATIO  // conditioning-grid spacing, centre / clip ends (1 = uniform)
+#define ATOMVINE_HT_CRATIO 1.0
+#endif
+#ifndef ATOMVINE_HT_QUINTIC  // quintic (1) or cubic (0) Hermite in the running score
+#define ATOMVINE_HT_QUINTIC 1
+#endif
+inline constexpr int HT_COND = ATOMVINE_HT_COND;
+inline constexpr int HT_RUN = ATOMVINE_HT_RUN;
+inline constexpr int HT_GL = ATOMVINE_HT_GL;
+inline constexpr int HT_CORDER = ATOMVINE_HT_CORDER;
+inline constexpr double HT_CRATIO = ATOMVINE_HT_CRATIO;
 inline constexpr double ZCLIP = 3.5;
 inline constexpr double RIDGE = 1e-6;
 inline constexpr double BQ = 6.0;  // quadrature on z in [-BQ, BQ]
@@ -40,8 +67,6 @@ struct Model {
     std::vector<float> PhiF;    // NG x PP padded float copy
     double amu[NATOM]{}, asd[NATOM]{};
     double ulo = 0, uhi = 1;
-    std::vector<double> gz, gHg;  // h-table grid: z values and Hermite features (MH x NH)
-    std::vector<float> gAtom;     // MH*MH x NATOM standardised atoms on the h-table grid
 
     static const Model& get();
 };
@@ -60,6 +85,15 @@ struct FitOptions {
     double penalty = 3.0;
     double penalty_power = 3.0;
     double atom_weight = 1.0;
+    /// Multiplier on w_p for the 16 pure-marginal Hermite terms He_j(z_u) (k = 0) and
+    /// He_k(z_v) (j = 0). Their moment matching is what keeps the margins uniform, so a
+    /// smaller value lets the fit correct the margin distortion of the other terms. 1 keeps
+    /// the plain (j + k)^penalty_power weight.
+    double marginal_penalty = 1.0;
+    /// Experimental: replace the data's pure-marginal Hermite means (which, on the rank grid
+    /// (i + 1) / (n + 1), are those of a discrete, slightly under-dispersed margin) by their
+    /// values under exactly uniform margins.
+    bool uniform_marginal_targets = false;
 };
 
 class PairCopula {
@@ -84,16 +118,46 @@ public:
 
     double logpdf(double u, double v) const;
     double logpdf_z(double u, double v, double zu, double zv) const;
+
+    // h-functions are the *normalised* conditional distribution functions
+    //   h(v | u) = int_0^v c(u, t) dt / int_0^1 c(u, t) dt,
+    // because the log-partition A(theta) comes from a finite quadrature, so a row of c does not
+    // integrate to exactly 1. The plain versions evaluate tables (built once per copula, on
+    // first use); the *_exact versions integrate each point by quadrature (see hfunc.cpp).
+
     /// h(v | u) = P(V <= v | U = u)  (pyvinecopulib's hfunc1).
     double hfunc1(double u, double v) const;
     /// h(u | v) = P(U <= u | V = v)  (pyvinecopulib's hfunc2).
     double hfunc2(double u, double v) const;
+    /// As hfunc1 / hfunc2, with the normal scores zu = Phi^{-1}(u), zv = Phi^{-1}(v) given
+    /// (they may be clamped to [-ZCLIP, ZCLIP]).
+    double hfunc1_z(double u, double v, double zu, double zv) const;
+    double hfunc2_z(double u, double v, double zu, double zv) const;
     /// Inverse of hfunc1 in v: returns v with hfunc1(u, v) = p.
     double hinv1(double u, double p) const;
     /// Inverse of hfunc2 in u: returns u with hfunc2(u, v) = p.
     double hinv2(double p, double v) const;
-    /// C(u, v), from the tabulated density.
+    /// C(u, v) = int_0^u h(v | r) dr: the distribution function of (U, hinv1(U, W)), i.e. of
+    /// what simulation draws. Its u-margin is exact; its v-margin is uniform up to the
+    /// normalisation error of A(theta).
     double cdf(double u, double v) const;
+
+    /// h(v | u) by quadrature, optionally with its gradient: dtheta (52 values), du, dv
+    /// (pointers may be null).
+    double hfunc1_exact(double u, double v, double* dtheta = nullptr, double* du = nullptr,
+                        double* dv = nullptr) const;
+    /// h(u | v) by quadrature, optionally with its gradient.
+    double hfunc2_exact(double u, double v, double* dtheta = nullptr, double* du = nullptr,
+                        double* dv = nullptr) const;
+    /// log c(u, v) with its gradient. dA is the gradient of the log-partition A(theta)
+    /// (from log_normalizer_grad()); dtheta[p] = f_p(u, v) - dA[p].
+    double logpdf_grad(double u, double v, const double* dA, double* dtheta, double* du,
+                       double* dv) const;
+    /// Gradient of the log-partition A(theta) (the model's quadrature), i.e. the model's
+    /// feature means.
+    std::vector<double> log_normalizer_grad() const;
+    /// The model's log-partition A(theta) for 52 natural parameters (what a fit stores).
+    static double log_partition(const std::vector<double>& theta);
 
     const std::vector<double>& parameters() const { return theta_; }
     double log_normalizer() const { return A_; }
@@ -107,17 +171,36 @@ public:
     bool is_independence() const { return indep_; }
     int npars() const { return indep_ ? 0 : static_cast<int>(theta_.size()); }
 
-    /// Density tabulated on the MH x MH midpoint grid (row = u index, column = v index).
-    const std::vector<double>& density_grid() const;
+    /// Density on the MH x MH midpoint grid of the unit square (row = u index, column = v).
+    std::vector<double> density_grid() const;
 
     /// Build the h-function tables now (otherwise built on first use; safe from any thread).
     void prepare() const { tables(); }
+    /// Build the tables of many copulas at once on up to num_threads threads (0 = all): the
+    /// work is split over grid rows, and each row of the shared atom grid is read once for all
+    /// of them. Copulas that already have tables are skipped.
+    static void prepare_many(const PairCopula* const* cops, std::size_t n, int num_threads = 0);
+    /// Free the tables (rebuilt on next use). Not safe while another thread evaluates this
+    /// copula's h-functions or cdf.
+    void release_tables() const;
+
+    struct Tables {
+        // For each direction, (HT_COND + 1) x (HT_RUN + 1) triples (h, dh/ds, d^2h/ds^2): the
+        // normalised conditional CDF and its first two derivatives in the running normal score
+        // s, at conditioning score node a and running node b. h1: h(v | u); h2: h(u | v).
+        std::vector<double> h1, h2;
+    };
+    struct CdfTable {
+        // (HT_COND + 1) x (HT_RUN + 1) triples (C, dC/ds, d^2C/ds^2), with
+        // C = int_{-inf}^{z_a} h(s_b | r) phi(r) dr.
+        std::vector<double> c;
+    };
 
 private:
-    struct Tables {
-        std::vector<double> dens, hv_given_u, hu_given_v, cdf;
-    };
     const Tables& tables() const;
+    const Tables& install_tables(std::shared_ptr<Tables> T) const;
+    const CdfTable& cdf_table() const;
+    double hfunc_exact(int which, double u, double v, double* dtheta, double* du, double* dv) const;
     template <class Access>
     static PairCopula fit_impl(std::size_t n, const Access& get, const FitOptions& opts);
 
@@ -130,9 +213,14 @@ private:
     // std::atomic_load on a shared_ptr takes a lock and contends across threads.
     mutable std::shared_ptr<const Tables> tables_;
     mutable std::atomic<const Tables*> tables_ptr_{nullptr};
+    mutable std::shared_ptr<const CdfTable> cdf_;
+    mutable std::atomic<const CdfTable*> cdf_ptr_{nullptr};
 };
 
-/// Linear interpolation of a cumulative table along `run`, across neighbouring `cond` columns.
-double table_eval(const std::vector<double>& H, double run, double cond);
+/// Evaluate one direction of the h-tables (PairCopula::Tables::h1 or h2) at conditioning
+/// score zc, running normal score x and running uniform r = Phi(x).
+double table_eval(const std::vector<double>& T, double zc, double x, double r);
+/// Inverse of table_eval in the running coordinate: the r with table_eval(T, zc, x(r), r) = p.
+double table_inverse(const std::vector<double>& T, double zc, double p);
 
 }  // namespace atomvine
