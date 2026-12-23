@@ -116,3 +116,30 @@ def test_bicop_threads(bicop):
     np.testing.assert_array_equal(s1, bicop.simulate(10_000, seeds=[1], num_threads=3))
     tau = stats.kendalltau(s1[:, 0], s1[:, 1])[0]
     assert tau > 0.45  # t(3) copula with rho = 0.8: tau = 2 asin(0.8) / pi = 0.59
+
+
+@pytest.fixture
+def generic_and_avx2():
+    """Yields a function running f under both kernel sets; restores the default afterwards."""
+    from atomvine import _core
+
+    default = _core.kernel_name()
+    if not _core.set_kernels("avx2"):
+        pytest.skip("AVX2/FMA kernels not available on this CPU")
+
+    def both(f):
+        _core.set_kernels("generic")
+        a = f()
+        _core.set_kernels("avx2")
+        return a, f()
+
+    yield both
+    _core.set_kernels(default)
+
+
+def test_avx2_kernels_match_scalar(vine, generic_and_avx2):
+    w = np.random.default_rng(9).random((20_003, vine.dim))  # odd n: scalar tail rows too
+    a, b = generic_and_avx2(lambda: vine.inverse_rosenblatt(w, num_threads=2))
+    np.testing.assert_allclose(a, b, rtol=0, atol=1e-12)
+    a, b = generic_and_avx2(lambda: vine.rosenblatt(w, num_threads=2))
+    np.testing.assert_allclose(a, b, rtol=0, atol=1e-12)

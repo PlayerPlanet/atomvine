@@ -30,12 +30,12 @@ endif()
 # AVX2/FMA kernels are compiled separately and chosen at run time, so wheels still run
 # on x86-64 CPUs without AVX2.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64)$" AND NOT EMSCRIPTEN)
-  target_sources(atomvine_core PRIVATE cpp/src/kernels_avx2.cpp)
+  target_sources(atomvine_core PRIVATE cpp/src/kernels_avx2.cpp cpp/src/table_avx2.cpp)
   target_compile_definitions(atomvine_core PRIVATE ATOMVINE_HAVE_AVX2)
   if(MSVC)
-    set_source_files_properties(cpp/src/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+    set_source_files_properties(cpp/src/kernels_avx2.cpp cpp/src/table_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
   else()
-    set_source_files_properties(cpp/src/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+    set_source_files_properties(cpp/src/kernels_avx2.cpp cpp/src/table_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
   endif()
 endif()
 
