@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Vine results change: the more accurate, normalised h-functions give different
+  pseudo-observations for trees 2 and beyond, so refitting can select slightly different
+  parameters (or structures) there, and `loglik`, `simulate` and the Rosenblatt transforms of a
+  vine loaded with `from_dict` from 0.1.0 give slightly different values. Single pair-copula fits
+  are unchanged.
 - The more accurate tables cost more to build: about 10 ms for one pair copula on one thread
   (was about 1 ms). Vine selection builds the tables of a tree in one parallel batch; at d = 10
   with 10 threads `Vinecop.from_data` takes 0.32 s instead of 0.17 s at n = 1000 and 0.74 s
