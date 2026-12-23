@@ -24,11 +24,13 @@
 #include <atomvine/pair.hpp>
 #include <atomvine/vine.hpp>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <stdexcept>
 #include <vector>
 
 #include "internal.hpp"
+#include "table_kernels.hpp"
 
 #define HT_QUINTIC_ON ATOMVINE_HT_QUINTIC
 
@@ -89,7 +91,15 @@ const CondMap& cmap() {
 static_assert(NC >= CO - 1, "too few conditioning nodes for the stencil");
 static_assert(CO >= 2 && CO <= 8, "unsupported stencil size");
 
-inline std::size_t tix(int a, int b) { return (static_cast<std::size_t>(a) * NB + b) * TS; }
+// Tables are stored node-major, structure of arrays: running node b holds H at all NC + 1
+// conditioning nodes, then g, then g'. Value m of entry (a, b) is at tix(a, b) + m * MS. The CO
+// columns of a Lagrange stencil are then contiguous for each stored quantity, which is what the
+// forward evaluation and the inverse's bisection read.
+constexpr std::size_t MS = static_cast<std::size_t>(NC + 1);  // stride between H, g and g'
+constexpr std::size_t NS = MS * TS;                           // stride between running nodes
+inline std::size_t tix(int a, int b) {
+    return static_cast<std::size_t>(b) * NS + static_cast<std::size_t>(a);
+}
 
 /// Constants of the table grid, shared by all copulas (built on first use).
 struct Grid {
@@ -189,7 +199,7 @@ DirCoef make_coef(const std::vector<double>& theta, int dir) {
     return C;
 }
 
-/// Fill table row a (NB x TS values). eta (NR) and deta (NB) are scratch.
+/// Fill table row a: NB x TS values at row[b * TS + m]. eta (NR) and deta (NB) are scratch.
 void build_row(const DirCoef& C, int a, double* row, double* eta, double* deta) {
     const Grid& G = Grid::get();
     const double* hc = &G.Hc[static_cast<std::size_t>(a) * NH];
@@ -257,6 +267,33 @@ void build_row(const DirCoef& C, int a, double* row, double* eta, double* deta) 
 
 constexpr std::size_t TABLE_SIZE = static_cast<std::size_t>(NC + 1) * NB * TS;
 
+/// Inverse guide of a table: for each conditioning node a and level j = 0..GK, the running
+/// position (in node units, fractional) where column a crosses p = j / GK, by linear
+/// interpolation between its node values. Only a starting point for the inverse's search.
+constexpr int GK = HT_GUIDE;
+void build_guide(const double* T, std::vector<float>& guide) {
+    guide.assign(static_cast<std::size_t>(NC + 1) * (GK + 1), 0.0f);
+    for (int a = 0; a <= NC; ++a) {
+        float* g = &guide[static_cast<std::size_t>(a) * (GK + 1)];
+        int b = 0;
+        for (int j = 0; j <= GK; ++j) {
+            const double p = static_cast<double>(j) / GK;
+            while (b < NT && T[tix(a, b + 1)] < p) ++b;
+            const double h0 = T[tix(a, b)], h1 = b < NT ? T[tix(a, b + 1)] : h0;
+            double pos = b;
+            if (b < NT && h1 > h0) pos += std::clamp((p - h0) / (h1 - h0), 0.0, 1.0);
+            g[j] = static_cast<float>(pos);
+        }
+    }
+}
+
+/// Build row a into scratch, then scatter it into the node-major table.
+void build_row_into(const DirCoef& C, int a, double* table, double* row, double* eta, double* deta) {
+    build_row(C, a, row, eta, deta);
+    for (int b = 0; b < NB; ++b)
+        for (int m = 0; m < TS; ++m) table[tix(a, b) + m * MS] = row[b * TS + m];
+}
+
 /// Position of the running coordinate: tail (kind -1 / +1, with the uniform r) or panel b at
 /// local t in [0, 1].
 struct RunPos {
@@ -291,10 +328,10 @@ inline double col_eval(const double* T, int a, const RunPos& P, double tail, dou
         return 1.0 - (1.0 - T[tix(a, NT)]) * (1.0 - P.r) / tail;
     }
     const double* p0 = T + tix(a, P.b);
-    const double H0 = p0[0], m0 = p0[1] * DS, H1 = p0[TS], m1 = p0[TS + 1] * DS;
+    const double H0 = p0[0], m0 = p0[MS] * DS, H1 = p0[NS], m1 = p0[NS + MS] * DS;
     const double t = P.t, t2 = t * t, t3 = t2 * t;
 #if HT_QUINTIC_ON
-    const double a0 = p0[2] * DS * DS, a1 = p0[TS + 2] * DS * DS;
+    const double a0 = p0[2 * MS] * DS * DS, a1 = p0[NS + 2 * MS] * DS * DS;
     const double t4 = t3 * t, t5 = t4 * t;
     if (ds)
         *ds = ((-30.0 * t2 + 60.0 * t3 - 30.0 * t4) * (H0 - H1) +
@@ -333,7 +370,9 @@ struct InvDen {  // 1 / prod_{j != k} (k - j)
 constexpr InvDen INV_DEN{};
 inline Stencil stencil(double zc) {
     Stencil S;
-    const double p = cmap().pos(zc);
+    // The default uniform grid skips the (static-guarded) map.
+    const double p =
+        HT_CRATIO > 1.0 ? cmap().pos(zc) : (std::clamp(zc, -ZCLIP, ZCLIP) + ZCLIP) / (2.0 * ZCLIP / NC);
     S.a0 = std::clamp(static_cast<int>(std::floor(p)) - (CO / 2 - 1), 0, NC + 1 - CO);
     const double t = p - S.a0;
     double pre[CO + 1], suf[CO + 1];
@@ -344,21 +383,73 @@ inline Stencil stencil(double zc) {
     return S;
 }
 
-inline double stencil_eval(const double* T, const Stencil& S, const RunPos& P, double tail,
-                           double* ds = nullptr) {
-    double h = 0.0, d = 0.0;
+/// Stencil-weighted combination of the TS stored values at running node b: the values of the
+/// column interpolated to the conditioning score. Every interpolant below is linear in the
+/// table entries, so interpolating this one combined column equals combining the CO
+/// interpolated columns.
+inline void stencil_combine(const double* T, const Stencil& S, int b, double* out) {
+    const double* q = T + tix(S.a0, b);
+    double h = 0.0, g = 0.0, gp = 0.0;
     for (int k = 0; k < CO; ++k) {
-        double dk;
-        h += S.w[k] * col_eval(T, S.a0 + k, P, tail, ds ? &dk : nullptr);
-        if (ds) d += S.w[k] * dk;
+        h += S.w[k] * q[k];
+        g += S.w[k] * q[MS + k];
+        gp += S.w[k] * q[2 * MS + k];
     }
-    if (ds) *ds = d;
-    return h;
+    out[0] = h;
+    out[1] = g;
+    out[2] = gp;
 }
 
 inline double stencil_node(const double* T, const Stencil& S, int b) {
-    double h = 0.0;
-    for (int k = 0; k < CO; ++k) h += S.w[k] * T[tix(S.a0 + k, b)];
+    const double* q = T + tix(S.a0, b);
+    // Two partial sums: a single accumulator is a serial chain of CO dependent FMAs.
+    double h0 = 0.0, h1 = 0.0;
+    for (int k = 0; k < CO; k += 2) {
+        h0 += S.w[k] * q[k];
+        if (k + 1 < CO) h1 += S.w[k + 1] * q[k + 1];
+    }
+    return h0 + h1;
+}
+
+/// Monomial coefficients c[0..5] in the panel-local t of the interpolant through the combined
+/// node values n0 = (H, g, g') at node b and n1 at node b + 1 (quintic Hermite, or cubic).
+inline void panel_poly(const double* n0, const double* n1, double* c) {
+    const double H0 = n0[0], m0 = n0[1] * DS, H1 = n1[0], m1 = n1[1] * DS, D = H0 - H1;
+#if HT_QUINTIC_ON
+    const double a0 = n0[2] * DS * DS, a1 = n1[2] * DS * DS;
+    c[0] = H0;
+    c[1] = m0;
+    c[2] = 0.5 * a0;
+    c[3] = -10.0 * D - 6.0 * m0 - 1.5 * a0 + 0.5 * a1 - 4.0 * m1;
+    c[4] = 15.0 * D + 8.0 * m0 + 1.5 * a0 - a1 + 7.0 * m1;
+    c[5] = -6.0 * D - 3.0 * m0 - 0.5 * a0 + 0.5 * a1 - 3.0 * m1;
+#else
+    c[0] = H0;
+    c[1] = m0;
+    c[2] = -3.0 * D - 2.0 * m0 - m1;
+    c[3] = 2.0 * D + m0 + m1;
+    c[4] = c[5] = 0.0;
+#endif
+}
+inline double poly_eval(const double* c, double t, double* dt) {
+    *dt = c[1] + t * (2.0 * c[2] + t * (3.0 * c[3] + t * (4.0 * c[4] + t * 5.0 * c[5])));
+    return c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * (c[4] + t * c[5]))));
+}
+
+inline double stencil_eval(const double* T, const Stencil& S, const RunPos& P, double tail,
+                           double* ds = nullptr) {
+    if (P.kind != 0) {
+        double h = 0.0;
+        for (int k = 0; k < CO; ++k) h += S.w[k] * col_eval(T, S.a0 + k, P, tail);
+        if (ds) *ds = 0.0;
+        return h;
+    }
+    double n0[TS], n1[TS], c[6], dt;
+    stencil_combine(T, S, P.b, n0);
+    stencil_combine(T, S, P.b + 1, n1);
+    panel_poly(n0, n1, c);
+    const double h = poly_eval(c, P.t, &dt);
+    if (ds) *ds = dt / DS;
     return h;
 }
 
@@ -386,12 +477,13 @@ const PairCopula::Tables& PairCopula::tables() const {
     if (const Tables* t = tables_ptr_.load(std::memory_order_acquire)) return *t;
     // Build without holding a lock, so different copulas build their tables in parallel.
     auto T = std::make_shared<Tables>();
-    std::vector<double> eta(NR), deta(NB);
+    std::vector<double> eta(NR), deta(NB), row(static_cast<std::size_t>(NB) * TS);
     for (int dir = 1; dir <= 2; ++dir) {
         auto& out = dir == 1 ? T->h1 : T->h2;
         out.resize(TABLE_SIZE);
         const DirCoef C = make_coef(theta_, dir);
-        for (int a = 0; a <= NC; ++a) build_row(C, a, &out[tix(a, 0)], eta.data(), deta.data());
+        for (int a = 0; a <= NC; ++a) build_row_into(C, a, out.data(), row.data(), eta.data(), deta.data());
+        build_guide(out.data(), dir == 1 ? T->g1 : T->g2);
     }
     return install_tables(std::move(T));
 }
@@ -417,12 +509,19 @@ void PairCopula::prepare_many(const PairCopula* const* cops, std::size_t n, int 
     constexpr int CH = 8;
     const int nchunks = (NC + 1 + CH - 1) / CH;
     parallel_for(nchunks, num_threads, [&](int k) {
-        std::vector<double> eta(NR), deta(NB);
+        std::vector<double> eta(NR), deta(NB), row(static_cast<std::size_t>(NB) * TS);
         for (int a = k * CH; a < std::min(NC + 1, (k + 1) * CH); ++a)
             for (std::size_t i = 0; i < todo.size(); ++i) {
-                build_row(C[2 * i], a, &T[i]->h1[tix(a, 0)], eta.data(), deta.data());
-                build_row(C[2 * i + 1], a, &T[i]->h2[tix(a, 0)], eta.data(), deta.data());
+                build_row_into(C[2 * i], a, T[i]->h1.data(), row.data(), eta.data(), deta.data());
+                build_row_into(C[2 * i + 1], a, T[i]->h2.data(), row.data(), eta.data(), deta.data());
             }
+    });
+    parallel_for(static_cast<int>(2 * todo.size()), num_threads, [&](int k) {
+        Tables& t = *T[k / 2];
+        if (k % 2 == 0)
+            build_guide(t.h1.data(), t.g1);
+        else
+            build_guide(t.h2.data(), t.g2);
     });
     for (std::size_t i = 0; i < todo.size(); ++i) todo[i]->install_tables(std::move(T[i]));
 }
@@ -434,45 +533,217 @@ void PairCopula::release_tables() const {
     cdf_.reset();
 }
 
-double table_eval(const std::vector<double>& T, double zc, double x, double r) {
+double table_eval_z(const double* T, double zc, double x, double r) {
     const double tail = Grid::get().tail;
-    const double h = stencil_eval(T.data(), stencil(zc), run_pos(x, r), tail);
+    const double h = stencil_eval(T, stencil(zc), run_pos(x, r), tail);
     return std::clamp(h, 1e-10, 1.0 - 1e-10);
 }
+double table_eval(const std::vector<double>& T, double zc, double x, double r) {
+    return table_eval_z(T.data(), zc, x, r);
+}
 
-double table_inverse(const std::vector<double>& Tv, double zc, double p) {
-    const double tail = Grid::get().tail;
-    const double* T = Tv.data();
+namespace detail {
+namespace {
+void table_inverse_generic(const double* T, const float* guide, const double* zc, const double* p, double* u,
+                           double* z, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) u[i] = table_inverse_z(T, guide, zc[i], p[i], &z[i]);
+}
+void table_eval_generic(const double* T, const double* zc, const double* x, const double* r, double* out,
+                        std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) out[i] = table_eval_z(T, zc[i], x[i], r[i]);
+}
+
+void score_generic(const double* u, double* z, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) z[i] = std::clamp(norm_quantile(u[i]), -ZCLIP, ZCLIP);
+}
+}  // namespace
+
+TableKernels generic_table_kernels() { return {table_inverse_generic, table_eval_generic, score_generic}; }
+
+const TableKernels& table_kernels() {
+    static const TableKernels generic = generic_table_kernels();
+#if defined(ATOMVINE_HAVE_AVX2)
+    static const TableKernels avx2 = avx2_table_kernels();
+    if (std::strcmp(kernels().name, "avx2") == 0) return avx2;
+#endif
+    return generic;
+}
+}  // namespace detail
+
+void PairCopula::hinv1_z_batch(const double* zu, const double* p, double* v, double* zv,
+                               std::size_t n) const {
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i) v[i] = hinv1_z(zu[i], p[i], &zv[i]);
+        return;
+    }
+    const Tables& T = tables();
+    detail::table_kernels().inverse(T.h1.data(), T.g1.data(), zu, p, v, zv, n);
+}
+void PairCopula::hinv2_z_batch(const double* p, const double* zv, double* u, double* zu,
+                               std::size_t n) const {
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i) u[i] = hinv2_z(p[i], zv[i], &zu[i]);
+        return;
+    }
+    const Tables& T = tables();
+    detail::table_kernels().inverse(T.h2.data(), T.g2.data(), zv, p, u, zu, n);
+}
+void PairCopula::hfunc1_z_batch(const double* u, const double* v, const double* zu, const double* zv,
+                                double* out, std::size_t n) const {
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i) out[i] = std::clamp(v[i], 0.0, 1.0);
+        return;
+    }
+    (void)u;
+    detail::table_kernels().eval(tables().h1.data(), zu, zv, v, out, n);
+}
+void PairCopula::hfunc2_z_batch(const double* u, const double* v, const double* zu, const double* zv,
+                                double* out, std::size_t n) const {
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i) out[i] = std::clamp(u[i], 0.0, 1.0);
+        return;
+    }
+    (void)v;
+    detail::table_kernels().eval(tables().h2.data(), zv, zu, u, out, n);
+}
+
+namespace {
+
+/// Guide estimate of the node interval of p in the stencil-combined column: the guide's
+/// crossings of the stencil columns, interpolated in p and combined with the stencil weights.
+inline int guide_node(const float* guide, const Stencil& S, double p) {
+    const double pj = p * GK;
+    const int j = std::clamp(static_cast<int>(pj), 0, GK - 1);
+    const double fj = pj - j;
+    const float* g = guide + static_cast<std::size_t>(S.a0) * (GK + 1) + j;
+    double pos0 = 0.0, pos1 = 0.0;
+    for (int k = 0; k < CO; ++k) {
+        const float* gk = g + static_cast<std::size_t>(k) * (GK + 1);
+        pos0 += S.w[k] * gk[0];
+        pos1 += S.w[k] * gk[1];
+    }
+    return std::clamp(static_cast<int>(pos0 + fj * (pos1 - pos0)), 0, NT - 1);
+}
+
+/// Starting point in [0, 1] for the root of the panel interpolant with node values fl < p <= fh
+/// and slopes (in t) m0, m1: cubic Hermite interpolation of the inverse function, whose slopes
+/// are the reciprocals; the slopes are capped so a near-flat end cannot throw it off.
+inline double inverse_guess(double fl, double fh, double m0, double m1, double p) {
+    const double D = fh - fl, u = std::clamp((p - fl) / D, 0.0, 1.0);
+    const double s0 = m0 > D / 3.0 ? D / m0 : 3.0, s1 = m1 > D / 3.0 ? D / m1 : 3.0;
+    const double u2 = u * u, u3 = u2 * u;
+    return std::clamp(-2.0 * u3 + 3.0 * u2 + (u3 - 2.0 * u2 + u) * s0 + (u3 - u2) * s1, 0.0, 1.0);
+}
+
+/// Safeguarded Newton for the root in [0, 1] of the panel polynomial c minus p, from t.
+inline double panel_root(const double* c, double p, double t) {
+    double tl = 0.0, th = 1.0;
+    for (int it = 0; it < 60; ++it) {
+        double d;
+        const double f = poly_eval(c, t, &d) - p;
+        // The interpolant is known to about one ulp of h, so |f| below a few ulp is converged:
+        // a tighter test on the step alone stalls where the density is small (step ~ ulp / d)
+        // and falls back to bisection.
+        if (std::fabs(f) <= 4e-16) break;
+        if (f < 0.0)
+            tl = t;
+        else
+            th = t;
+        double tn = d > 0.0 ? t - f / d : -1.0;
+        if (!(tn > tl && tn < th)) tn = 0.5 * (tl + th);
+        const double step = std::fabs(tn - t);
+        t = tn;
+        if (step < 1e-14 || th - tl < 1e-14) break;
+    }
+    return t;
+}
+
+}  // namespace
+
+double table_inverse_z(const double* T, const float* guide, double zc, double p, double* zout) {
     const Stencil S = stencil(zc);
     p = std::clamp(p, 0.0, 1.0);
+    double n0[TS], n1[TS], c[6];
+    if (guide) {
+        // Fast path, with no data-dependent branches in the common case (so the CPU can overlap
+        // consecutive points): the node interval chosen without branches among the three around
+        // the guide's estimate, checked; a cubic starting point; two unguarded Newton steps,
+        // checked. Anything unusual takes the general path below. The check also covers the
+        // tails: a bracket inside the column means p is not beyond them.
+        const int b = std::clamp(guide_node(guide, S, p), 1, NT - 2);
+        const double v0 = stencil_node(T, S, b - 1), v1 = stencil_node(T, S, b);
+        const double v2 = stencil_node(T, S, b + 1), v3 = stencil_node(T, S, b + 2);
+        if (v0 < p && p <= v3) {
+            const int lo = b - 1 + (v1 < p) + (v2 < p);
+            stencil_combine(T, S, lo, n0);
+            stencil_combine(T, S, lo + 1, n1);
+            panel_poly(n0, n1, c);
+            double t = inverse_guess(n0[0], n1[0], c[1], n1[1] * DS, p), d = 0.0, f = 0.0;
+            for (int it = 0; it < 2; ++it) {
+                f = poly_eval(c, t, &d) - p;
+                t = std::clamp(t - f / d, 0.0, 1.0);
+            }
+            if (d > 0.0 && std::fabs(f) <= 1e-9 * d) {  // the last step was below 1e-9 in t
+                const double x = -ZCLIP + (lo + t) * DS;
+                *zout = x;
+                return norm_cdf(x);
+            }
+        }
+    }
+    const double tail = Grid::get().tail;
     const double pL = stencil_node(T, S, 0), pR = stencil_node(T, S, NT);
-    if (p <= pL) return pL > 0.0 ? std::clamp(tail * p / pL, 0.0, tail) : 0.0;
-    if (p >= pR) return pR < 1.0 ? std::clamp(1.0 - tail * (1.0 - p) / (1.0 - pR), 1.0 - tail, 1.0) : 1.0;
-    // Bracket the node interval, then safeguarded Newton on the panel's cubic.
+    if (p <= pL) {
+        *zout = -ZCLIP;
+        return pL > 0.0 ? std::clamp(tail * p / pL, 0.0, tail) : 0.0;
+    }
+    if (p >= pR) {
+        *zout = ZCLIP;
+        return pR < 1.0 ? std::clamp(1.0 - tail * (1.0 - p) / (1.0 - pR), 1.0 - tail, 1.0) : 1.0;
+    }
+    // Bracket the node interval: a galloping search from the guide's estimate, or a bisection
+    // over the whole column without a guide.
     int lo = 0, hi = NT;  // value(lo) < p <= value(hi)
+    if (guide) {
+        const int b = guide_node(guide, S, p);
+        if (stencil_node(T, S, b) < p) {
+            lo = b;
+            for (int step = 1;; step *= 2) {
+                const int q = std::min(NT, b + step);
+                if (stencil_node(T, S, q) >= p) {
+                    hi = q;
+                    break;
+                }
+                lo = q;
+            }
+        } else {
+            hi = b;
+            for (int step = 1;; step *= 2) {
+                const int q = std::max(0, b - step);
+                if (stencil_node(T, S, q) < p) {
+                    lo = q;
+                    break;
+                }
+                hi = q;
+            }
+        }
+    }
     while (hi - lo > 1) {
         const int mid = (lo + hi) / 2;
         (stencil_node(T, S, mid) < p ? lo : hi) = mid;
     }
-    RunPos P;
-    P.b = lo;
-    double tl = 0.0, th = 1.0;
-    const double fl = stencil_node(T, S, lo), fh = stencil_node(T, S, hi);
-    P.t = fh > fl ? std::clamp((p - fl) / (fh - fl), 0.0, 1.0) : 0.5;
-    for (int it = 0; it < 60; ++it) {
-        double d;
-        const double f = stencil_eval(T, S, P, tail, &d) - p;
-        if (f < 0.0)
-            tl = P.t;
-        else
-            th = P.t;
-        double tn = d > 0.0 ? P.t - f / (d * DS) : -1.0;
-        if (!(tn > tl && tn < th)) tn = 0.5 * (tl + th);
-        const double step = std::fabs(tn - P.t);
-        P.t = tn;
-        if (step < 1e-15 || th - tl < 1e-15) break;
-    }
-    return norm_cdf(-ZCLIP + (lo + P.t) * DS);
+    // One interpolant for the panel (the stencil combined first), then safeguarded Newton on it.
+    stencil_combine(T, S, lo, n0);
+    stencil_combine(T, S, lo + 1, n1);
+    panel_poly(n0, n1, c);
+    const double t = panel_root(c, p, inverse_guess(n0[0], n1[0], c[1], n1[1] * DS, p));
+    const double x = -ZCLIP + (lo + t) * DS;
+    *zout = x;
+    return norm_cdf(x);
+}
+
+double table_inverse(const std::vector<double>& T, double zc, double p) {
+    double z;
+    return table_inverse_z(T.data(), nullptr, zc, p, &z);
 }
 
 double PairCopula::hfunc1_z(double u, double v, double zu, double zv) const {
@@ -491,13 +762,33 @@ double PairCopula::hfunc2(double u, double v) const {
     if (indep_) return std::clamp(u, 0.0, 1.0);
     return table_eval(tables().h2, norm_quantile(v), norm_quantile(u), u);
 }
+double PairCopula::hinv1_z(double zu, double p, double* zv) const {
+    if (indep_) {
+        const double v = std::clamp(p, 0.0, 1.0);
+        *zv = std::clamp(norm_quantile(v), -ZCLIP, ZCLIP);
+        return v;
+    }
+    const Tables& T = tables();
+    return table_inverse_z(T.h1.data(), T.g1.data(), zu, p, zv);
+}
+double PairCopula::hinv2_z(double p, double zv, double* zu) const {
+    if (indep_) {
+        const double u = std::clamp(p, 0.0, 1.0);
+        *zu = std::clamp(norm_quantile(u), -ZCLIP, ZCLIP);
+        return u;
+    }
+    const Tables& T = tables();
+    return table_inverse_z(T.h2.data(), T.g2.data(), zv, p, zu);
+}
 double PairCopula::hinv1(double u, double p) const {
     if (indep_) return std::clamp(p, 0.0, 1.0);
-    return table_inverse(tables().h1, norm_quantile(u), p);
+    double z;
+    return hinv1_z(norm_quantile(u), p, &z);
 }
 double PairCopula::hinv2(double p, double v) const {
     if (indep_) return std::clamp(p, 0.0, 1.0);
-    return table_inverse(tables().h2, norm_quantile(v), p);
+    double z;
+    return hinv2_z(p, norm_quantile(v), &z);
 }
 
 // ---- distribution function ---------------------------------------------------------------
@@ -518,9 +809,10 @@ const PairCopula::CdfTable& PairCopula::cdf_table() const {
     for (int a = 0; a <= NC; ++a) phi[a] = norm_pdf(cmap().node(a)) * cmap().dzdp(a);
     for (int b = 0; b < NB; ++b)
         for (int m = 0; m < TS; ++m) {
-            auto F = [&](int a) { return T[tix(a, b) + m] * phi[a]; };
-            double acc = T[tix(0, b) + m] * tail;
-            C->c[tix(0, b) + m] = acc;
+            const std::size_t mo = m * MS;
+            auto F = [&](int a) { return T[tix(a, b) + mo] * phi[a]; };
+            double acc = T[tix(0, b) + mo] * tail;
+            C->c[tix(0, b) + mo] = acc;
             for (int a = 0; a < NC; ++a) {
                 double inc;
                 if (a == 0)
@@ -530,7 +822,7 @@ const PairCopula::CdfTable& PairCopula::cdf_table() const {
                 else
                     inc = -F(a - 1) + 13.0 * F(a) + 13.0 * F(a + 1) - F(a + 2);
                 acc += inc / 24.0;
-                C->c[tix(a + 1, b) + m] = acc;
+                C->c[tix(a + 1, b) + mo] = acc;
             }
         }
     std::lock_guard<std::mutex> lock(install_mutex());

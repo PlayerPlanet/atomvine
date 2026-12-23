@@ -1,0 +1,8 @@
+K=1 float64 setup 0.52s invR 88.7 ms total, 88.7 ms/model
+K=1 float32 setup 0.62s invR 6.9 ms total, 6.9 ms/model
+K=4 float64 setup 0.72s invR 295.4 ms total, 73.8 ms/model
+K=4 float32 setup 2.29s invR 23.0 ms total, 5.8 ms/model
+K=16 float64 setup 2.44s invR 1166.3 ms total, 72.9 ms/model
+K=16 float32 setup 9.06s invR 86.1 ms total, 5.4 ms/model
+CPU 10T 16 models sequential 2.15s (tables already built? first call includes build)
+CPU 10T 16 models sequential, tables built 2.12s
