@@ -24,7 +24,8 @@ Methods:
 
 Usage:
   python benchmarks/odd_shapes.py --out benchmarks/results/odd_shapes.jsonl [--quick]
-  python benchmarks/odd_shapes.py --methods sink4,sink4-auto --out benchmarks/results/odd_shapes_sink4.jsonl
+  python benchmarks/odd_shapes.py --methods sink4,sink4-auto \
+      --out benchmarks/results/odd_shapes_sink4.jsonl
       (sink4 needs the module from research/sink4/cpp installed)
   python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes.jsonl [more.jsonl ...]
 """
