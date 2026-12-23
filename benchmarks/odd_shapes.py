@@ -18,10 +18,14 @@ Methods:
   tll-constant    pyvinecopulib TLL, nonparametric_method="constant" (the library default)
   tll-quadratic   pyvinecopulib TLL, nonparametric_method="quadratic"
   par-itau        pyvinecopulib one- and two-parameter families, parametric_method="itau"
+  sink4           grid minimum-information copula, research/sink4 (C++ module sink4_cpp),
+                  fixed default penalty
+  sink4-auto      the same with fit_auto: six (lam, q) penalties chosen by AIC
 
 Usage:
   python benchmarks/odd_shapes.py --out benchmarks/results/odd_shapes.jsonl [--quick]
-  python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes.jsonl
+  python benchmarks/odd_shapes.py --methods sink4,sink4-auto       --out benchmarks/results/odd_shapes_sink4.jsonl     # needs research/sink4/cpp installed
+  python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes.jsonl [more.jsonl ...]
 """
 
 from __future__ import annotations
@@ -126,7 +130,16 @@ def _par_itau_controls():
     return pv.FitControlsBicop(family_set=fams, parametric_method="itau")
 
 
+METHODS = ["atomvine", "atomvine-mle", "tll-constant", "tll-quadratic", "par-itau"]
+SINK4_METHODS = ["sink4", "sink4-auto"]
+
+
 def fit(method: str, u: np.ndarray):
+    if method in SINK4_METHODS:
+        import sink4_cpp  # research/sink4/cpp: uv pip install --no-build-isolation -e ...
+
+        a, b = np.ascontiguousarray(u[:, 0]), np.ascontiguousarray(u[:, 1])
+        return sink4_cpp.fit(a, b) if method == "sink4" else sink4_cpp.fit_auto(a, b)
     if method == "atomvine":
         return av.Bicop.from_data(u)
     if method == "atomvine-mle":
@@ -147,6 +160,8 @@ def fit(method: str, u: np.ndarray):
 def logdens(m, u: np.ndarray) -> np.ndarray:
     if isinstance(m, av.Bicop):
         return m.logpdf(u)
+    if type(m).__module__ == "sink4_cpp":
+        return m.logpdf(np.ascontiguousarray(u[:, 0]), np.ascontiguousarray(u[:, 1]))
     with np.errstate(divide="ignore", invalid="ignore"):
         return np.log(np.maximum(m.pdf(u), 1e-300))
 
@@ -154,11 +169,18 @@ def logdens(m, u: np.ndarray) -> np.ndarray:
 # ----------------------------------------------------------------------------- run / report
 
 
-def run(out: str, quick: bool) -> None:
+def _chosen(m):
+    if isinstance(m, av.Bicop):
+        return None
+    if type(m).__module__ == "sink4_cpp":
+        return f"lam={m.lam:g},q={m.q:g}"
+    return str(m.family)
+
+
+def run(out: str, quick: bool, methods: list[str] = METHODS) -> None:
     ns = [500, 2_000, 10_000] if quick else [500, 2_000, 10_000, 100_000]
     seeds = range(2 if quick else 5)
     n_test = 20_000 if quick else 100_000
-    methods = ["atomvine", "atomvine-mle", "tll-constant", "tll-quadratic", "par-itau"]
     done = set()
     if os.path.exists(out):
         with open(out) as f:
@@ -187,7 +209,7 @@ def run(out: str, quick: bool) -> None:
                                 "kl": float(np.mean(lt[ok] - lf[ok])),
                                 "nonfinite": int((~ok).sum()),
                                 "fit_s": secs,
-                                "chosen": None if isinstance(m, av.Bicop) else str(m.family),
+                                "chosen": _chosen(m),
                             }
                         except Exception as e:  # record and keep going
                             rec = {"error": f"{type(e).__name__}: {e}"}
@@ -197,10 +219,11 @@ def run(out: str, quick: bool) -> None:
                         print(key, {k: rec.get(k) for k in ("kl", "fit_s", "error")}, flush=True)
 
 
-def report(path: str) -> None:
-    rows = [json.loads(line) for line in open(path) if line.strip()]
-    rows = [r for r in rows if "kl" in r]
-    methods = ["atomvine", "atomvine-mle", "tll-constant", "tll-quadratic", "par-itau"]
+def report(paths: list[str]) -> None:
+    lines = [line for p in paths for line in open(p) if line.strip()]
+    rows = [r for r in map(json.loads, lines) if "kl" in r]
+    present = {r["method"] for r in rows}
+    methods = [m for m in METHODS + SINK4_METHODS if m in present]
     shapes = list(dict.fromkeys(r["shape"] for r in rows))
     ns = sorted({r["n"] for r in rows})
     print("KL(true || fit) in nats, mean over seeds (lower is better)\n")
@@ -221,7 +244,7 @@ def report(path: str) -> None:
         v = [r["fit_s"] for r in rows if r["n"] == nmax and r["method"] == m]
         if v:
             print(f"  {m:<15}{np.median(v):10.4f}")
-    errs = [json.loads(line) for line in open(path) if line.strip() and '"error"' in line]
+    errs = [json.loads(line) for line in lines if '"error"' in line]
     if errs:
         print(f"\n{len(errs)} failed fits, e.g. {errs[0]['key']}: {errs[0]['error']}")
 
@@ -230,9 +253,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="benchmarks/results/odd_shapes.jsonl")
     ap.add_argument("--quick", action="store_true")
-    ap.add_argument("--report", metavar="JSONL")
+    ap.add_argument("--methods", default=",".join(METHODS),
+                    help="comma-separated, from: " + ", ".join(METHODS + SINK4_METHODS))
+    ap.add_argument("--report", metavar="JSONL", nargs="+")
     a = ap.parse_args()
     if a.report:
         report(a.report)
     else:
-        run(a.out, a.quick)
+        run(a.out, a.quick, a.methods.split(","))

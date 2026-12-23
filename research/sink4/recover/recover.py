@@ -669,7 +669,7 @@ def export(manifest: dict, rec: Path, dest: Path) -> list[dict]:
         tree(lg, "fp4/", f"variants/nonfinite/{lg.rsplit('/', 1)[1]}",
              lambda r: r == "grid.py" or r.startswith("tests/test_grid_"))
     (dest / "recover" / "provenance.json").write_text(json.dumps(rows, indent=1) + "\n",
-                                                      encoding="utf-8")
+                                                      encoding="utf-8", newline="\n")
     return rows
 
 
