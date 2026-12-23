@@ -125,7 +125,59 @@ its Schur rewrite.
 
 ## Verification after recovery
 
-_Pending — filled in after the Aalto workstation run._
+These runs were made on Aalto workstation `malbolge` (i5-12600K, 16 threads, Python 3.12,
+numpy 2 with scipy-openblas) on 2026-12-23. Logs and the regenerated CSVs are in
+`results/rerun_2026-12-23_aalto/`. They are *regenerated*, not recovered.
+
+| check | result |
+|---|---|
+| `pytest research/sink4/fp4/tests` | 21 passed |
+| prototype `bench kl` vs recovered `results/kl_summary.csv` | all 132 rows (11 cases × 2 n × 6 methods) agree, max \|Δ\| 6.8e-9 mnats; sink4-auto n=1e4: 1.810 (8 parametric), 10.800 (3 mixtures), as recorded |
+| build `cpp/` (scikit-build-core, pybind11 3) | OK |
+| `pytest research/sink4/cpp/tests` (parity + robustness) | 82 passed (75 + 7, as on the boat) |
+| `cpp/bench_kl.py` vs recorded prototype summary | max \|group mean difference\| 0.0000 mnats |
+| build + `pytest cpp_alt/daa405e9/tests` | builds; 15 passed. Its last edit was never compiled on the boat, and it is correct. |
+| `cpp_alt/daa405e9/bench_kl.py` | 0.0000 mnats |
+| `variants/nonfinite/*/tests` | 5, 5 and 29 passed |
+
+Speed, single-threaded BLAS (`cpp/bench_speed.py`, gaussian case):
+
+* sink4_cpp: fit 4.2 / 4.8 / 6.3 ms at n = 1e3 / 1e4 / 1e5, and fit_auto 42–48 ms (17–20 ms
+  with 16 threads). On 1e5 points: pdf 0.44 ms, logpdf 1.1 ms, h 0.52 ms, hinv 2.3 ms.
+* numpy prototype, same run: fit 24–32 ms, fit_auto 0.23–0.28 s. `bench eval` gives fit 29–60 ms
+  and fit_auto 0.26–0.42 s.
+
+**Mismatch with the recorded prototype speed.** The recorded figures were fit 0.28–0.5 s and
+fit_auto 2.1–4 s. The recovered first 40 lines of `eval_speed.csv` also show
+0.277 s for mixture-II n = 1e3, against 0.029 s here. The prototype runs about 10× faster here
+with `OMP_NUM_THREADS=1`. With OpenBLAS's default 16 threads, the same fit takes 2.3 s and
+fit_auto 22 s on this host, because these matrices are tiny and other jobs were loading the
+machine. So prototype wall-times depend strongly on BLAS threading and load. The KL numbers
+reproduce exactly, so the algorithm is unchanged. Run the prototype with single-threaded BLAS.
+
+## sink4 on the odd-shapes benchmark
+
+`benchmarks/odd_shapes.py --methods sink4,sink4-auto` runs the C++ module, which passed
+parity. It covers six Gaussian-mixture copulas, n = 500 … 1e5 and 5 seeds, and scores each
+fit on 1e5 held-out points against the exact log-density. Results are in
+`benchmarks/results/odd_shapes_sink4.jsonl`. The full table is in
+`benchmarks/results/odd_shapes_sink4_report.txt`. Below is KL(true‖fit) in mnats, averaged over
+the 6 shapes:
+
+| n | atomvine | atomvine-mle | tll-constant | tll-quadratic | par-itau | sink4 | sink4-auto |
+|---|---|---|---|---|---|---|---|
+| 500 | 147.5 | – | 101.7 | 107.1 | 246.0 | 100.6 | **66.4** |
+| 2 000 | 96.3 | – | 62.0 | 62.2 | 242.9 | 63.0 | **32.1** |
+| 10 000 | 63.1 | 43.0 | 35.0 | 37.2 | 242.8 | 44.1 | **16.0** |
+| 100 000 | 42.2 | 29.9 | 18.1 | 22.7 | 242.9 | 28.1 | **10.1** |
+
+sink4-auto is best or tied on every shape at n = 500 and 2 000. At n = 1e4 and 1e5 it is best
+on 5 of 6 shapes. The exceptions are x-shape at 1e4 and three-cluster at 1e5, where
+tll-quadratic wins. Median fit times at n = 1e5: sink4 9.7 ms, sink4-auto 64 ms, atomvine
+17 ms, TLL 1.5 s. The sink4 times are from the Aalto host. The other methods' times come from
+the existing 16-core-host results, so cross-host time comparisons are indicative only.
+fit_auto chose (lam, q) = (0.3, 2) in 65 of 120 fits, (1, 3) in 34, (3, 4) in 20 and (3, 3) in
+1. A first run, made while the host was oversubscribed, gave bit-identical KL and penalties.
 
 ## How to run
 
