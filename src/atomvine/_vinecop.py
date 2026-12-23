@@ -359,12 +359,22 @@ class _Sampler:
         return seq
 
     def plan(self, inverse: bool) -> tuple[np.ndarray, int, list[int], list[int]]:
-        """Compile :meth:`forward` (or :meth:`inverse`) into a straight-line plan for the core.
+        """:meth:`program` on reusable slots, for ``_core.Vinecop.run_plan``.
 
-        Values are numbered as produced (input column j is value j); independence edges
-        produce no step, their output is one of their inputs. Returns ``(ops, nslots, in_z,
-        out_slots)`` for ``_core.Vinecop.run_plan``: ops are rows ``(kind, tree, edge, in0, in1,
-        out, out_z)`` over reusable slots.
+        Returns ``(ops, nslots, in_z, out_slots)``; ops are rows ``(kind, tree, edge, in0, in1,
+        out, out_z)``.
+        """
+        return _allocate(self.d, *self.program(inverse))
+
+    def program(self, inverse: bool) -> tuple[list[list[int]], list[int]]:
+        """Compile :meth:`forward` (or :meth:`inverse`) into a straight-line program.
+
+        Values are numbered as produced: input column j is value j, step i produces value
+        ``d + i``. A step is ``[kind, tree, edge, in0, in1]`` with kind 0 = hfunc1(in0, in1),
+        1 = hfunc2(in0, in1), 2 = hinv1(in0, p=in1), 3 = hinv2(p=in0, in1), the pair copula
+        being ``trees[tree][edge]`` of the core vine. Independence edges produce no step: their
+        output is one of their inputs. Returns ``(steps, out)``, ``out[j]`` the value of output
+        column j.
         """
         d = self.d
         steps: list[list[int]] = []  # kind, tree, edge, in0, in1 (values); out value = d + i
@@ -408,7 +418,7 @@ class _Sampler:
             for x, partners in self.order():
                 D = frozenset(partners[: min(len(partners), T)])
                 out[x] = cond(x, D, U) if D else x
-        return _allocate(d, steps, out)
+        return steps, out
 
     def forward(self, u: np.ndarray) -> np.ndarray:
         """Reference implementation (NumPy over whole columns); see :meth:`plan`."""

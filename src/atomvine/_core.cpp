@@ -1,6 +1,7 @@
 // nanobind bindings for the atomvine C++ core. The public Python API lives in atomvine/*.py.
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
@@ -32,6 +33,12 @@ nb::ndarray<nb::numpy, double, nb::ndim<2>> to_numpy2(std::vector<double>&& v, s
     auto* data = new std::vector<double>(std::move(v));
     nb::capsule owner(data, [](void* p) noexcept { delete static_cast<std::vector<double>*>(p); });
     return nb::ndarray<nb::numpy, double, nb::ndim<2>>(data->data(), {rows, cols}, owner);
+}
+
+nb::ndarray<nb::numpy, float, nb::ndim<1>> to_numpy_f(std::vector<float>&& v) {
+    auto* data = new std::vector<float>(std::move(v));
+    nb::capsule owner(data, [](void* p) noexcept { delete static_cast<std::vector<float>*>(p); });
+    return nb::ndarray<nb::numpy, float, nb::ndim<1>>(data->data(), {data->size()}, owner);
 }
 
 using Arr1 = nb::ndarray<nb::numpy, double, nb::ndim<1>>;
@@ -90,6 +97,20 @@ std::tuple<Arr1, Arr2, Arr2> map_pairs_grad(const CArray2& u, F f) {
 
 NB_MODULE(_core, m) {
     m.doc() = "atomvine C++ core";
+    m.def(
+        "table_layout",
+        [] {
+            nb::dict d;
+            d["cond"] = HT_COND;
+            d["run"] = HT_RUN;
+            d["corder"] = HT_CORDER;
+            d["cratio"] = HT_CRATIO;
+            d["quintic"] = ATOMVINE_HT_QUINTIC;
+            d["guide"] = HT_GUIDE;
+            d["zclip"] = ZCLIP;
+            return d;
+        },
+        "Constants of the h-table layout (see cpp/src/hfunc.cpp).");
     m.def("kernel_name", [] { return std::string(kernels().name); }, "Name of the active SIMD kernels.");
     m.def(
         "set_kernels", [](const std::string& name) { return set_kernels(name.c_str()); },
@@ -266,6 +287,36 @@ NB_MODULE(_core, m) {
             },
             nb::arg("ops"), nb::arg("nslots"), nb::arg("in_z"), nb::arg("out_slots"), nb::arg("u"),
             nb::arg("num_threads") = 0)
+        .def(
+            "export_tables",
+            [](const Vinecop& v, const std::vector<std::pair<int, int>>& edges, int num_threads) {
+                // h-tables (h1, h2: float64) and inverse guides (g1, g2: float32) of the given
+                // (tree, edge) pair copulas, built together first. Layout: see cpp/src/hfunc.cpp.
+                std::vector<const PairCopula*> pcs;
+                for (const auto& [t, e] : edges) {
+                    if (t < 0 || t >= static_cast<int>(v.trees().size()) || e < 0 ||
+                        e >= static_cast<int>(v.trees()[t].size()))
+                        throw std::invalid_argument("edge out of range");
+                    pcs.push_back(&v.trees()[t][e].pc);
+                }
+                {
+                    nb::gil_scoped_release release;
+                    PairCopula::prepare_many(pcs.data(), pcs.size(), num_threads);
+                }
+                nb::list out;
+                for (const PairCopula* pc : pcs) {
+                    if (pc->is_independence()) {
+                        out.append(nb::none());
+                        continue;
+                    }
+                    const auto& T = pc->table_data();
+                    out.append(nb::make_tuple(
+                        to_numpy(std::vector<double>(T.h1)), to_numpy(std::vector<double>(T.h2)),
+                        to_numpy_f(std::vector<float>(T.g1)), to_numpy_f(std::vector<float>(T.g2))));
+                }
+                return out;
+            },
+            nb::arg("edges"), nb::arg("num_threads") = 0)
         .def_prop_ro("dim", &Vinecop::dim)
         .def_prop_ro("trunc_lvl", &Vinecop::trunc_lvl)
         .def_prop_ro("trees", &Vinecop::trees)
