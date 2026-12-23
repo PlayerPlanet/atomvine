@@ -383,7 +383,12 @@ struct Basis {
                 for (int l = k + 1; l < NBUMP; ++l) s -= L[l * NBUMP + k] * x[l];
                 x[k] = s / L[k * NBUMP + k];
             }
-            for (int k = 0; k < NBUMP; ++k) T[i][k] = x[k];
+            // Eigenvectors have arbitrary signs; fix them so that stored parameters mean the same
+            // on every platform: each basis function is positive at the top node (|E| > 3 there).
+            double top = 0.0;
+            for (int k = 0; k < NBUMP; ++k) top += x[k] * B[k][M - 1];
+            const double sign = top < 0.0 ? -1.0 : 1.0;
+            for (int k = 0; k < NBUMP; ++k) T[i][k] = sign * x[k];
         }
         for (int i = 0; i < KE; ++i)
             for (int a = 0; a < M; ++a) {
