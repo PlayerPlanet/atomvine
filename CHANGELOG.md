@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Faster sampling. `Vinecop.inverse_rosenblatt`, `rosenblatt`, `simulate` and `sample` run a
+  compiled step plan in C++ over row blocks, with AVX2 batch kernels for the table h-function,
+  its inverse and the normal quantile, and take `num_threads` (0 = all cores). `Bicop.hfunc1`,
+  `hfunc2`, `hinv1`, `hinv2` and `simulate` take `num_threads` (default 1). The h-inverse starts
+  from a per-column guide and a cubic inverse guess and polishes with two Newton steps. Results
+  agree with the previous path to about 1e-12 (see `docs/design/fast-sampling.md`).
+- `atomvine.torch.VineSampler`: (inverse) Rosenblatt transform and simulation of a fitted vine,
+  or of a batch of same-structure vines, on a torch device, from the core's h-tables; fused
+  Triton kernels on CUDA (one launch per step type and dependency level), float64 or float32.
+- `benchmarks/sampling.py`: sampling benchmark against pyvinecopulib, results in
+  `benchmarks/results/sampling.{jsonl,md}`.
 - Experimental `atomvine.gpu`: batched PyTorch selection of an R-vine's full tree sequence,
   with a CPU fallback and an optional `gpu` dependency extra. `max_trees` can truncate early;
   the remaining trees are completed with independence. Per-edge AIC/BIC/loglik independence is
