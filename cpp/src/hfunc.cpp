@@ -537,69 +537,37 @@ double table_eval(const std::vector<double>& T, double zc, double x, double r) {
     return std::clamp(h, 1e-10, 1.0 - 1e-10);
 }
 
-double table_inverse_z(const double* T, const float* guide, double zc, double p, double* zout) {
-    const double tail = Grid::get().tail;
-    const Stencil S = stencil(zc);
-    p = std::clamp(p, 0.0, 1.0);
-    const double pL = stencil_node(T, S, 0), pR = stencil_node(T, S, NT);
-    if (p <= pL) {
-        *zout = -ZCLIP;
-        return pL > 0.0 ? std::clamp(tail * p / pL, 0.0, tail) : 0.0;
+namespace {
+
+/// Guide estimate of the node interval of p in the stencil-combined column: the guide's
+/// crossings of the stencil columns, interpolated in p and combined with the stencil weights.
+inline int guide_node(const float* guide, const Stencil& S, double p) {
+    const double pj = p * GK;
+    const int j = std::clamp(static_cast<int>(pj), 0, GK - 1);
+    const double fj = pj - j;
+    const float* g = guide + static_cast<std::size_t>(S.a0) * (GK + 1) + j;
+    double pos0 = 0.0, pos1 = 0.0;
+    for (int k = 0; k < CO; ++k) {
+        const float* gk = g + static_cast<std::size_t>(k) * (GK + 1);
+        pos0 += S.w[k] * gk[0];
+        pos1 += S.w[k] * gk[1];
     }
-    if (p >= pR) {
-        *zout = ZCLIP;
-        return pR < 1.0 ? std::clamp(1.0 - tail * (1.0 - p) / (1.0 - pR), 1.0 - tail, 1.0) : 1.0;
-    }
-    // Bracket the node interval. The guide's crossings of the stencil columns, interpolated in p
-    // and combined with the stencil weights, give a starting node that is usually right or one
-    // off; a galloping search from there costs a few probes, against log2(NT) dependent probes
-    // for a bisection over the whole column.
-    int lo = 0, hi = NT;  // value(lo) < p <= value(hi)
-    if (guide) {
-        const double pj = p * GK;
-        const int j = std::min(static_cast<int>(pj), GK - 1);
-        const double fj = pj - j;
-        const float* g = guide + static_cast<std::size_t>(S.a0) * (GK + 1) + j;
-        double pos = 0.0;
-        for (int k = 0; k < CO; ++k) {
-            const float* gk = g + static_cast<std::size_t>(k) * (GK + 1);
-            pos += S.w[k] * (gk[0] + fj * (gk[1] - gk[0]));
-        }
-        int b = std::clamp(static_cast<int>(pos), 0, NT - 1);
-        if (stencil_node(T, S, b) < p) {
-            lo = b;
-            for (int step = 1;; step *= 2) {
-                const int c = std::min(NT, b + step);
-                if (stencil_node(T, S, c) >= p) {
-                    hi = c;
-                    break;
-                }
-                lo = c;
-            }
-        } else {
-            hi = b;
-            for (int step = 1;; step *= 2) {
-                const int c = std::max(0, b - step);
-                if (stencil_node(T, S, c) < p) {
-                    lo = c;
-                    break;
-                }
-                hi = c;
-            }
-        }
-    }
-    while (hi - lo > 1) {
-        const int mid = (lo + hi) / 2;
-        (stencil_node(T, S, mid) < p ? lo : hi) = mid;
-    }
-    // One interpolant for the panel (the stencil combined first), then safeguarded Newton on it.
-    double n0[TS], n1[TS], c[6];
-    stencil_combine(T, S, lo, n0);
-    stencil_combine(T, S, lo + 1, n1);
-    panel_poly(n0, n1, c);
+    return std::clamp(static_cast<int>(pos0 + fj * (pos1 - pos0)), 0, NT - 1);
+}
+
+/// Starting point in [0, 1] for the root of the panel interpolant with node values fl < p <= fh
+/// and slopes (in t) m0, m1: cubic Hermite interpolation of the inverse function, whose slopes
+/// are the reciprocals; the slopes are capped so a near-flat end cannot throw it off.
+inline double inverse_guess(double fl, double fh, double m0, double m1, double p) {
+    const double D = fh - fl, u = std::clamp((p - fl) / D, 0.0, 1.0);
+    const double s0 = m0 > D / 3.0 ? D / m0 : 3.0, s1 = m1 > D / 3.0 ? D / m1 : 3.0;
+    const double u2 = u * u, u3 = u2 * u;
+    return std::clamp(-2.0 * u3 + 3.0 * u2 + (u3 - 2.0 * u2 + u) * s0 + (u3 - u2) * s1, 0.0, 1.0);
+}
+
+/// Safeguarded Newton for the root in [0, 1] of the panel polynomial c minus p, from t.
+inline double panel_root(const double* c, double p, double t) {
     double tl = 0.0, th = 1.0;
-    const double fl = n0[0], fh = n1[0];
-    double t = fh > fl ? std::clamp((p - fl) / (fh - fl), 0.0, 1.0) : 0.5;
     for (int it = 0; it < 60; ++it) {
         double d;
         const double f = poly_eval(c, t, &d) - p;
@@ -617,6 +585,87 @@ double table_inverse_z(const double* T, const float* guide, double zc, double p,
         t = tn;
         if (step < 1e-14 || th - tl < 1e-14) break;
     }
+    return t;
+}
+
+}  // namespace
+
+double table_inverse_z(const double* T, const float* guide, double zc, double p, double* zout) {
+    const Stencil S = stencil(zc);
+    p = std::clamp(p, 0.0, 1.0);
+    double n0[TS], n1[TS], c[6];
+    if (guide) {
+        // Fast path, with no data-dependent branches in the common case (so the CPU can overlap
+        // consecutive points): the node interval chosen without branches among the three around
+        // the guide's estimate, checked; a cubic starting point; two unguarded Newton steps,
+        // checked. Anything unusual takes the general path below. The check also covers the
+        // tails: a bracket inside the column means p is not beyond them.
+        const int b = std::clamp(guide_node(guide, S, p), 1, NT - 2);
+        const double v0 = stencil_node(T, S, b - 1), v1 = stencil_node(T, S, b);
+        const double v2 = stencil_node(T, S, b + 1), v3 = stencil_node(T, S, b + 2);
+        if (v0 < p && p <= v3) {
+            const int lo = b - 1 + (v1 < p) + (v2 < p);
+            stencil_combine(T, S, lo, n0);
+            stencil_combine(T, S, lo + 1, n1);
+            panel_poly(n0, n1, c);
+            double t = inverse_guess(n0[0], n1[0], c[1], n1[1] * DS, p), d = 0.0, f = 0.0;
+            for (int it = 0; it < 2; ++it) {
+                f = poly_eval(c, t, &d) - p;
+                t = std::clamp(t - f / d, 0.0, 1.0);
+            }
+            if (d > 0.0 && std::fabs(f) <= 1e-9 * d) {  // the last step was below 1e-9 in t
+                const double x = -ZCLIP + (lo + t) * DS;
+                *zout = x;
+                return norm_cdf(x);
+            }
+        }
+    }
+    const double tail = Grid::get().tail;
+    const double pL = stencil_node(T, S, 0), pR = stencil_node(T, S, NT);
+    if (p <= pL) {
+        *zout = -ZCLIP;
+        return pL > 0.0 ? std::clamp(tail * p / pL, 0.0, tail) : 0.0;
+    }
+    if (p >= pR) {
+        *zout = ZCLIP;
+        return pR < 1.0 ? std::clamp(1.0 - tail * (1.0 - p) / (1.0 - pR), 1.0 - tail, 1.0) : 1.0;
+    }
+    // Bracket the node interval: a galloping search from the guide's estimate, or a bisection
+    // over the whole column without a guide.
+    int lo = 0, hi = NT;  // value(lo) < p <= value(hi)
+    if (guide) {
+        const int b = guide_node(guide, S, p);
+        if (stencil_node(T, S, b) < p) {
+            lo = b;
+            for (int step = 1;; step *= 2) {
+                const int q = std::min(NT, b + step);
+                if (stencil_node(T, S, q) >= p) {
+                    hi = q;
+                    break;
+                }
+                lo = q;
+            }
+        } else {
+            hi = b;
+            for (int step = 1;; step *= 2) {
+                const int q = std::max(0, b - step);
+                if (stencil_node(T, S, q) < p) {
+                    lo = q;
+                    break;
+                }
+                hi = q;
+            }
+        }
+    }
+    while (hi - lo > 1) {
+        const int mid = (lo + hi) / 2;
+        (stencil_node(T, S, mid) < p ? lo : hi) = mid;
+    }
+    // One interpolant for the panel (the stencil combined first), then safeguarded Newton on it.
+    stencil_combine(T, S, lo, n0);
+    stencil_combine(T, S, lo + 1, n1);
+    panel_poly(n0, n1, c);
+    const double t = panel_root(c, p, inverse_guess(n0[0], n1[0], c[1], n1[1] * DS, p));
     const double x = -ZCLIP + (lo + t) * DS;
     *zout = x;
     return norm_cdf(x);
