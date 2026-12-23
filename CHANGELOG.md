@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameters, by quadrature), and `Bicop.logpdf_grad`.
 - `Bicop(parameters)` without `log_normalizer` computes the normaliser.
 - Design note `docs/design/differentiable-cpu.md` on a gradient of the vine log-likelihood.
+- `FitControlsBicop(marginal_penalty=...)` (also on `FitControlsVinecop`): a multiplier on the
+  penalty of the 16 pure-marginal Hermite terms (`He_j(z_u) He_k(z_v)` with `j = 0` or `k = 0`),
+  whose moments keep the copula's margins uniform. The default `1.0` leaves the fit unchanged;
+  `0.0` leaves those terms unpenalised.
 
 ### Changed
 
