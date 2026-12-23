@@ -141,6 +141,42 @@ spreads out more after equity crashes than after rallies. Two limits worth knowi
 - With one family, structure selection ranks edges by the ATOMS8 fit. On data with very strong
   tail dependence, a parametric fit with the right family can choose a better structure.
 
+## Experimental: sink4
+
+ATOMS8 has an approximation floor on multimodal shapes: a total Hermite degree of 8 cannot
+separate tight clusters, so its error stops falling as n grows. `atomvine.experimental.Sink4Bicop`
+targets that gap. It is a research preview: the API and the numerics may change in any release,
+importing `atomvine.experimental` emits an `ExperimentalWarning` (a `FutureWarning`), and it is
+not used by `Vinecop`.
+
+sink4 is a grid minimum-information copula (Bedford, Daneshkhah and Wilson 2016): a 12 × 12
+tensor spline basis plus the eight ATOMS8 tail atoms on a 61 × 61 grid of normal scores, with
+Sinkhorn potentials that keep both margins exactly uniform. The density is bilinear between the
+nodes, so `cdf`, the h-functions and their inverses are exact and closed-form. By default the
+fit tries six penalties and keeps the best by AIC.
+
+```python
+from atomvine.experimental import FitControlsSink4, Sink4Bicop
+
+b = Sink4Bicop.from_data(u[:, :2])                       # penalty chosen by AIC
+b = Sink4Bicop.from_data(u[:, :2], FitControlsSink4(auto=False, lam=3.0, q=4.0))
+b.pdf(u[:, :2]), b.cdf(u[:, :2]), b.hinv1(u[:, :2]), b.simulate(1000, seeds=[1])
+```
+
+Six Gaussian-mixture copulas (an X shape, a bimodal diagonal, anti-diagonal clusters, three
+clusters, a scale mixture and unequal blobs), 5 seeds each, scored on 10⁵ held-out points
+against the exact density. Mean KL(true ‖ fit) in millinats (lower is better):
+
+| n | atomvine | pyvinecopulib `tll` | sink4 (fixed penalty) | sink4 (auto) |
+| --- | --- | --- | --- | --- |
+| 10 000 | 63 | 35 | 44 | **16** |
+| 100 000 | 42 | 18 | 28 | **10** |
+
+At n = 10⁵ the median fit takes 9.7 ms for sink4, 64 ms with the automatic penalty, 17 ms for
+atomvine and 1.5 s for `tll` (sink4 timed on an i5-12600K, the others on the 16-core
+benchmark host, so compare the times only roughly). The benchmark script and the raw results
+are on the `research/sink4` branch.
+
 ## Development
 
 ```bash

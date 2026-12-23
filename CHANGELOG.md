@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
+
 ## [0.1.0] - 2026-12-05
 
 First public release (alpha).
