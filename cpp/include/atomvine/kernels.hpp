@@ -19,6 +19,11 @@ struct Kernels {
     void (*syrk)(const float* A, int nrows, float* C);
     /// s[i] = dot(A row i, th) over PP floats, for i in [0, nrows).
     void (*rowdot)(const float* A, int nrows, const float* th, double* s);
+    /// Double-precision dot product of a and b (length n); used by the sink4 fit.
+    double (*ddot)(const double* a, const double* b, int n);
+    /// out[j] = dot(a_j, b) for the four rows a0..a3 against one shared b (length n).
+    void (*ddot4)(const double* a0, const double* a1, const double* a2, const double* a3, const double* b,
+                  int n, double* out);
     const char* name;
 };
 
