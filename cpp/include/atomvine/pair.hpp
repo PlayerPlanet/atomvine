@@ -17,11 +17,11 @@
 
 namespace atomvine {
 
-inline constexpr int DEG = 8;     // total Hermite degree
-inline constexpr int NH = 9;      // Hermite polynomials He_0..He_8
-inline constexpr int NQ = 48;     // quadrature nodes per axis
-inline constexpr int NATOM = 8;   // corner atoms
-inline constexpr int MH = 256;    // density_grid() resolution per axis (cell midpoints)
+inline constexpr int DEG = 8;    // total Hermite degree
+inline constexpr int NH = 9;     // Hermite polynomials He_0..He_8
+inline constexpr int NQ = 48;    // quadrature nodes per axis
+inline constexpr int NATOM = 8;  // corner atoms
+inline constexpr int MH = 256;   // density_grid() resolution per axis (cell midpoints)
 // h-function tables live on a grid in normal-score space over [-ZCLIP, ZCLIP] on both axes:
 // HT_COND intervals in the conditioning score, HT_RUN panels in the running score, each with
 // HT_GL Gauss-Legendre points for the panel masses. Overridable at build time for experiments
@@ -62,9 +62,9 @@ struct Model {
     int PF = 0;  // all features (52)
     int NG = NQ * NQ;
     std::vector<int> ij, ik;
-    std::vector<double> W;      // quadrature weights
-    std::vector<double> PhiD;   // NG x PF feature grid
-    std::vector<float> PhiF;    // NG x PP padded float copy
+    std::vector<double> W;     // quadrature weights
+    std::vector<double> PhiD;  // NG x PF feature grid
+    std::vector<float> PhiF;   // NG x PP padded float copy
     double amu[NATOM]{}, asd[NATOM]{};
     double ulo = 0, uhi = 1;
 
@@ -97,7 +97,7 @@ struct FitOptions {
 };
 
 class PairCopula {
-public:
+   public:
     PairCopula() = default;
     /// Rebuild from stored parameters (52 natural parameters and the log-normaliser).
     PairCopula(std::vector<double> theta, double log_normalizer);
@@ -107,9 +107,8 @@ public:
     PairCopula& operator=(PairCopula&& o) noexcept;
 
     /// Fit to n pseudo-observations. z arrays are Phi^{-1} of u and v; pass nullptr to compute.
-    static PairCopula fit(const double* u, const double* v, std::size_t n,
-                          const double* zu = nullptr, const double* zv = nullptr,
-                          const FitOptions& opts = {});
+    static PairCopula fit(const double* u, const double* v, std::size_t n, const double* zu = nullptr,
+                          const double* zv = nullptr, const FitOptions& opts = {});
 
     /// Fit from ranks: observation i has u = u_of[ra[i]], z_u = z_of[ra[i]] (likewise v).
     /// Used by the vine, where every column lives on the same rank grid.
@@ -133,6 +132,11 @@ public:
     /// (they may be clamped to [-ZCLIP, ZCLIP]).
     double hfunc1_z(double u, double v, double zu, double zv) const;
     double hfunc2_z(double u, double v, double zu, double zv) const;
+    /// As hinv1 / hinv2, with the conditioning normal score given (it may be clamped to
+    /// [-ZCLIP, ZCLIP]); the normal score of the result, clamped to [-ZCLIP, ZCLIP], is written
+    /// to the last argument. Sampling chains these without recomputing normal quantiles.
+    double hinv1_z(double zu, double p, double* zv) const;
+    double hinv2_z(double p, double zv, double* zu) const;
     /// Inverse of hfunc1 in v: returns v with hfunc1(u, v) = p.
     double hinv1(double u, double p) const;
     /// Inverse of hfunc2 in u: returns u with hfunc2(u, v) = p.
@@ -151,8 +155,7 @@ public:
                         double* dv = nullptr) const;
     /// log c(u, v) with its gradient. dA is the gradient of the log-partition A(theta)
     /// (from log_normalizer_grad()); dtheta[p] = f_p(u, v) - dA[p].
-    double logpdf_grad(double u, double v, const double* dA, double* dtheta, double* du,
-                       double* dv) const;
+    double logpdf_grad(double u, double v, const double* dA, double* dtheta, double* du, double* dv) const;
     /// Gradient of the log-partition A(theta) (the model's quadrature), i.e. the model's
     /// feature means.
     std::vector<double> log_normalizer_grad() const;
@@ -188,7 +191,10 @@ public:
         // For each direction, (HT_COND + 1) x (HT_RUN + 1) triples (h, dh/ds, d^2h/ds^2): the
         // normalised conditional CDF and its first two derivatives in the running normal score
         // s, at conditioning score node a and running node b. h1: h(v | u); h2: h(u | v).
+        // Stored node-major as structure of arrays (see tix in hfunc.cpp).
         std::vector<double> h1, h2;
+        // Inverse guides (see hfunc.cpp): where each column crosses p = j / 64, j = 0..64.
+        std::vector<float> g1, g2;
     };
     struct CdfTable {
         // (HT_COND + 1) x (HT_RUN + 1) triples (C, dC/ds, d^2C/ds^2), with
@@ -196,7 +202,7 @@ public:
         std::vector<double> c;
     };
 
-private:
+   private:
     const Tables& tables() const;
     const Tables& install_tables(std::shared_ptr<Tables> T) const;
     const CdfTable& cdf_table() const;
@@ -222,5 +228,9 @@ private:
 double table_eval(const std::vector<double>& T, double zc, double x, double r);
 /// Inverse of table_eval in the running coordinate: the r with table_eval(T, zc, x(r), r) = p.
 double table_inverse(const std::vector<double>& T, double zc, double p);
+/// As table_inverse on a raw table, also returning the running normal score of the result
+/// (clamped to [-ZCLIP, ZCLIP]).
+/// guide may be null (bisection over the whole column).
+double table_inverse_z(const double* T, const float* guide, double zc, double p, double* zout);
 
 }  // namespace atomvine
