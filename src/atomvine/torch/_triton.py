@@ -154,7 +154,11 @@ def _inverse_kernel(
     t = tl.minimum(tl.maximum(t, 0.0), 1.0)
     tlo = tl.zeros_like(t)
     thi = tl.zeros_like(t) + 1.0
-    for _ in tl.static_range(NEWTON):
+    # NEWTON safeguarded steps; blocks with an unconverged lane continue up to 4 * NEWTON
+    # (the cubic start makes 2-3 steps enough almost everywhere).
+    it = 0
+    pending = 1
+    while (it < 4 * NEWTON) & (pending > 0):
         f = H0 + t * (m0 + t * (c2 + t * (c3 + t * (c4 + t * c5)))) - p
         d = m0 + t * (2.0 * c2 + t * (3.0 * c3 + t * (4.0 * c4 + t * 5.0 * c5)))
         done = tl.abs(f) <= TOL
@@ -163,7 +167,12 @@ def _inverse_kernel(
         thi = tl.where(neg, thi, t)
         tn = t - f / d
         tn = tl.where((d > 0.0) & (tn > tlo) & (tn < thi), tn, 0.5 * (tlo + thi))
+        step = tl.abs(tn - t)
         t = tl.where(done, t, tn)
+        it += 1
+        if it >= NEWTON:
+            live = mask & (p > pL) & (p < pR) & ~done & (step > 1e-14) & (thi - tlo > 1e-14)
+            pending = tl.max(live.to(tl.int32), axis=0)
     x = -ZCLIP + (lo.to(t.dtype) + t) * DS
     u = libdevice.normcdf(x)
     left = p <= pL
@@ -206,5 +215,17 @@ def run_levels(S, U, Z, tables, guides, remap, K: int, m: int, E: int, block: in
         if len(iv):
             ops = torch.as_tensor(iv, device=U.device)
             _inverse_kernel[(grid_rows, len(iv))](
-                U, Z, T, C, ops, remap, N, m, E, LOG2NT=_LOG2NT, NEWTON=8, BLOCK=block, **_STATIC
+                U,
+                Z,
+                T,
+                C,
+                ops,
+                remap,
+                N,
+                m,
+                E,
+                LOG2NT=_LOG2NT,
+                NEWTON=3,
+                BLOCK=block,
+                **_STATIC,
             )

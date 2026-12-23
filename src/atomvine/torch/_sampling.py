@@ -278,6 +278,8 @@ class VineSampler:
     chunk_rows:
         Rows per pass (per model); bounds device memory at about
         ``K * chunk_rows * nslots * 16`` bytes plus the tables.
+    num_threads:
+        CPU threads for building the tables in the core (0 = all).
     """
 
     def __init__(
