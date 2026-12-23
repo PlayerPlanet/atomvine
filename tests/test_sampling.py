@@ -118,6 +118,30 @@ def test_bicop_threads(bicop):
     assert tau > 0.45  # t(3) copula with rho = 0.8: tau = 2 asin(0.8) / pi = 0.59
 
 
+def test_swapped_bicop_threads_and_sample(bicop):
+    from atomvine._vinecop import _Swapped
+
+    swapped = _Swapped(bicop)
+    u = np.random.default_rng(10).random((500, 2))
+    rev = u[:, ::-1].copy()
+    np.testing.assert_array_equal(
+        swapped.hfunc1(u, num_threads=2), bicop.hfunc2(rev, num_threads=2)
+    )
+    np.testing.assert_array_equal(
+        swapped.hfunc2(u, num_threads=2), bicop.hfunc1(rev, num_threads=2)
+    )
+    np.testing.assert_array_equal(swapped.hinv1(u, num_threads=2), bicop.hinv2(rev, num_threads=2))
+    np.testing.assert_array_equal(swapped.hinv2(u, num_threads=2), bicop.hinv1(rev, num_threads=2))
+    np.testing.assert_array_equal(
+        swapped.simulate(200, seeds=[11], num_threads=2),
+        bicop.simulate(200, seeds=[11], num_threads=2)[:, ::-1],
+    )
+    np.testing.assert_array_equal(
+        swapped.sample(200, seeds=[11], num_threads=2),
+        bicop.sample(200, seeds=[11], num_threads=2)[:, ::-1],
+    )
+
+
 @pytest.fixture
 def generic_and_avx2():
     """Yields a function running f under both kernel sets; restores the default afterwards."""

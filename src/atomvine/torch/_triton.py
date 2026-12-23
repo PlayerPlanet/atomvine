@@ -199,9 +199,8 @@ def _const_tensor(dtype: torch.dtype, device) -> torch.Tensor:
 _STATIC = dict(NC=NC, NT=NT, NS=NS, MS=MS, TSZ=TSZ, DS=DS, ZCLIP=ZCLIP)
 
 
-def run_levels(S, U, Z, tables, guides, remap, K: int, m: int, E: int, block: int = 128) -> None:
+def run_levels(S, U, Z, tables, remap, K: int, m: int, E: int, block: int = 128) -> None:
     """Run the levels of schedule S on slot storage U, Z ([nslots, K * m])."""
-    del guides  # the kernels bisect; the guide pays off on CPUs, not on GPUs
     N = K * m
     T = tables.reshape(-1)
     C = _const_tensor(U.dtype, U.device)

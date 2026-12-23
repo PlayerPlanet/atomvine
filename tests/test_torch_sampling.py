@@ -106,3 +106,18 @@ def test_simulate_shape_and_range(vine):
     x = s.simulate(1000, generator=torch.Generator().manual_seed(0))
     assert x.shape == (1000, vine.dim)
     assert float(x.min()) >= 0.0 and float(x.max()) <= 1.0
+
+
+def test_rejects_non_uniform_inputs(vine):
+    s = VineSampler(vine, device="cpu")
+    good = np.full((2, vine.dim), 0.5)
+    for bad, match in (
+        (np.where(good > 0.4, np.nan, good), "NaN or infinite"),
+        (np.where(good > 0.4, np.inf, good), "NaN or infinite"),
+        (good - 0.1, r"\[0, 1\]"),
+        (good + 0.6, r"\[0, 1\]"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            s.inverse_rosenblatt(bad)
+        with pytest.raises(ValueError, match=match):
+            s.rosenblatt(bad)

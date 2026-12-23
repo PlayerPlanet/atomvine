@@ -3,7 +3,8 @@
 Status: implemented on `research/fast-sampling` (CPU core and `atomvine.torch.VineSampler`).
 Numbers below: Intel Core Ultra 5 225 (10 cores, 6P + 4E, AVX2), NVIDIA RTX 5070 12 GB,
 Linux, Python 3.12, torch 2.11 + CUDA 12.8, Triton 3.6, pyvinecopulib 1.0.1. Full tables:
-`benchmarks/results/sampling.md` (raw: `sampling.jsonl`), batches: `sampling_batch.txt`.
+`benchmarks/results/sampling.md` (raw: `sampling.jsonl`); batch timings:
+`benchmarks/results/sampling_batch.txt` (an ad hoc log, without a checked-in reproducer).
 Model: a vine fitted by atomvine to 2000 draws of `dgp.parametric_vine(d)` (random R-vine,
 mixed parametric families); pyvinecopulib fitted on the same data with `tll` and with its
 parametric families.
@@ -56,7 +57,7 @@ pv-tll at d = 10, n = 1e5 took 0.33 s single-threaded; the old atomvine path 2.9
 ## What changed (GPU)
 
 `atomvine.torch.VineSampler(vines, device, dtype, backend)` exports the core's h-tables
-(and guides) to the device, groups the plan's steps into dependency levels and runs one
+to the device, groups the plan's steps into dependency levels and runs one
 fused Triton launch per step type and level; each program evaluates its step on 128 rows in
 registers (stencil, bisection over the 256 panels, quintic panel, safeguarded Newton,
 libdevice `normcdf`/`normcdfinv`). A list of vines with the same structure (different
@@ -78,19 +79,28 @@ option (single-threaded walk):
 | 20 | 1e5 | 11.3 | 1.61 | 0.55 | 1.50 | 0.38 | 7.71 | 0.29 | 0.026 |
 | 20 | 1e6 | (113 predicted) | 17.2 | 4.75 | 14.9 | 3.97 | - | 2.75 | 0.20 |
 
-- CPU vs the old path: 7–9× single-threaded, 20–34× with 10 threads.
-- CPU vs pyvinecopulib: 0–30% slower than `tll` at equal threads for the inverse (pv-tll
-  interpolates a coarse grid, cheaper per point; its accuracy was not compared here); 14–24×
-  faster than pyvinecopulib's parametric families at 10 threads. The forward `rosenblatt` is faster than
-  pv-tll: d = 20, n = 1e5: 0.70 s vs 1.69 s (1T), 0.24 s vs 0.41 s (10T).
+- CPU vs the old path: across the full `sampling.md` table the inverse is 5.5–9.8× faster
+  single-threaded and 13.5–34× faster with 10 threads; the smallest rows (n = 1e4) are at the
+  low end.
+- CPU vs pyvinecopulib: at equal threads the inverse ranges from slightly faster than `tll`
+  (e.g. d = 2, n = 1e4, 10T: 0.42 vs 0.46 ms) to about 2.8× slower (d = 10, n = 1e4, 10T:
+  22.1 vs 7.99 ms; d = 20, n = 1e5, 10T: 0.545 vs 0.382 s). `tll` interpolates a coarse grid,
+  which is cheaper per point; its accuracy was not compared here. Against pyvinecopulib's
+  parametric families at 10 threads the inverse is 3.3–24× faster across the table: 3.3× at
+  d = 2, n = 1e4, 8.9–16× for d = 10–20, and 24× at d = 5, n = 1e5–1e6. The forward
+  `rosenblatt` is faster than `tll`: d = 20, n = 1e5: 0.70 s vs 1.69 s (1T), 0.24 s vs 0.41 s
+  (10T).
 - `Bicop.simulate`, n = 1e6: 0.58 s → 0.145 s (1T), 0.032 s (10T); pv-tll 0.069 s.
 - GPU float64 (consumer GPU, fp64 at 1/64 rate): 1.6× the 10-thread CPU at d = 10, n = 1e6
-  and 1.7× at d = 20. GPU float32: 18–24× the 10-thread CPU, 15–20× pv-tll at 10 threads,
-  but see accuracy.
+  and 1.7× at d = 20. GPU float32 is 18–24× the 10-thread CPU at d = 10–20, n ≥ 1e5 and
+  15–20× pv-tll at d = 5–20, n = 1e6; for small n or d the gap is smaller (e.g. d = 2,
+  n = 1e4: 2.3× CPU and 2.6× pv-tll; d = 10, n = 1e4: 11.5× CPU and 4.2× pv-tll), but see
+  accuracy.
 - Many models at once (d = 10, n = 1e5 each, 16 same-structure vines with perturbed
-  parameters): CPU 10T sequential 1.57 s; GPU fp64 1.17 s (73 ms/model vs 86 ms alone);
-  GPU fp32 0.087 s (5.4 ms/model). Device setup (table build + export) is 2.0 s for 16
-  models and is not included.
+  parameters): CPU 10T sequential 2.12–2.15 s in the raw batch log; GPU fp64 1.17 s
+  (73 ms/model vs 86 ms alone); GPU fp32 0.087 s (5.4 ms/model). Device setup (table build +
+  export) in that log is 2.44 s in fp64 and 9.06 s in fp32 for 16 models, and is not included
+  in the transform times.
 - Setup: the h-tables (≈ 2.4 MB per direction, built on the CPU, ≈ 6 ms per copula per
   thread) are built on the first transform of a model, as before; d = 10: 0.12 s with 10
   threads, 0.22 s with 1 (old code, all threads: ≈ 0.1 s; the guide build and the
@@ -106,7 +116,10 @@ option (single-threaded walk):
   conditional CDF is flat to 1e-9.
 - Against the exact (quadrature) h-function: |h_exact(hinv(p)) − p| ≤ 5e-11, the table's
   own accuracy, unchanged.
-- AVX2 vs generic kernels: ≤ 1e-14 in u (tests use 1e-12); vector quantile 1.8e-15 relative.
+- AVX2 vs generic kernels: ≤ 1e-14 in u on the benchmark test data (tests use 1e-12). Crafted
+  extreme-tail inputs (values at 0, 1, and the 1e-12 clamp boundaries) can amplify their
+  composed inverse difference to about 3e-12 through flat regions; vector quantile 1.8e-15
+  relative.
 - Results do not depend on the thread count (blocks are multiples of 4 rows, so each row
   takes the same SIMD or scalar path).
 - GPU float64 vs CPU: max 1.7e-12, median 3e-16 (d = 20). Tests: 1e-10.

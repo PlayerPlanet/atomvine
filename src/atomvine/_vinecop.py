@@ -229,11 +229,11 @@ class _Swapped(Bicop):
     def cdf(self, u):
         return self._inner.cdf(self._sw(u))
 
-    def hfunc1(self, u, method="table"):
-        return self._inner.hfunc2(self._sw(u), method)
+    def hfunc1(self, u, method="table", num_threads=1):
+        return self._inner.hfunc2(self._sw(u), method, num_threads)
 
-    def hfunc2(self, u, method="table"):
-        return self._inner.hfunc1(self._sw(u), method)
+    def hfunc2(self, u, method="table", num_threads=1):
+        return self._inner.hfunc1(self._sw(u), method, num_threads)
 
     # Gradients in u come back in the inner copula's argument order: swap the columns.
     # Gradients in theta refer to the inner copula's parameters, which `parameters` returns.
@@ -249,14 +249,14 @@ class _Swapped(Bicop):
         lp, gu, gt = self._inner.logpdf_grad(self._sw(u))
         return lp, np.ascontiguousarray(gu[:, ::-1]), gt
 
-    def hinv1(self, u):
-        return self._inner.hinv2(self._sw(u))
+    def hinv1(self, u, num_threads=1):
+        return self._inner.hinv2(self._sw(u), num_threads)
 
-    def hinv2(self, u):
-        return self._inner.hinv1(self._sw(u))
+    def hinv2(self, u, num_threads=1):
+        return self._inner.hinv1(self._sw(u), num_threads)
 
-    def simulate(self, n, seeds=()):
-        return self._inner.simulate(n, seeds)[:, ::-1]
+    def simulate(self, n, seeds=(), num_threads=1):
+        return self._inner.simulate(n, seeds, num_threads)[:, ::-1]
 
     def density_grid(self):
         return self._inner.density_grid().T

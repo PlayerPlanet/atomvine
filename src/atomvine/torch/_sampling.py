@@ -4,8 +4,8 @@
 :class:`atomvine.Vinecop`, or of many fitted vines with the same structure at once
 (bootstrap replicates, scenario sets), on the same h-function tables as the C++ core:
 
-* the tables and inverse guides are exported from the core (``Vinecop.export_tables``) and
-  kept on the device, so the device evaluates the same interpolants as the CPU;
+* the tables are exported from the core (``Vinecop.export_tables``) and kept on the
+  device, so the device evaluates the same interpolants as the CPU;
 * the vine recursion is the straight-line program of ``_Sampler.program``, scheduled by
   dependency level: every step of a level runs in one launch per step type (h-function or
   h-inverse), and the slot storage is reused across levels;
@@ -27,7 +27,7 @@ import torch
 from .. import _core
 
 _L = _core.table_layout()
-NC, NT, CO, GK = int(_L["cond"]), int(_L["run"]), int(_L["corder"]), int(_L["guide"])
+NC, NT, CO = int(_L["cond"]), int(_L["run"]), int(_L["corder"])
 ZCLIP = float(_L["zclip"])
 NA, NB = NC + 1, NT + 1
 MS, NS = NA, 3 * NA  # strides: between H, g, g' at a node; between running nodes
@@ -328,26 +328,24 @@ class VineSampler:
             w: torch.tensor([keys[k] for k in s.table_keys] or [0], dtype=torch.long)
             for w, s in programs.items()
         }
-        self.tables, self.guides = self._export(num_threads)
+        self.tables = self._export(num_threads)
 
     # ---- tables ---------------------------------------------------------------------------
     def _export(self, num_threads: int):
         K, E = len(self.vines), len(self.keys)
         tab = torch.empty((K, max(E, 1), TSZ), dtype=self.dtype, device=self.device)
-        gde = torch.empty((K, max(E, 1), NA * (GK + 1)), dtype=torch.float32, device=self.device)
         edges = sorted({(t, e) for t, e, _ in self.keys})
         for k, v in enumerate(self.vines):
             arrs = dict(zip(edges, v._v.export_tables(edges, num_threads), strict=True))
             for i, (t, e, direction) in enumerate(self.keys):
-                h1, h2, g1, g2 = arrs[(t, e)]
-                h, g = (h1, g1) if direction == 1 else (h2, g2)
+                h1, h2 = arrs[(t, e)]
+                h = h1 if direction == 1 else h2
                 tab[k, i] = torch.from_numpy(np.asarray(h)).to(self.device, self.dtype)
-                gde[k, i] = torch.from_numpy(np.asarray(g)).to(self.device)
-        return tab, gde
+        return tab
 
     @property
     def table_bytes(self) -> int:
-        return self.tables.numel() * self.tables.element_size() + self.guides.numel() * 4
+        return self.tables.numel() * self.tables.element_size()
 
     # ---- transforms -------------------------------------------------------------------------
     def _as_input(self, x) -> torch.Tensor:
@@ -360,6 +358,10 @@ class VineSampler:
             if x.dim() != 2 or x.shape[1] != self.d:
                 raise ValueError(f"expected an [n, {self.d}] input")
             x = x[None]
+        if not bool(torch.isfinite(x).all()):
+            raise ValueError("data contains NaN or infinite values")
+        if x.numel() and not bool(((x >= 0.0) & (x <= 1.0)).all()):
+            raise ValueError("data must be pseudo-observations in [0, 1]")
         return x
 
     def inverse_rosenblatt(self, w) -> torch.Tensor:
@@ -403,7 +405,7 @@ class VineSampler:
         if self.backend == "triton":
             from ._triton import run_levels
 
-            run_levels(S, U, Z, self.tables, self.guides, remap, K, m, E)
+            run_levels(S, U, Z, self.tables, remap, K, m, E)
         else:
             self._levels_torch(S, U, Z, remap, K, m, E)
         res = U[torch.tensor(S.out_slots, device=self.device)]

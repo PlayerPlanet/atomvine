@@ -35,12 +35,6 @@ nb::ndarray<nb::numpy, double, nb::ndim<2>> to_numpy2(std::vector<double>&& v, s
     return nb::ndarray<nb::numpy, double, nb::ndim<2>>(data->data(), {rows, cols}, owner);
 }
 
-nb::ndarray<nb::numpy, float, nb::ndim<1>> to_numpy_f(std::vector<float>&& v) {
-    auto* data = new std::vector<float>(std::move(v));
-    nb::capsule owner(data, [](void* p) noexcept { delete static_cast<std::vector<float>*>(p); });
-    return nb::ndarray<nb::numpy, float, nb::ndim<1>>(data->data(), {data->size()}, owner);
-}
-
 using Arr1 = nb::ndarray<nb::numpy, double, nb::ndim<1>>;
 using Arr2 = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
 
@@ -290,8 +284,8 @@ NB_MODULE(_core, m) {
         .def(
             "export_tables",
             [](const Vinecop& v, const std::vector<std::pair<int, int>>& edges, int num_threads) {
-                // h-tables (h1, h2: float64) and inverse guides (g1, g2: float32) of the given
-                // (tree, edge) pair copulas, built together first. Layout: see cpp/src/hfunc.cpp.
+                // h-tables h1, h2 (float64) of the given (tree, edge) pair copulas, built
+                // together first. Layout: see cpp/src/hfunc.cpp.
                 std::vector<const PairCopula*> pcs;
                 for (const auto& [t, e] : edges) {
                     if (t < 0 || t >= static_cast<int>(v.trees().size()) || e < 0 ||
@@ -310,9 +304,8 @@ NB_MODULE(_core, m) {
                         continue;
                     }
                     const auto& T = pc->table_data();
-                    out.append(nb::make_tuple(
-                        to_numpy(std::vector<double>(T.h1)), to_numpy(std::vector<double>(T.h2)),
-                        to_numpy_f(std::vector<float>(T.g1)), to_numpy_f(std::vector<float>(T.g2))));
+                    out.append(nb::make_tuple(to_numpy(std::vector<double>(T.h1)),
+                                              to_numpy(std::vector<double>(T.h2))));
                 }
                 return out;
             },
