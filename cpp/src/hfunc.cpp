@@ -24,11 +24,13 @@
 #include <atomvine/pair.hpp>
 #include <atomvine/vine.hpp>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <stdexcept>
 #include <vector>
 
 #include "internal.hpp"
+#include "table_kernels.hpp"
 
 #define HT_QUINTIC_ON ATOMVINE_HT_QUINTIC
 
@@ -268,7 +270,7 @@ constexpr std::size_t TABLE_SIZE = static_cast<std::size_t>(NC + 1) * NB * TS;
 /// Inverse guide of a table: for each conditioning node a and level j = 0..GK, the running
 /// position (in node units, fractional) where column a crosses p = j / GK, by linear
 /// interpolation between its node values. Only a starting point for the inverse's search.
-constexpr int GK = 64;
+constexpr int GK = HT_GUIDE;
 void build_guide(const double* T, std::vector<float>& guide) {
     guide.assign(static_cast<std::size_t>(NC + 1) * (GK + 1), 0.0f);
     for (int a = 0; a <= NC; ++a) {
@@ -531,10 +533,78 @@ void PairCopula::release_tables() const {
     cdf_.reset();
 }
 
-double table_eval(const std::vector<double>& T, double zc, double x, double r) {
+double table_eval_z(const double* T, double zc, double x, double r) {
     const double tail = Grid::get().tail;
-    const double h = stencil_eval(T.data(), stencil(zc), run_pos(x, r), tail);
+    const double h = stencil_eval(T, stencil(zc), run_pos(x, r), tail);
     return std::clamp(h, 1e-10, 1.0 - 1e-10);
+}
+double table_eval(const std::vector<double>& T, double zc, double x, double r) {
+    return table_eval_z(T.data(), zc, x, r);
+}
+
+namespace detail {
+namespace {
+void table_inverse_generic(const double* T, const float* guide, const double* zc, const double* p, double* u,
+                           double* z, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) u[i] = table_inverse_z(T, guide, zc[i], p[i], &z[i]);
+}
+void table_eval_generic(const double* T, const double* zc, const double* x, const double* r, double* out,
+                        std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) out[i] = table_eval_z(T, zc[i], x[i], r[i]);
+}
+
+void score_generic(const double* u, double* z, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) z[i] = std::clamp(norm_quantile(u[i]), -ZCLIP, ZCLIP);
+}
+}  // namespace
+
+TableKernels generic_table_kernels() { return {table_inverse_generic, table_eval_generic, score_generic}; }
+
+const TableKernels& table_kernels() {
+    static const TableKernels generic = generic_table_kernels();
+#if defined(ATOMVINE_HAVE_AVX2)
+    static const TableKernels avx2 = avx2_table_kernels();
+    if (std::strcmp(kernels().name, "avx2") == 0) return avx2;
+#endif
+    return generic;
+}
+}  // namespace detail
+
+void PairCopula::hinv1_z_batch(const double* zu, const double* p, double* v, double* zv,
+                               std::size_t n) const {
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i) v[i] = hinv1_z(zu[i], p[i], &zv[i]);
+        return;
+    }
+    const Tables& T = tables();
+    detail::table_kernels().inverse(T.h1.data(), T.g1.data(), zu, p, v, zv, n);
+}
+void PairCopula::hinv2_z_batch(const double* p, const double* zv, double* u, double* zu,
+                               std::size_t n) const {
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i) u[i] = hinv2_z(p[i], zv[i], &zu[i]);
+        return;
+    }
+    const Tables& T = tables();
+    detail::table_kernels().inverse(T.h2.data(), T.g2.data(), zv, p, u, zu, n);
+}
+void PairCopula::hfunc1_z_batch(const double* u, const double* v, const double* zu, const double* zv,
+                                double* out, std::size_t n) const {
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i) out[i] = std::clamp(v[i], 0.0, 1.0);
+        return;
+    }
+    (void)u;
+    detail::table_kernels().eval(tables().h1.data(), zu, zv, v, out, n);
+}
+void PairCopula::hfunc2_z_batch(const double* u, const double* v, const double* zu, const double* zv,
+                                double* out, std::size_t n) const {
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i) out[i] = std::clamp(u[i], 0.0, 1.0);
+        return;
+    }
+    (void)v;
+    detail::table_kernels().eval(tables().h2.data(), zv, zu, u, out, n);
 }
 
 namespace {

@@ -50,6 +50,7 @@ inline constexpr int HT_GL = ATOMVINE_HT_GL;
 inline constexpr int HT_CORDER = ATOMVINE_HT_CORDER;
 inline constexpr double HT_CRATIO = ATOMVINE_HT_CRATIO;
 inline constexpr double ZCLIP = 3.5;
+inline constexpr int HT_GUIDE = 64;  // levels of the h-inverse's starting guide (see hfunc.cpp)
 inline constexpr double RIDGE = 1e-6;
 inline constexpr double BQ = 6.0;  // quadrature on z in [-BQ, BQ]
 
@@ -137,6 +138,14 @@ class PairCopula {
     /// to the last argument. Sampling chains these without recomputing normal quantiles.
     double hinv1_z(double zu, double p, double* zv) const;
     double hinv2_z(double p, double zv, double* zu) const;
+    /// Batch versions of hinv1_z / hinv2_z / hfunc1_z / hfunc2_z over n points (vectorised
+    /// with AVX2 where the CPU supports it; equal to the scalar ones up to rounding).
+    void hinv1_z_batch(const double* zu, const double* p, double* v, double* zv, std::size_t n) const;
+    void hinv2_z_batch(const double* p, const double* zv, double* u, double* zu, std::size_t n) const;
+    void hfunc1_z_batch(const double* u, const double* v, const double* zu, const double* zv, double* out,
+                        std::size_t n) const;
+    void hfunc2_z_batch(const double* u, const double* v, const double* zu, const double* zv, double* out,
+                        std::size_t n) const;
     /// Inverse of hfunc1 in v: returns v with hfunc1(u, v) = p.
     double hinv1(double u, double p) const;
     /// Inverse of hfunc2 in u: returns u with hfunc2(u, v) = p.
@@ -226,6 +235,8 @@ class PairCopula {
 /// Evaluate one direction of the h-tables (PairCopula::Tables::h1 or h2) at conditioning
 /// score zc, running normal score x and running uniform r = Phi(x).
 double table_eval(const std::vector<double>& T, double zc, double x, double r);
+/// As table_eval on a raw table.
+double table_eval_z(const double* T, double zc, double x, double r);
 /// Inverse of table_eval in the running coordinate: the r with table_eval(T, zc, x(r), r) = p.
 double table_inverse(const std::vector<double>& T, double zc, double p);
 /// As table_inverse on a raw table, also returning the running normal score of the result

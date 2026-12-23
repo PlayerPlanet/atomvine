@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "table_kernels.hpp"
+
 #if !defined(ATOMVINE_NO_THREADS)
 #include <thread>
 #endif
@@ -29,10 +31,13 @@ std::size_t block_rows(std::size_t n, int num_threads) {
     if (nt <= 0) nt = static_cast<int>(std::thread::hardware_concurrency());
 #endif
     nt = std::max(1, nt);
-    return std::clamp<std::size_t>((n + 2 * nt - 1) / (2 * nt), 1024, 16384);
+    // A multiple of 4 (the AVX2 lane count): the batch kernels treat a block's last n % 4 rows
+    // with the scalar code, so this keeps every row on the same path whatever the number of
+    // threads, and the results independent of it.
+    const std::size_t rows = std::clamp<std::size_t>((n + 2 * nt - 1) / (2 * nt), 1024, 16384);
+    return (rows + 3) / 4 * 4;
 }
 
-inline double clamped_score(double u) { return std::clamp(norm_quantile(u), -ZCLIP, ZCLIP); }
 }  // namespace
 
 std::vector<double> Vinecop::run_plan(const std::vector<PlanOp>& ops, int nslots,
@@ -63,6 +68,7 @@ std::vector<double> Vinecop::run_plan(const std::vector<PlanOp>& ops, int nslots
         PairCopula::prepare_many(uniq.data(), uniq.size(), num_threads);
     }
     std::vector<double> out(n * static_cast<std::size_t>(d));
+    const auto score = detail::table_kernels().score;
     const std::size_t BLOCK = block_rows(n, num_threads);
     const int nblocks = static_cast<int>((n + BLOCK - 1) / BLOCK);
     parallel_for(nblocks, num_threads, [&](int bi) {
@@ -74,10 +80,7 @@ std::vector<double> Vinecop::run_plan(const std::vector<PlanOp>& ops, int nslots
         for (int j = 0; j < d; ++j) {
             double* uj = u(j);
             for (std::size_t i = 0; i < k; ++i) uj[i] = data[(lo + i) * d + j];
-            if (in_z[j]) {
-                double* zj = z(j);
-                for (std::size_t i = 0; i < k; ++i) zj[i] = clamped_score(uj[i]);
-            }
+            if (in_z[j]) score(uj, z(j), k);
         }
         for (std::size_t o = 0; o < ops.size(); ++o) {
             const PlanOp& op = ops[o];
@@ -86,20 +89,19 @@ std::vector<double> Vinecop::run_plan(const std::vector<PlanOp>& ops, int nslots
             double *r = u(op.out), *zr = z(op.out);
             switch (op.kind) {
                 case 0:
-                    for (std::size_t i = 0; i < k; ++i) r[i] = pc.hfunc1_z(a[i], b[i], za[i], zb[i]);
+                    pc.hfunc1_z_batch(a, b, za, zb, r, k);
                     break;
                 case 1:
-                    for (std::size_t i = 0; i < k; ++i) r[i] = pc.hfunc2_z(a[i], b[i], za[i], zb[i]);
+                    pc.hfunc2_z_batch(a, b, za, zb, r, k);
                     break;
                 case 2:
-                    for (std::size_t i = 0; i < k; ++i) r[i] = pc.hinv1_z(za[i], b[i], &zr[i]);
+                    pc.hinv1_z_batch(za, b, r, zr, k);
                     break;
                 default:
-                    for (std::size_t i = 0; i < k; ++i) r[i] = pc.hinv2_z(a[i], zb[i], &zr[i]);
+                    pc.hinv2_z_batch(a, zb, r, zr, k);
                     break;
             }
-            if (op.out_z && op.kind < 2)
-                for (std::size_t i = 0; i < k; ++i) zr[i] = clamped_score(r[i]);
+            if (op.out_z && op.kind < 2) score(r, zr, k);
         }
         for (int j = 0; j < d; ++j) {
             const double* uj = u(out_slots[j]);
