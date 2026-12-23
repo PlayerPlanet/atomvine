@@ -1,0 +1,59 @@
+method            n         group    cpp mn  proto mn     diff
+sink4          1000    parametric     7.946     7.946    0.000
+sink4          1000       mixture    97.330    97.330   -0.000
+sink4          1000      gaussian     6.677     6.677    0.000
+sink4          1000       student     6.032     6.032   -0.000
+sink4          1000       clayton     7.615     7.615    0.000
+sink4          1000        gumbel     6.949     6.949   -0.000
+sink4          1000         frank    15.147    15.147   -0.000
+sink4          1000           joe     7.220     7.220    0.000
+sink4          1000           bb1     6.252     6.252   -0.000
+sink4          1000   clayton-270     7.679     7.679    0.000
+sink4          1000     mixture-I    36.513    36.513    0.000
+sink4          1000    mixture-II   150.716   150.716   -0.000
+sink4          1000   mixture-III   104.761   104.761   -0.000
+sink4         10000    parametric     1.954     1.954    0.000
+sink4         10000       mixture    49.265    49.265    0.000
+sink4         10000      gaussian     1.123     1.123   -0.000
+sink4         10000       student     1.557     1.557    0.000
+sink4         10000       clayton     2.485     2.485    0.000
+sink4         10000        gumbel     1.332     1.332    0.000
+sink4         10000         frank     4.437     4.437    0.000
+sink4         10000           joe     1.436     1.436   -0.000
+sink4         10000           bb1     1.204     1.204    0.000
+sink4         10000   clayton-270     2.056     2.056    0.000
+sink4         10000     mixture-I    23.372    23.372    0.000
+sink4         10000    mixture-II    71.217    71.217   -0.000
+sink4         10000   mixture-III    53.205    53.205   -0.000
+sink4-auto     1000    parametric     8.338     8.338    0.000
+sink4-auto     1000       mixture    44.464    44.464   -0.000
+sink4-auto     1000      gaussian     6.677     6.677    0.000
+sink4-auto     1000       student     6.032     6.032   -0.000
+sink4-auto     1000       clayton    10.917    10.917    0.000
+sink4-auto     1000        gumbel     6.949     6.949   -0.000
+sink4-auto     1000         frank    12.710    12.710   -0.000
+sink4-auto     1000           joe     7.220     7.220    0.000
+sink4-auto     1000           bb1     6.252     6.252   -0.000
+sink4-auto     1000   clayton-270     9.947     9.947    0.000
+sink4-auto     1000     mixture-I    41.863    41.863   -0.000
+sink4-auto     1000    mixture-II    47.782    47.782   -0.000
+sink4-auto     1000   mixture-III    43.747    43.747    0.000
+sink4-auto    10000    parametric     1.810     1.810    0.000
+sink4-auto    10000       mixture    10.800    10.800    0.000
+sink4-auto    10000      gaussian     1.123     1.123   -0.000
+sink4-auto    10000       student     1.557     1.557    0.000
+sink4-auto    10000       clayton     2.485     2.485    0.000
+sink4-auto    10000        gumbel     1.332     1.332    0.000
+sink4-auto    10000         frank     3.287     3.287    0.000
+sink4-auto    10000           joe     1.436     1.436   -0.000
+sink4-auto    10000           bb1     1.204     1.204    0.000
+sink4-auto    10000   clayton-270     2.056     2.056    0.000
+sink4-auto    10000     mixture-I    11.066    11.066    0.000
+sink4-auto    10000    mixture-II    12.958    12.958   -0.000
+sink4-auto    10000   mixture-III     8.377     8.377   -0.000
+
+max |group mean difference| = 0.0000 mnats
+
+real	0m6.492s
+user	0m28.440s
+sys	0m0.633s

@@ -1,0 +1,486 @@
+[
+ {
+  "target": "fp4/__init__.py",
+  "source": "sink/dspro/research/fp4/__init__.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 1,
+  "note": "identical in 3 worktree(s): sink/dsflash, sink/dspro, sink/minimax; byte size 0 matches ls -l",
+  "relocated": false
+ },
+ {
+  "target": "fp4/bench.py",
+  "source": "sink/dsflash/research/fp4/bench.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "identical in 3 worktree(s): sink/dsflash, sink/dspro, sink/minimax; byte size 14184 matches ls -l",
+  "relocated": false
+ },
+ {
+  "target": "fp4/cases.py",
+  "source": "sink/dsflash/research/fp4/cases.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "identical in 3 worktree(s): sink/dsflash, sink/dspro, sink/minimax; byte size 4033 matches ls -l",
+  "relocated": true
+ },
+ {
+  "target": "fp4/fp4.py",
+  "source": "sink/dspro/research/fp4/fp4.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 1,
+  "note": "identical in 1 worktree(s): sink/dspro; byte size 10005 matches ls -l",
+  "relocated": false
+ },
+ {
+  "target": "fp4/gpu_newton.py",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "fp4/gpu_probe.py",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "fp4/gpu_stats.py",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "fp4/grid.py",
+  "source": "sink/dsflash/research/fp4/grid.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "identical in 3 worktree(s): sink/dsflash, sink/dspro, sink/minimax; byte size 7456 matches ls -l",
+  "relocated": false
+ },
+ {
+  "target": "fp4/kde4.py",
+  "source": "sink/dspro/research/fp4/kde4.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 1,
+  "note": "identical in 1 worktree(s): sink/dspro; byte size 2193 matches ls -l",
+  "relocated": false
+ },
+ {
+  "target": "results/eval_speed.csv.partial",
+  "source": "sink/dsflash/research/fp4/results/eval_speed.csv",
+  "status": "partial",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "only lines 1-40 shown; the file had 3683 bytes",
+  "relocated": false
+ },
+ {
+  "target": "results/fp4_loss.csv",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "results/fp4_loss_summary.csv",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "results/gpu_newton.csv",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "results/gpu_probe.csv",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "results/gpu_stats.csv",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "results/kl.csv.partial",
+  "source": "sink/dsflash/research/fp4/results/kl.csv",
+  "status": "partial",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "only lines 1-3 shown; the file had 92181 bytes",
+  "relocated": false
+ },
+ {
+  "target": "results/kl_summary.csv",
+  "source": "sink/dsflash/research/fp4/results/kl_summary.csv",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "identical in 2 worktree(s): sink/dsflash, sink/dspro; byte size matches ls -l with CRLF line ends (8260; stored here with LF)",
+  "relocated": false
+ },
+ {
+  "target": "results/tune_candidates.csv",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "results/tune_grid.csv",
+  "source": "-",
+  "status": "missing",
+  "sessions": [],
+  "events": 0,
+  "note": "listed on the boat, contents never shown",
+  "relocated": false
+ },
+ {
+  "target": "fp4/sink4.py",
+  "source": "sink/dsflash/research/fp4/sink4.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "identical in 3 worktree(s): sink/dsflash, sink/dspro, sink/minimax; byte size 19674 matches ls -l",
+  "relocated": false
+ },
+ {
+  "target": "fp4/tests/__init__.py",
+  "source": "sink/minimax/research/fp4/tests/__init__.py",
+  "status": "complete (empty)",
+  "sessions": [],
+  "events": 0,
+  "note": "identical in 1 worktree(s): sink/minimax; byte size 0 matches ls -l",
+  "relocated": false
+ },
+ {
+  "target": "fp4/tests/test_family.py",
+  "source": "sink/dsflash/research/fp4/tests/test_family.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "identical in 3 worktree(s): sink/dsflash, sink/dspro, sink/minimax; byte size 6719 matches ls -l",
+  "relocated": true
+ },
+ {
+  "target": "fp4/tests/test_fp4.py",
+  "source": "sink/dsflash/research/fp4/tests/test_fp4.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "identical in 1 worktree(s): sink/dsflash; byte size 4961 matches ls -l",
+  "relocated": true
+ },
+ {
+  "target": "fp4/tune.py",
+  "source": "sink/dspro/research/fp4/tune.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 1,
+  "note": "identical in 1 worktree(s): sink/dspro; byte size 4906 matches ls -l",
+  "relocated": false
+ },
+ {
+  "target": "cpp/CMakeLists.txt",
+  "source": "sink/dsflash/research/sink4_cpp/CMakeLists.txt",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp/bench_kl.py",
+  "source": "sink/dsflash/research/sink4_cpp/bench_kl.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": true
+ },
+ {
+  "target": "cpp/bench_speed.py",
+  "source": "sink/dsflash/research/sink4_cpp/bench_speed.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": true
+ },
+ {
+  "target": "cpp/pyproject.toml",
+  "source": "sink/dsflash/research/sink4_cpp/pyproject.toml",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp/src/core.hpp",
+  "source": "sink/dsflash/research/sink4_cpp/src/core.hpp",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 12,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp/src/fit_impl.hpp",
+  "source": "sink/dsflash/research/sink4_cpp/src/fit_impl.hpp",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 20,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp/src/model.hpp",
+  "source": "sink/dsflash/research/sink4_cpp/src/model.hpp",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 4,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp/src/module.cpp",
+  "source": "sink/dsflash/research/sink4_cpp/src/module.cpp",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 5,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp/tests/test_parity.py",
+  "source": "sink/dsflash/research/sink4_cpp/tests/test_parity.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": true
+ },
+ {
+  "target": "cpp/tests/test_robustness.py",
+  "source": "sink/dsflash/research/sink4_cpp/tests/test_robustness.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e59ffezPu1YMHf37kSCQ"
+  ],
+  "events": 3,
+  "note": "",
+  "relocated": true
+ },
+ {
+  "target": "cpp_alt/daa405e9/CMakeLists.txt",
+  "source": "sink/dspro/research/sink4_cpp/CMakeLists.txt",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp_alt/daa405e9/bench_kl.py",
+  "source": "sink/dspro/research/sink4_cpp/bench_kl.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 2,
+  "note": "",
+  "relocated": true
+ },
+ {
+  "target": "cpp_alt/daa405e9/pyproject.toml",
+  "source": "sink/dspro/research/sink4_cpp/pyproject.toml",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp_alt/daa405e9/src/module.cpp",
+  "source": "sink/dspro/research/sink4_cpp/src/module.cpp",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 5,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp_alt/daa405e9/src/sink4.hpp",
+  "source": "sink/dspro/research/sink4_cpp/src/sink4.hpp",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 16,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "cpp_alt/daa405e9/tests/test_parity.py",
+  "source": "sink/dspro/research/sink4_cpp/tests/test_parity.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa405e92ffeSMWKbtn0UsCTZU"
+  ],
+  "events": 3,
+  "note": "",
+  "relocated": true
+ },
+ {
+  "target": "variants/nonfinite/dsflash/grid.py",
+  "source": "runs/t3_nan/dsflash/research/fp4/grid.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa4b106cffeA2y5meP2gO7rv6"
+  ],
+  "events": 12,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "variants/nonfinite/dsflash/tests/test_grid_nonfinite.py",
+  "source": "runs/t3_nan/dsflash/research/fp4/tests/test_grid_nonfinite.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa4b106cffeA2y5meP2gO7rv6"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": true
+ },
+ {
+  "target": "variants/nonfinite/dspro/grid.py",
+  "source": "runs/t3_nan/dspro/research/fp4/grid.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa477918ffelwHnZ1vlU964L3"
+  ],
+  "events": 4,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "variants/nonfinite/dspro/tests/test_grid_nan.py",
+  "source": "runs/t3_nan/dspro/research/fp4/tests/test_grid_nan.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa477918ffelwHnZ1vlU964L3"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": true
+ },
+ {
+  "target": "variants/nonfinite/minimax/grid.py",
+  "source": "runs/t3_nan/minimax/research/fp4/grid.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa418d67ffedvcp3p1KGCjjRB"
+  ],
+  "events": 5,
+  "note": "",
+  "relocated": false
+ },
+ {
+  "target": "variants/nonfinite/minimax/tests/test_grid_nonfinite.py",
+  "source": "runs/t3_nan/minimax/research/fp4/tests/test_grid_nonfinite.py",
+  "status": "complete",
+  "sessions": [
+   "ses_daa418d67ffedvcp3p1KGCjjRB"
+  ],
+  "events": 1,
+  "note": "",
+  "relocated": true
+ }
+]

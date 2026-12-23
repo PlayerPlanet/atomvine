@@ -1,0 +1,14 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "pybind11>=2.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "sink4-cpp"
+version = "0.1.0"
+description = "sink4 grid minimum-information pair copula, dependency-free C++17 + pybind11"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.23"]
+
+[tool.scikit-build]
+cmake.build-type = "Release"
+wheel.packages = []
