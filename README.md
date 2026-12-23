@@ -175,7 +175,10 @@ against the exact density. Mean KL(true ‖ fit) in millinats (lower is better):
 At n = 10⁵ the median fit takes 9.7 ms for sink4, 64 ms with the automatic penalty, 17 ms for
 atomvine and 1.5 s for `tll` (sink4 timed on an i5-12600K, the others on the 16-core
 benchmark host, so compare the times only roughly). The benchmark script and the raw results
-are on the `research/sink4` branch.
+are on the `research/sink4` branch. The wheels are built for any x86-64 CPU and the fit first
+rank-transforms the data, so on the same CPU the packaged fit takes 8 to 15 ms (n = 10³ to
+10⁵) and the automatic penalty 80 to 95 ms on one thread, or about 25 ms with
+`FitControlsSink4(num_threads=6)`.
 
 ## Development
 
