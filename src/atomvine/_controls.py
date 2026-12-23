@@ -25,12 +25,17 @@ class FitControlsBicop:
     penalty_power:
         The Hermite term ``He_j(z_u) He_k(z_v)`` gets weight ``w = (j + k) ** penalty_power``,
         so rougher terms are shrunk harder. Tail atoms get weight 1.
+    marginal_penalty:
+        Multiplier on ``w`` for the 16 pure-marginal Hermite terms (``j = 0`` or ``k = 0``).
+        Matching their moments is what keeps the copula's margins uniform, so shrinking them
+        distorts the margins; ``1`` applies the plain weight, ``0`` leaves them unpenalised.
     """
 
     max_iter: int = 50
     grad_tol: float = 1e-6
     penalty: float = 3.0
     penalty_power: float = 3.0
+    marginal_penalty: float = 1.0
 
     def _to_core(self) -> _core.FitOptions:
         if self.max_iter < 1:
@@ -40,10 +45,11 @@ class FitControlsBicop:
         o = _core.FitOptions()
         o.max_iter = int(self.max_iter)
         o.grad_tol = float(self.grad_tol)
-        if self.penalty < 0 or self.penalty_power < 0:
-            raise ValueError("penalty and penalty_power must be non-negative")
+        if self.penalty < 0 or self.penalty_power < 0 or self.marginal_penalty < 0:
+            raise ValueError("penalty, penalty_power and marginal_penalty must be non-negative")
         o.penalty = float(self.penalty)
         o.penalty_power = float(self.penalty_power)
+        o.marginal_penalty = float(self.marginal_penalty)
         return o
 
 
@@ -62,7 +68,7 @@ class FitControlsVinecop(FitControlsBicop):
         How each selected edge chooses between its fitted ATOMS8 copula and the independence
         copula: ``"aic"`` (default) or ``"bic"`` compare the fitted log-likelihood with the
         penalised fit's effective degrees of freedom; ``"loglik"`` always keeps the fit.
-    max_iter, grad_tol, penalty, penalty_power:
+    max_iter, grad_tol, penalty, penalty_power, marginal_penalty:
         Passed to every pair-copula fit (see :class:`FitControlsBicop`).
     """
 

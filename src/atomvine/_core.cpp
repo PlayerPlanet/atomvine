@@ -6,10 +6,12 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include <cmath>
 #include <stdexcept>
+#include <tuple>
 
 namespace nb = nanobind;
 using namespace atomvine;
@@ -23,6 +25,23 @@ nb::ndarray<nb::numpy, double, nb::ndim<1>> to_numpy(std::vector<double>&& v) {
     auto* data = new std::vector<double>(std::move(v));
     nb::capsule owner(data, [](void* p) noexcept { delete static_cast<std::vector<double>*>(p); });
     return nb::ndarray<nb::numpy, double, nb::ndim<1>>(data->data(), {data->size()}, owner);
+}
+
+nb::ndarray<nb::numpy, double, nb::ndim<2>> to_numpy2(std::vector<double>&& v, std::size_t rows,
+                                                    std::size_t cols) {
+    auto* data = new std::vector<double>(std::move(v));
+    nb::capsule owner(data, [](void* p) noexcept { delete static_cast<std::vector<double>*>(p); });
+    return nb::ndarray<nb::numpy, double, nb::ndim<2>>(data->data(), {rows, cols}, owner);
+}
+
+using Arr1 = nb::ndarray<nb::numpy, double, nb::ndim<1>>;
+using Arr2 = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
+
+// Build a copula's h-tables on all threads (a single build is split over grid rows).
+void prepare_parallel(const PairCopula& c) {
+    const PairCopula* p = &c;
+    nb::gil_scoped_release release;
+    PairCopula::prepare_many(&p, 1, 0);
 }
 
 void check_unit(const double* x, std::size_t n) {
@@ -44,6 +63,23 @@ nb::ndarray<nb::numpy, double, nb::ndim<1>> map_pairs(const CArray2& u, F f) {
     return to_numpy(std::move(out));
 }
 
+// f(u, v, dtheta, du, dv) -> value, for every row; returns (value, d/du n x 2, d/dtheta n x 52).
+template <class F>
+std::tuple<Arr1, Arr2, Arr2> map_pairs_grad(const CArray2& u, F f) {
+    if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+    const std::size_t n = u.shape(0);
+    const std::size_t pf = static_cast<std::size_t>(Model::get().PF);
+    const double* p = u.data();
+    check_unit(p, 2 * n);
+    std::vector<double> val(n), gu(2 * n), gt(n * pf);
+    {
+        nb::gil_scoped_release release;
+        for (std::size_t i = 0; i < n; ++i)
+            val[i] = f(p[2 * i], p[2 * i + 1], &gt[i * pf], &gu[2 * i], &gu[2 * i + 1]);
+    }
+    return {to_numpy(std::move(val)), to_numpy2(std::move(gu), n, 2), to_numpy2(std::move(gt), n, pf)};
+}
+
 }  // namespace
 
 NB_MODULE(_core, m) {
@@ -58,7 +94,9 @@ NB_MODULE(_core, m) {
         .def_rw("grad_tol", &FitOptions::grad_tol)
         .def_rw("penalty", &FitOptions::penalty)
         .def_rw("penalty_power", &FitOptions::penalty_power)
-        .def_rw("atom_weight", &FitOptions::atom_weight);
+        .def_rw("atom_weight", &FitOptions::atom_weight)
+        .def_rw("marginal_penalty", &FitOptions::marginal_penalty)
+        .def_rw("uniform_marginal_targets", &FitOptions::uniform_marginal_targets);
 
     nb::class_<PairCopula>(m, "PairCopula")
         .def(nb::init<std::vector<double>, double>(), nb::arg("parameters"), nb::arg("log_normalizer"))
@@ -81,25 +119,49 @@ NB_MODULE(_core, m) {
             return map_pairs(u, [&](double a, double b) { return c.logpdf(a, b); });
         })
         .def("hfunc1", [](const PairCopula& c, const CArray2& u) {
-            c.prepare();
+            prepare_parallel(c);
             return map_pairs(u, [&](double a, double b) { return c.hfunc1(a, b); });
         })
         .def("hfunc2", [](const PairCopula& c, const CArray2& u) {
-            c.prepare();
+            prepare_parallel(c);
             return map_pairs(u, [&](double a, double b) { return c.hfunc2(a, b); });
         })
         .def("hinv1", [](const PairCopula& c, const CArray2& u) {
-            c.prepare();
+            prepare_parallel(c);
             return map_pairs(u, [&](double a, double p) { return c.hinv1(a, p); });
         })
         .def("hinv2", [](const PairCopula& c, const CArray2& u) {
-            c.prepare();
+            prepare_parallel(c);
             return map_pairs(u, [&](double p, double b) { return c.hinv2(p, b); });
         })
         .def("cdf", [](const PairCopula& c, const CArray2& u) {
-            c.prepare();
+            prepare_parallel(c);
             return map_pairs(u, [&](double a, double b) { return c.cdf(a, b); });
         })
+        .def("hfunc1_exact", [](const PairCopula& c, const CArray2& u) {
+            return map_pairs(u, [&](double a, double b) { return c.hfunc1_exact(a, b); });
+        })
+        .def("hfunc2_exact", [](const PairCopula& c, const CArray2& u) {
+            return map_pairs(u, [&](double a, double b) { return c.hfunc2_exact(a, b); });
+        })
+        .def("hfunc1_grad", [](const PairCopula& c, const CArray2& u) {
+            return map_pairs_grad(u, [&](double a, double b, double* dt, double* da, double* db) {
+                return c.hfunc1_exact(a, b, dt, da, db);
+            });
+        })
+        .def("hfunc2_grad", [](const PairCopula& c, const CArray2& u) {
+            return map_pairs_grad(u, [&](double a, double b, double* dt, double* da, double* db) {
+                return c.hfunc2_exact(a, b, dt, da, db);
+            });
+        })
+        .def("logpdf_grad", [](const PairCopula& c, const CArray2& u) {
+            const std::vector<double> dA = c.log_normalizer_grad();
+            return map_pairs_grad(u, [&](double a, double b, double* dt, double* da, double* db) {
+                return c.logpdf_grad(a, b, dA.data(), dt, da, db);
+            });
+        })
+        .def("log_normalizer_grad", &PairCopula::log_normalizer_grad)
+        .def_static("log_partition", &PairCopula::log_partition, nb::arg("parameters"))
         .def_prop_ro("parameters", [](const PairCopula& c) { return c.parameters(); })
         .def_prop_ro("log_normalizer", &PairCopula::log_normalizer)
         .def_prop_ro("mean_loglik", &PairCopula::mean_loglik)
@@ -107,10 +169,7 @@ NB_MODULE(_core, m) {
         .def_prop_ro("npars", &PairCopula::npars)
         .def_prop_ro("edf", &PairCopula::edf)
         .def_prop_ro("is_independence", &PairCopula::is_independence)
-        .def("density_grid", [](const PairCopula& c) {
-            std::vector<double> g = c.density_grid();
-            return to_numpy(std::move(g));
-        });
+        .def("density_grid", [](const PairCopula& c) { return to_numpy(c.density_grid()); });
 
     nb::class_<VineControls>(m, "VineControls")
         .def(nb::init<>())

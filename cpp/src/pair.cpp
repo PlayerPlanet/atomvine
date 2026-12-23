@@ -1,6 +1,8 @@
 #include <atomvine/kernels.hpp>
 #include <atomvine/pair.hpp>
 
+#include "internal.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -8,12 +10,8 @@
 #include <stdexcept>
 
 namespace atomvine {
-namespace {
 
-constexpr double PI = 3.14159265358979323846;
-const int REFL[4][2] = {{0, 0}, {1, 1}, {0, 1}, {1, 0}};
-
-void gauss_legendre01(int n, std::vector<double>& q, std::vector<double>& w) {
+void detail::gauss_legendre01(int n, std::vector<double>& q, std::vector<double>& w) {
     q.resize(n);
     w.resize(n);
     for (int i = 0; i < (n + 1) / 2; ++i) {
@@ -38,13 +36,12 @@ void gauss_legendre01(int n, std::vector<double>& q, std::vector<double>& w) {
     }
 }
 
-inline void hermite(double z, double* h) {
-    z = std::clamp(z, -ZCLIP, ZCLIP);
-    h[0] = 1.0;
-    h[1] = z;
-    for (int k = 1; k < DEG; ++k)
-        h[k + 1] = (z * h[k] - std::sqrt(static_cast<double>(k)) * h[k - 1]) / std::sqrt(k + 1.0);
-}
+namespace {
+
+using detail::gauss_legendre01;
+using detail::hermite;
+using detail::PI;
+using detail::REFL;
 
 Model build_model() {
     Model M;
@@ -103,22 +100,6 @@ Model build_model() {
             M.PhiF[static_cast<std::size_t>(i) * PP + p] =
                 static_cast<float>(M.PhiD[static_cast<std::size_t>(i) * M.PF + p]);
 
-    // Grid for h-function tables: midpoints of an MH x MH partition of the unit square.
-    M.gz.resize(MH);
-    M.gHg.resize(static_cast<std::size_t>(MH) * NH);
-    for (int a = 0; a < MH; ++a) {
-        M.gz[a] = norm_quantile((a + 0.5) / MH);
-        hermite(M.gz[a], &M.gHg[static_cast<std::size_t>(a) * NH]);
-    }
-    M.gAtom.resize(static_cast<std::size_t>(MH) * MH * NATOM);
-    double av[NATOM];
-    for (int a = 0; a < MH; ++a)
-        for (int b = 0; b < MH; ++b) {
-            atom_values((a + 0.5) / MH, (b + 0.5) / MH, av);
-            for (int q = 0; q < NATOM; ++q)
-                M.gAtom[(static_cast<std::size_t>(a) * MH + b) * NATOM + q] =
-                    static_cast<float>((av[q] - M.amu[q]) / M.asd[q]);
-        }
     return M;
 }
 
@@ -173,6 +154,39 @@ void atom_values(double u, double v, double* out) {
             double A2 = x * x + y * y, A = std::sqrt(A2);
             out[a] = -A + x + y - 1.5 * std::log(A2) + std::log(x) + std::log(y) + std::log(A + 1.0);
         }
+    }
+}
+
+void detail::atom_values_grad(double u, double v, double* f, double* du, double* dv, bool closed) {
+    static const double lo = norm_cdf(-ZCLIP), hi = 1.0 - norm_cdf(-ZCLIP);
+    for (int a = 0; a < NATOM; ++a) {
+        const int ru = REFL[a % 4][0], rv = REFL[a % 4][1];
+        const double u0 = ru ? 1.0 - u : u, v0 = rv ? 1.0 - v : v;
+        const double uu = std::clamp(u0, lo, hi), vv = std::clamp(v0, lo, hi);
+        // d(uu)/du: -1 under reflection, 0 where clamped.
+        // closed: the clip ends (up to rounding of 1 - x) count as inside.
+        const double sl = closed ? 1e-15 : 0.0;
+        const bool iu = closed ? (u0 >= lo - sl && u0 <= hi + sl) : (u0 > lo && u0 < hi);
+        const bool iv = closed ? (v0 >= lo - sl && v0 <= hi + sl) : (v0 > lo && v0 < hi);
+        const double su = iu ? (ru ? -1.0 : 1.0) : 0.0;
+        const double sv = iv ? (rv ? -1.0 : 1.0) : 0.0;
+        double fu, fv;  // partials in uu and vv
+        if (a < 4) {    // Clayton(2)
+            const double S = 1.0 / (uu * uu) + 1.0 / (vv * vv) - 1.0;
+            f[a] = std::log(3.0) - 3.0 * (std::log(uu) + std::log(vv)) - 2.5 * std::log(S);
+            fu = -3.0 / uu + 5.0 / (uu * uu * uu * S);
+            fv = -3.0 / vv + 5.0 / (vv * vv * vv * S);
+        } else {  // Gumbel(2)
+            const double x = -std::log(uu), y = -std::log(vv);
+            const double A2 = x * x + y * y, A = std::sqrt(A2);
+            f[a] = -A + x + y - 1.5 * std::log(A2) + std::log(x) + std::log(y) + std::log(A + 1.0);
+            const double fx = -x / A + 1.0 - 3.0 * x / A2 + 1.0 / x + x / (A * (A + 1.0));
+            const double fy = -y / A + 1.0 - 3.0 * y / A2 + 1.0 / y + y / (A * (A + 1.0));
+            fu = -fx / uu;
+            fv = -fy / vv;
+        }
+        du[a] = su * fu;
+        dv[a] = sv * fv;
     }
 }
 
@@ -312,14 +326,28 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
         for (int a8 = 0; a8 < NATOM; ++a8)
             mhat[P0 + a8] = (asum[a8] / static_cast<double>(n) - M.amu[a8]) / M.asd[a8];
     }
+    if (opts.uniform_marginal_targets) {
+        // Independence-model means of the pure-marginal terms under the model's quadrature.
+        double wsum = 0.0;
+        for (int i = 0; i < NG; ++i) wsum += M.W[i];
+        for (int p = 0; p < P0; ++p) {
+            if (M.ij[p] != 0 && M.ik[p] != 0) continue;
+            double acc = 0.0;
+            for (int i = 0; i < NG; ++i) acc += M.W[i] * M.PhiD[static_cast<std::size_t>(i) * PF + p];
+            mhat[p] = acc / wsum;
+        }
+    }
 
     // ---- damped Newton on the concave log-likelihood ----
     // Per-parameter ridge: a tiny fixed floor plus the n-scaled Gaussian-prior penalty.
     std::vector<double> ridge(PF, RIDGE);
     if (opts.penalty > 0.0) {
         const double scale = opts.penalty / static_cast<double>(n);
-        for (int p = 0; p < P0; ++p)
-            ridge[p] += scale * std::pow(static_cast<double>(M.ij[p] + M.ik[p]), opts.penalty_power);
+        for (int p = 0; p < P0; ++p) {
+            const double w = std::pow(static_cast<double>(M.ij[p] + M.ik[p]), opts.penalty_power);
+            const bool marginal = M.ij[p] == 0 || M.ik[p] == 0;
+            ridge[p] += scale * w * (marginal ? opts.marginal_penalty : 1.0);
+        }
         for (int p = P0; p < PF; ++p) ridge[p] += scale * opts.atom_weight;
     }
     std::vector<double> theta(PF, 0.0), grad(PF), mu(PF), step(PF), th_new(PF);
@@ -511,13 +539,19 @@ PairCopula::PairCopula(const PairCopula& o)
         tables_ = o.tables_;
         tables_ptr_.store(tables_.get(), std::memory_order_release);
     }
+    if (o.cdf_ptr_.load(std::memory_order_acquire)) {
+        cdf_ = o.cdf_;
+        cdf_ptr_.store(cdf_.get(), std::memory_order_release);
+    }
 }
 
 PairCopula::PairCopula(PairCopula&& o) noexcept
     : theta_(std::move(o.theta_)), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_),
-      indep_(o.indep_), tables_(std::move(o.tables_)) {
+      indep_(o.indep_), tables_(std::move(o.tables_)), cdf_(std::move(o.cdf_)) {
     tables_ptr_.store(tables_.get(), std::memory_order_release);
     o.tables_ptr_.store(nullptr, std::memory_order_release);
+    cdf_ptr_.store(cdf_.get(), std::memory_order_release);
+    o.cdf_ptr_.store(nullptr, std::memory_order_release);
 }
 
 PairCopula& PairCopula::operator=(const PairCopula& o) {
@@ -539,139 +573,11 @@ PairCopula& PairCopula::operator=(PairCopula&& o) noexcept {
         tables_ = std::move(o.tables_);
         tables_ptr_.store(tables_.get(), std::memory_order_release);
         o.tables_ptr_.store(nullptr, std::memory_order_release);
+        cdf_ = std::move(o.cdf_);
+        cdf_ptr_.store(cdf_.get(), std::memory_order_release);
+        o.cdf_ptr_.store(nullptr, std::memory_order_release);
     }
     return *this;
-}
-
-const PairCopula::Tables& PairCopula::tables() const {
-    if (const Tables* t = tables_ptr_.load(std::memory_order_acquire)) return *t;
-    // Build without holding a lock, so different copulas build their tables in parallel.
-
-    const Model& M = Model::get();
-    auto T = std::make_shared<Tables>();
-    // Density on the grid: tensor part via two small products through the 9 x 9 theta matrix,
-    // atom part from the precomputed standardised grid; then one vectorised exp.
-    double Th[NH][NH] = {};
-    for (int p = 0; p < M.P0; ++p) Th[M.ij[p]][M.ik[p]] = theta_[p];
-    std::vector<double> T1(static_cast<std::size_t>(MH) * NH, 0.0);
-    T->dens.resize(static_cast<std::size_t>(MH) * MH);
-    for (int a = 0; a < MH; ++a)
-        for (int j = 0; j < NH; ++j) {
-            double acc = 0.0;
-            for (int k = 0; k < NH; ++k) acc += M.gHg[static_cast<std::size_t>(a) * NH + k] * Th[k][j];
-            T1[static_cast<std::size_t>(a) * NH + j] = acc;
-        }
-    for (int a = 0; a < MH; ++a)
-        for (int b = 0; b < MH; ++b) {
-            double acc = -A_;
-            for (int j = 0; j < NH; ++j) acc += T1[static_cast<std::size_t>(a) * NH + j] * M.gHg[static_cast<std::size_t>(b) * NH + j];
-            const float* ag = &M.gAtom[(static_cast<std::size_t>(a) * MH + b) * NATOM];
-            for (int q = 0; q < NATOM; ++q) acc += static_cast<double>(ag[q]) * theta_[M.P0 + q];
-            T->dens[static_cast<std::size_t>(a) * MH + b] = acc;
-        }
-    kernels().vexp(T->dens.data(), T->dens.data(), MH * MH);
-
-    T->hu_given_v.assign(static_cast<std::size_t>(MH) * MH, 0.0);  // [b * MH + a]
-    T->hv_given_u.assign(static_cast<std::size_t>(MH) * MH, 0.0);  // [a * MH + b]
-    for (int b = 0; b < MH; ++b) {
-        double acc = 0.0;
-        for (int a = 0; a < MH; ++a) {
-            acc += T->dens[static_cast<std::size_t>(a) * MH + b];
-            T->hu_given_v[static_cast<std::size_t>(b) * MH + a] = acc;
-        }
-        for (int a = 0; a < MH; ++a) T->hu_given_v[static_cast<std::size_t>(b) * MH + a] /= acc;
-    }
-    for (int a = 0; a < MH; ++a) {
-        double acc = 0.0;
-        for (int b = 0; b < MH; ++b) {
-            acc += T->dens[static_cast<std::size_t>(a) * MH + b];
-            T->hv_given_u[static_cast<std::size_t>(a) * MH + b] = acc;
-        }
-        for (int b = 0; b < MH; ++b) T->hv_given_u[static_cast<std::size_t>(a) * MH + b] /= acc;
-    }
-    // CDF on the (MH+1) x (MH+1) cell-corner grid, normalised to total mass 1.
-    T->cdf.assign(static_cast<std::size_t>(MH + 1) * (MH + 1), 0.0);
-    for (int a = 0; a < MH; ++a) {
-        double row = 0.0;
-        for (int b = 0; b < MH; ++b) {
-            row += T->dens[static_cast<std::size_t>(a) * MH + b];
-            T->cdf[static_cast<std::size_t>(a + 1) * (MH + 1) + b + 1] =
-                T->cdf[static_cast<std::size_t>(a) * (MH + 1) + b + 1] + row;
-        }
-    }
-    const double tot = T->cdf.back();
-    for (double& x : T->cdf) x /= tot;
-    // Install under a lock; if another thread installed tables for this copula first, keep
-    // theirs (identical) and drop ours.
-    static std::mutex install;
-    std::lock_guard<std::mutex> lock(install);
-    if (const Tables* t = tables_ptr_.load(std::memory_order_acquire)) return *t;
-    tables_ = std::move(T);
-    tables_ptr_.store(tables_.get(), std::memory_order_release);
-    return *tables_;
-}
-
-const std::vector<double>& PairCopula::density_grid() const { return tables().dens; }
-
-double table_eval(const std::vector<double>& H, double run, double cond) {
-    // H[b * MH + a] is the cumulative mass of cells 0..a, i.e. the conditional CDF at the
-    // cell's right edge x = (a + 1) / MH; the CDF is 0 at x = 0. Interpolate between edges.
-    auto col = [&](int b, double x) {
-        const double ap = std::clamp(x, 0.0, 1.0) * MH;
-        const int k = std::min(static_cast<int>(ap), MH - 1);
-        const double fr = ap - k;
-        const double lo = k == 0 ? 0.0 : H[static_cast<std::size_t>(b) * MH + k - 1];
-        const double hi = H[static_cast<std::size_t>(b) * MH + k];
-        return (1.0 - fr) * lo + fr * hi;
-    };
-    const double bp = cond * MH - 0.5;
-    const int b0 = static_cast<int>(std::floor(bp));
-    const double fb = bp - b0;
-    const int bl = std::clamp(b0, 0, MH - 1), bh = std::clamp(b0 + 1, 0, MH - 1);
-    const double h = (1.0 - fb) * col(bl, run) + fb * col(bh, run);
-    return std::clamp(h, 1e-10, 1.0 - 1e-10);
-}
-
-double PairCopula::hfunc1(double u, double v) const {
-    return indep_ ? std::clamp(v, 0.0, 1.0) : table_eval(tables().hv_given_u, v, u);
-}
-double PairCopula::hfunc2(double u, double v) const {
-    return indep_ ? std::clamp(u, 0.0, 1.0) : table_eval(tables().hu_given_v, u, v);
-}
-
-namespace {
-template <class F>
-double invert_monotone(F f, double p) {
-    double lo = 0.0, hi = 1.0;
-    for (int it = 0; it < 52; ++it) {
-        const double mid = 0.5 * (lo + hi);
-        (f(mid) < p ? lo : hi) = mid;
-    }
-    return 0.5 * (lo + hi);
-}
-}  // namespace
-
-double PairCopula::hinv1(double u, double p) const {
-    if (indep_) return std::clamp(p, 0.0, 1.0);
-    const auto& T = tables().hv_given_u;
-    return invert_monotone([&](double v) { return table_eval(T, v, u); }, p);
-}
-
-double PairCopula::hinv2(double p, double v) const {
-    if (indep_) return std::clamp(p, 0.0, 1.0);
-    const auto& T = tables().hu_given_v;
-    return invert_monotone([&](double u) { return table_eval(T, u, v); }, p);
-}
-
-double PairCopula::cdf(double u, double v) const {
-    if (indep_) return std::clamp(u, 0.0, 1.0) * std::clamp(v, 0.0, 1.0);
-    const auto& C = tables().cdf;
-    const double x = std::clamp(u, 0.0, 1.0) * MH, y = std::clamp(v, 0.0, 1.0) * MH;
-    const int a = std::min(static_cast<int>(x), MH - 1), b = std::min(static_cast<int>(y), MH - 1);
-    const double fx = x - a, fy = y - b;
-    auto at = [&](int i, int j) { return C[static_cast<std::size_t>(i) * (MH + 1) + j]; };
-    return (1 - fx) * (1 - fy) * at(a, b) + fx * (1 - fy) * at(a + 1, b) + (1 - fx) * fy * at(a, b + 1) +
-           fx * fy * at(a + 1, b + 1);
 }
 
 }  // namespace atomvine

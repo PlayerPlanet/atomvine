@@ -14,6 +14,13 @@ from ._util import as_unit_array
 NPARS = 52
 
 
+def _method(method: str) -> bool:
+    """True for the exact (quadrature) path, False for tables."""
+    if method not in ("table", "exact"):
+        raise ValueError(f"method must be 'table' or 'exact', got {method!r}")
+    return method == "exact"
+
+
 class Bicop:
     """An ATOMS8 pair copula.
 
@@ -22,8 +29,8 @@ class Bicop:
     and Gumbel(2) copulas reflected into each corner, which capture tail dependence.
 
     Create one with :meth:`from_data`, or from stored parameters with
-    ``Bicop(parameters=..., log_normalizer=...)``. With no arguments it is the independence
-    copula.
+    ``Bicop(parameters=..., log_normalizer=...)``; if ``log_normalizer`` is omitted it is
+    computed from the parameters. With no arguments it is the independence copula.
     """
 
     family = "atoms8"
@@ -31,7 +38,7 @@ class Bicop:
     def __init__(
         self,
         parameters: Sequence[float] | np.ndarray | None = None,
-        log_normalizer: float = 0.0,
+        log_normalizer: float | None = None,
         *,
         _core_obj: _core.PairCopula | None = None,
     ) -> None:
@@ -41,6 +48,10 @@ class Bicop:
             theta = np.zeros(NPARS) if parameters is None else np.asarray(parameters, dtype=float)
             if theta.shape != (NPARS,):
                 raise ValueError(f"expected {NPARS} parameters, got shape {theta.shape}")
+            if log_normalizer is None:
+                # All-zero parameters are the independence copula, whose normaliser is 0.
+                zero = not np.any(theta)
+                log_normalizer = 0.0 if zero else _core.PairCopula.log_partition(theta.tolist())
             self._c = _core.PairCopula(theta.tolist(), float(log_normalizer))
 
     # ---- construction ----------------------------------------------------------------
@@ -105,13 +116,45 @@ class Bicop:
         """Copula distribution function C(u1, u2)."""
         return self._c.cdf(as_unit_array(u, 2))
 
-    def hfunc1(self, u: np.ndarray) -> np.ndarray:
-        """h(u2 | u1) = P(U2 <= u2 | U1 = u1)."""
-        return self._c.hfunc1(as_unit_array(u, 2))
+    def hfunc1(self, u: np.ndarray, method: str = "table") -> np.ndarray:
+        """h(u2 | u1) = P(U2 <= u2 | U1 = u1).
 
-    def hfunc2(self, u: np.ndarray) -> np.ndarray:
-        """h(u1 | u2) = P(U1 <= u1 | U2 = u2)."""
-        return self._c.hfunc2(as_unit_array(u, 2))
+        h-functions are the normalised conditional distribution functions,
+        ``int_0^u2 c(u1, t) dt / int_0^1 c(u1, t) dt``. ``method="table"`` (default) evaluates
+        tables built once per copula, accurate to about 1e-7; ``method="exact"`` integrates
+        each point by quadrature (about 1e-12, roughly 100 times slower).
+        """
+        u = as_unit_array(u, 2)
+        return self._c.hfunc1_exact(u) if _method(method) else self._c.hfunc1(u)
+
+    def hfunc2(self, u: np.ndarray, method: str = "table") -> np.ndarray:
+        """h(u1 | u2) = P(U1 <= u1 | U2 = u2); see :meth:`hfunc1` for ``method``."""
+        u = as_unit_array(u, 2)
+        return self._c.hfunc2_exact(u) if _method(method) else self._c.hfunc2(u)
+
+    # ---- gradients (exact path) --------------------------------------------------------
+    def hfunc1_grad(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """:meth:`hfunc1` by quadrature with its gradient.
+
+        Returns ``(h, grad_u, grad_theta)``: ``h`` has shape ``(n,)``, ``grad_u`` ``(n, 2)``
+        holds the derivatives in ``u1`` and ``u2``, and ``grad_theta`` ``(n, 52)`` those in
+        :attr:`parameters` (the log-normaliser cancels from the normalised h-function).
+        """
+        return self._c.hfunc1_grad(as_unit_array(u, 2))
+
+    def hfunc2_grad(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """:meth:`hfunc2` by quadrature with its gradient; see :meth:`hfunc1_grad`."""
+        return self._c.hfunc2_grad(as_unit_array(u, 2))
+
+    def logpdf_grad(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """:meth:`logpdf` with its gradient ``(logpdf, grad_u, grad_theta)``, shaped as in
+        :meth:`hfunc1_grad`.
+
+        ``grad_theta`` differentiates ``theta . f(u) - A(theta)``, with ``A`` the model's
+        log-partition (equal to :attr:`log_normalizer` for a fitted copula), so its mean over
+        the fitting data is the gradient of the mean log-likelihood.
+        """
+        return self._c.logpdf_grad(as_unit_array(u, 2))
 
     def hinv1(self, u: np.ndarray) -> np.ndarray:
         """Inverse of :meth:`hfunc1` in the second argument."""
