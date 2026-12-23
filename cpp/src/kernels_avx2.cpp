@@ -117,10 +117,59 @@ void rowdot_avx2(const float* A, int nrows, const float* th, double* s) {
     }
 }
 
+inline double hsum(__m256d s) {
+    const __m128d t = _mm_add_pd(_mm256_castpd256_pd128(s), _mm256_extractf128_pd(s, 1));
+    return _mm_cvtsd_f64(_mm_add_sd(t, _mm_unpackhi_pd(t, t)));
+}
+
+double ddot_avx2(const double* a, const double* b, int n) {
+    __m256d s0 = _mm256_setzero_pd(), s1 = _mm256_setzero_pd();
+    __m256d s2 = _mm256_setzero_pd(), s3 = _mm256_setzero_pd();
+    int i = 0;
+    for (; i + 16 <= n; i += 16) {
+        s0 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i), _mm256_loadu_pd(b + i), s0);
+        s1 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i + 4), _mm256_loadu_pd(b + i + 4), s1);
+        s2 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i + 8), _mm256_loadu_pd(b + i + 8), s2);
+        s3 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i + 12), _mm256_loadu_pd(b + i + 12), s3);
+    }
+    for (; i + 4 <= n; i += 4) s0 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i), _mm256_loadu_pd(b + i), s0);
+    double r = hsum(_mm256_add_pd(_mm256_add_pd(s0, s1), _mm256_add_pd(s2, s3)));
+    for (; i < n; ++i) r += a[i] * b[i];
+    return r;
+}
+
+// Four dot products against one shared b: b stays in registers and the horizontal sums are
+// amortised over four rows.
+void ddot4_avx2(const double* a0, const double* a1, const double* a2, const double* a3, const double* b,
+                int n, double* out) {
+    __m256d s0 = _mm256_setzero_pd(), s1 = _mm256_setzero_pd();
+    __m256d s2 = _mm256_setzero_pd(), s3 = _mm256_setzero_pd();
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        const __m256d bb = _mm256_loadu_pd(b + i);
+        s0 = _mm256_fmadd_pd(_mm256_loadu_pd(a0 + i), bb, s0);
+        s1 = _mm256_fmadd_pd(_mm256_loadu_pd(a1 + i), bb, s1);
+        s2 = _mm256_fmadd_pd(_mm256_loadu_pd(a2 + i), bb, s2);
+        s3 = _mm256_fmadd_pd(_mm256_loadu_pd(a3 + i), bb, s3);
+    }
+    double r0 = hsum(s0), r1 = hsum(s1), r2 = hsum(s2), r3 = hsum(s3);
+    for (; i < n; ++i) {
+        const double bb = b[i];
+        r0 += a0[i] * bb;
+        r1 += a1[i] * bb;
+        r2 += a2[i] * bb;
+        r3 += a3[i] * bb;
+    }
+    out[0] = r0;
+    out[1] = r1;
+    out[2] = r2;
+    out[3] = r3;
+}
+
 }  // namespace
 
 const Kernels* avx2_kernels() {
-    static const Kernels k{vlog_avx2, vexp_avx2, syrk_avx2, rowdot_avx2, "avx2"};
+    static const Kernels k{vlog_avx2, vexp_avx2, syrk_avx2, rowdot_avx2, ddot_avx2, ddot4_avx2, "avx2"};
     return &k;
 }
 

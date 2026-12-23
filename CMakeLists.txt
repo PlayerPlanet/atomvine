@@ -16,6 +16,7 @@ add_library(atomvine_core STATIC
   cpp/src/dispatch.cpp
   cpp/src/kernels_generic.cpp
   cpp/src/pair.cpp
+  cpp/src/sink4.cpp
   cpp/src/vine.cpp)
 target_include_directories(atomvine_core PUBLIC cpp/include)
 if(MSVC)
@@ -58,6 +59,9 @@ option(ATOMVINE_BUILD_TESTS "Build the C++ smoke test" OFF)
 if(ATOMVINE_BUILD_TESTS)
   add_executable(atomvine_smoke cpp/tests/smoke.cpp)
   target_link_libraries(atomvine_smoke PRIVATE atomvine_core)
+  add_executable(atomvine_sink4_smoke cpp/tests/sink4_smoke.cpp)
+  target_link_libraries(atomvine_sink4_smoke PRIVATE atomvine_core)
   enable_testing()
   add_test(NAME smoke COMMAND atomvine_smoke)
+  add_test(NAME sink4_smoke COMMAND atomvine_sink4_smoke)
 endif()

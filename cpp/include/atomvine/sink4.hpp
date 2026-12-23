@@ -1,0 +1,102 @@
+// sink4: a grid minimum-information pair copula (experimental research preview).
+//
+// On an M = 61 node grid in normal scores (z in [-3.6, 3.6]) the node probabilities are
+//
+//   P_ab = exp(alpha_a + beta_b + S_ab),   S = E^T Theta E + sum_k gamma_k F_k,
+//
+// where E holds Ke = 12 Demmler-Reinsch basis functions of a binomial-bump spline space, F_k
+// are the eight tail atoms of ATOMS8 at the nodes, and alpha, beta are the Sinkhorn potentials
+// that make both margins exactly uniform (Bedford, Daneshkhah and Wilson 2016,
+// arXiv:1210.7485). The density is the bilinear interpolant of D = P / (m m^T), so pdf, cdf,
+// the h-functions and their inverses are closed-form piecewise polynomials.
+//
+// The fit is penalised Sinkhorn-Newton with profiled margins: it sees the data only through
+// the M x M matrix of linearly binned counts. fit_auto fits six (lam, q) penalties and keeps
+// the best by AIC. The numerics follow the recovered numpy prototype (research/sink4 on the
+// research/sink4 branch) operation by operation.
+//
+// Input contract: the fitting and evaluation entry points take pseudo-observations in [0, 1].
+// fit() throws std::invalid_argument for NaN, infinite or out-of-range input and for fewer
+// than two observations. It fits the copula of the column ranks: pseudo-observations
+// (rank + 1) / (n + 1) pass through unchanged, other data are rank-transformed first. The point-wise
+// evaluators return NaN for a NaN argument and clip finite arguments to [0, 1]; the Python bindings reject
+// such input before it gets here.
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <vector>
+
+namespace atomvine::sink4 {
+
+inline constexpr int M = 61;                   // grid nodes per axis
+inline constexpr double ZMAX = 3.6;            // normal-score range of the grid
+inline constexpr int KE = 12;                  // Demmler-Reinsch basis functions
+inline constexpr int NATOMS = 8;               // tail atoms
+inline constexpr int NPHI = KE * KE + NATOMS;  // 152 natural parameters
+
+/// The six (lam, q) penalties fit_auto chooses from, from smooth to flexible.
+inline constexpr double CANDIDATES[6][2] = {{3.0, 4.0}, {3.0, 3.0}, {1.0, 3.0},
+                                            {3.0, 2.0}, {1.0, 2.0}, {0.3, 2.0}};
+
+struct FitSettings {
+    bool automatic = true;  // fit every candidate penalty and keep the best AIC
+    double lam = 3.0;       // penalty strength (ignored when automatic)
+    double q = 4.0;         // penalty power (ignored when automatic)
+    bool atoms = true;      // false pins the tail-atom weights at zero
+    int num_threads = 1;    // worker threads (std::thread); 0 = all hardware threads
+};
+
+struct State;  // fitted tables, defined in sink4.cpp
+
+/// A sink4 copula. Cheap to copy (shared immutable state) and safe to evaluate from many
+/// threads at once.
+class Copula {
+   public:
+    /// The independence copula.
+    Copula();
+
+    /// Fit to n pairs (u[i], v[i]) (their ranks, see above).
+    static Copula fit(const double* u, const double* v, std::size_t n, const FitSettings& settings);
+
+    /// The copula of given parameters (KE * KE row-major Theta, then the NATOMS atom weights).
+    /// Any parameters give a valid copula: Sinkhorn restores the uniform margins.
+    static Copula from_parameters(const std::vector<double>& phi);
+
+    /// Restore a stored copula exactly: P = diag(a) exp(S - max S) diag(b) with the stored
+    /// scaling vectors (each of length M). Falls back to Sinkhorn if they do not give uniform
+    /// margins to 1e-8.
+    static Copula from_scaling(const std::vector<double>& phi, const std::vector<double>& a,
+                               const std::vector<double>& b);
+
+    double pdf(double u, double v) const;
+    double logpdf(double u, double v) const;
+    double cdf(double u, double v) const;
+    double hfunc1(double u, double v) const;  // P(V <= v | U = u)
+    double hfunc2(double u, double v) const;  // P(U <= u | V = v)
+    double hinv1(double u, double p) const;   // v with hfunc1(u, v) = p
+    double hinv2(double p, double v) const;   // u with hfunc2(u, v) = p
+
+    std::vector<double> parameters() const;  // NPHI values
+    std::vector<double> scaling_a() const;   // M values
+    std::vector<double> scaling_b() const;   // M values
+    /// max |row or column sum of P - m| / m: how far the margins are from exactly uniform.
+    double margin_error() const;
+
+    bool fitted() const;
+    double lam() const;           // chosen penalty (NaN if not fitted)
+    double q() const;             // chosen penalty power (NaN if not fitted)
+    double edf() const;           // effective degrees of freedom (NaN if not fitted)
+    double loglik() const;        // n * mean log-likelihood of the binned data (NaN if not fitted)
+    double objective() const;     // penalised objective at the optimum (NaN if not fitted)
+    double grad_inf() const;      // max |gradient| at the optimum (NaN if not fitted)
+    int nobs() const;             // observations of the fit (0 if not fitted)
+    int iterations() const;       // Newton iterations
+    int sinkhorn_sweeps() const;  // Sinkhorn sweeps over all Newton iterations
+
+   private:
+    explicit Copula(std::shared_ptr<const State> s) : s_(std::move(s)) {}
+    std::shared_ptr<const State> s_;
+};
+
+}  // namespace atomvine::sink4

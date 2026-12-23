@@ -1,6 +1,7 @@
 // nanobind bindings for the atomvine C++ core. The public Python API lives in atomvine/*.py.
 #include <atomvine/kernels.hpp>
 #include <atomvine/pair.hpp>
+#include <atomvine/sink4.hpp>
 #include <atomvine/vine.hpp>
 
 #include <nanobind/nanobind.h>
@@ -111,6 +112,71 @@ NB_MODULE(_core, m) {
             std::vector<double> g = c.density_grid();
             return to_numpy(std::move(g));
         });
+
+    // ---- sink4 (experimental; Python API in atomvine/experimental) ----
+    nb::class_<sink4::FitSettings>(m, "Sink4FitSettings")
+        .def(nb::init<>())
+        .def_rw("automatic", &sink4::FitSettings::automatic)
+        .def_rw("lam", &sink4::FitSettings::lam)
+        .def_rw("q", &sink4::FitSettings::q)
+        .def_rw("atoms", &sink4::FitSettings::atoms)
+        .def_rw("num_threads", &sink4::FitSettings::num_threads);
+
+    nb::class_<sink4::Copula>(m, "Sink4Copula")
+        .def(nb::init<>())
+        .def_static(
+            "fit",
+            [](const CArray2& u, const sink4::FitSettings& settings) {
+                if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+                const std::size_t n = u.shape(0);
+                check_unit(u.data(), 2 * n);
+                std::vector<double> a(n), b(n);
+                for (std::size_t i = 0; i < n; ++i) {
+                    a[i] = u.data()[2 * i];
+                    b[i] = u.data()[2 * i + 1];
+                }
+                nb::gil_scoped_release release;
+                return sink4::Copula::fit(a.data(), b.data(), n, settings);
+            },
+            nb::arg("u"), nb::arg("settings") = sink4::FitSettings{})
+        .def_static("from_parameters", &sink4::Copula::from_parameters, nb::arg("parameters"))
+        .def_static("from_scaling", &sink4::Copula::from_scaling, nb::arg("parameters"), nb::arg("a"),
+                    nb::arg("b"))
+        .def("pdf", [](const sink4::Copula& c, const CArray2& u) {
+            return map_pairs(u, [&](double a, double b) { return c.pdf(a, b); });
+        })
+        .def("logpdf", [](const sink4::Copula& c, const CArray2& u) {
+            return map_pairs(u, [&](double a, double b) { return c.logpdf(a, b); });
+        })
+        .def("cdf", [](const sink4::Copula& c, const CArray2& u) {
+            return map_pairs(u, [&](double a, double b) { return c.cdf(a, b); });
+        })
+        .def("hfunc1", [](const sink4::Copula& c, const CArray2& u) {
+            return map_pairs(u, [&](double a, double b) { return c.hfunc1(a, b); });
+        })
+        .def("hfunc2", [](const sink4::Copula& c, const CArray2& u) {
+            return map_pairs(u, [&](double a, double b) { return c.hfunc2(a, b); });
+        })
+        .def("hinv1", [](const sink4::Copula& c, const CArray2& u) {
+            return map_pairs(u, [&](double a, double p) { return c.hinv1(a, p); });
+        })
+        .def("hinv2", [](const sink4::Copula& c, const CArray2& u) {
+            return map_pairs(u, [&](double p, double b) { return c.hinv2(p, b); });
+        })
+        .def_prop_ro("parameters", &sink4::Copula::parameters)
+        .def_prop_ro("scaling_a", &sink4::Copula::scaling_a)
+        .def_prop_ro("scaling_b", &sink4::Copula::scaling_b)
+        .def_prop_ro("margin_error", &sink4::Copula::margin_error)
+        .def_prop_ro("fitted", &sink4::Copula::fitted)
+        .def_prop_ro("lam", &sink4::Copula::lam)
+        .def_prop_ro("q", &sink4::Copula::q)
+        .def_prop_ro("edf", &sink4::Copula::edf)
+        .def_prop_ro("loglik", &sink4::Copula::loglik)
+        .def_prop_ro("objective", &sink4::Copula::objective)
+        .def_prop_ro("grad_inf", &sink4::Copula::grad_inf)
+        .def_prop_ro("nobs", &sink4::Copula::nobs)
+        .def_prop_ro("iterations", &sink4::Copula::iterations)
+        .def_prop_ro("sinkhorn_sweeps", &sink4::Copula::sinkhorn_sweeps);
 
     nb::class_<VineControls>(m, "VineControls")
         .def(nb::init<>())
