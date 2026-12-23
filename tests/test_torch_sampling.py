@@ -76,11 +76,13 @@ def test_batch_of_vines(vine):
 
 
 def test_batch_rejects_different_structures(vine):
-    other = av.Vinecop.from_data(_data(500, vine.dim, 99)[:, ::-1].copy())
-    if np.array_equal(other.matrix, vine.matrix):
-        pytest.skip("same structure by chance")
+    bigger = av.Vinecop.from_data(_data(500, vine.dim + 1, 99))
     with pytest.raises(ValueError):
-        VineSampler([vine, other], device="cpu")
+        VineSampler([vine, bigger], device="cpu")
+    other = av.Vinecop.from_data(_data(500, vine.dim, 99)[:, ::-1].copy())
+    if not np.array_equal(other.matrix, vine.matrix):
+        with pytest.raises(ValueError):
+            VineSampler([vine, other], device="cpu")
 
 
 def test_schedule_levels_respect_dependencies(vine):
