@@ -39,5 +39,5 @@ Median fit time (s) at the largest n
   tll-constant       1.5016
   tll-quadratic      1.4542
   par-itau           1.0368
-  sink4              0.0187
-  sink4-auto         0.3827
+  sink4              0.0097
+  sink4-auto         0.0639

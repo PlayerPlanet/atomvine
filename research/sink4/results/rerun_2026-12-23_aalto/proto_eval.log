@@ -1,0 +1,48 @@
+{'case': 'clayton', 'n': 1000, 'function': 'pdf', 'sink4_numpy_s': 7.644601282663643e-05, 'atoms8_cpp_s': 0.00026872800663113594, 'tll_cpp_s': 9.462994057685137e-06}
+{'case': 'clayton', 'n': 1000, 'function': 'hfunc1', 'sink4_numpy_s': 8.95109842531383e-05, 'atoms8_cpp_s': 1.2434000382199883e-05, 'tll_cpp_s': 5.346199031919241e-05}
+{'case': 'clayton', 'n': 1000, 'function': 'hfunc2', 'sink4_numpy_s': 8.920200343709439e-05, 'atoms8_cpp_s': 1.237200922332704e-05, 'tll_cpp_s': 5.9443991631269455e-05}
+{'case': 'clayton', 'n': 1000, 'function': 'hinv1', 'sink4_numpy_s': 0.00026325999351684004, 'atoms8_cpp_s': 0.0006614305020775646, 'tll_cpp_s': 4.665000597015023e-05}
+{'case': 'clayton', 'n': 1000, 'function': 'hinv2', 'sink4_numpy_s': 0.0002636609715409577, 'atoms8_cpp_s': 0.000658898992696777, 'tll_cpp_s': 4.7640001866966486e-05}
+{'case': 'clayton', 'n': 1000, 'function': 'max |hinv1(hfunc1) - v|', 'sink4_numpy_s': 1.429815155162828e-10, 'atoms8_cpp_s': 0.002882341053802251, 'tll_cpp_s': 0.24373495342268564}
+{'case': 'clayton', 'n': 100000, 'function': 'pdf', 'sink4_numpy_s': 0.009560441496432759, 'atoms8_cpp_s': 0.027114113501738757, 'tll_cpp_s': 0.001930170998093672}
+{'case': 'clayton', 'n': 100000, 'function': 'hfunc1', 'sink4_numpy_s': 0.010795003996463493, 'atoms8_cpp_s': 0.0009443929884582758, 'tll_cpp_s': 0.006867538002552465}
+{'case': 'clayton', 'n': 100000, 'function': 'hfunc2', 'sink4_numpy_s': 0.010873515493585728, 'atoms8_cpp_s': 0.0009386619931319728, 'tll_cpp_s': 0.007167160991230048}
+{'case': 'clayton', 'n': 100000, 'function': 'hinv1', 'sink4_numpy_s': 0.05398771748878062, 'atoms8_cpp_s': 0.06603231601184234, 'tll_cpp_s': 0.005378390502301045}
+{'case': 'clayton', 'n': 100000, 'function': 'hinv2', 'sink4_numpy_s': 0.053507130505749956, 'atoms8_cpp_s': 0.0658637209853623, 'tll_cpp_s': 0.005354689012165181}
+{'case': 'clayton', 'n': 100000, 'function': 'max |hinv1(hfunc1) - v|', 'sink4_numpy_s': 1.786516967694496e-08, 'atoms8_cpp_s': 0.004217819784657628, 'tll_cpp_s': 0.9029539550645244}
+{'case': 'clayton', 'n': 0, 'function': 'h-table build (s)', 'sink4_numpy_s': 0.00022466402151621878, 'atoms8_cpp_s': 0.0008991950016934425}
+{'case': 'clayton', 'n': 0, 'function': 'h-table bytes', 'sink4_numpy_s': 63504, 'atoms8_cpp_s': 2400000.0}
+{'case': 'clayton', 'n': 0, 'function': 'parameter bytes (fp64 / 4-bit)', 'sink4_numpy_s': 1216, 'atoms8_cpp_s': 416, 'tll_cpp_s': 7200}
+{'case': 'clayton', 'n': 40, 'function': 'max |hfunc1 - quadrature of own pdf|', 'sink4_numpy_s': np.float64(5.551115123125783e-16), 'atoms8_cpp_s': np.float64(0.023826985844267567)}
+{'case': 'clayton', 'n': 1000, 'function': 'fit (s); sink4 = fixed penalty', 'sink4_numpy_s': 0.037373617000412196, 'atoms8_cpp_s': 0.0024024224985623732, 'tll_cpp_s': 0.004786315985256806}
+{'case': 'clayton', 'n': 1000, 'function': 'fit (s); sink4 = fit_auto, 6 penalties', 'sink4_numpy_s': 0.42102068397798575}
+{'case': 'clayton', 'n': 1000, 'function': 'binned counts (s)', 'sink4_numpy_s': 0.00011514699144754559}
+{'case': 'clayton', 'n': 10000, 'function': 'fit (s); sink4 = fixed penalty', 'sink4_numpy_s': 0.05974503300967626, 'atoms8_cpp_s': 0.0038313970144372433, 'tll_cpp_s': 0.06339818000560626}
+{'case': 'clayton', 'n': 10000, 'function': 'fit (s); sink4 = fit_auto, 6 penalties', 'sink4_numpy_s': 0.42283958799089305}
+{'case': 'clayton', 'n': 10000, 'function': 'binned counts (s)', 'sink4_numpy_s': 0.0010169990127906203}
+{'case': 'mixture-II', 'n': 1000, 'function': 'pdf', 'sink4_numpy_s': 7.632601773366332e-05, 'atoms8_cpp_s': 0.0002686900261323899, 'tll_cpp_s': 9.463983587920666e-06}
+{'case': 'mixture-II', 'n': 1000, 'function': 'hfunc1', 'sink4_numpy_s': 8.937348320614547e-05, 'atoms8_cpp_s': 1.2424978194758296e-05, 'tll_cpp_s': 5.3419003961607814e-05}
+{'case': 'mixture-II', 'n': 1000, 'function': 'hfunc2', 'sink4_numpy_s': 8.932099444791675e-05, 'atoms8_cpp_s': 1.2370990589261055e-05, 'tll_cpp_s': 5.949498154222965e-05}
+{'case': 'mixture-II', 'n': 1000, 'function': 'hinv1', 'sink4_numpy_s': 0.0002716539893299341, 'atoms8_cpp_s': 0.0006632629956584424, 'tll_cpp_s': 4.635899676941335e-05}
+{'case': 'mixture-II', 'n': 1000, 'function': 'hinv2', 'sink4_numpy_s': 0.0002725919912336394, 'atoms8_cpp_s': 0.0006601619970751926, 'tll_cpp_s': 4.708550113718957e-05}
+{'case': 'mixture-II', 'n': 1000, 'function': 'max |hinv1(hfunc1) - v|', 'sink4_numpy_s': 2.220446049250313e-16, 'atoms8_cpp_s': 6.661338147750939e-16, 'tll_cpp_s': 5.051514762044462e-15}
+{'case': 'mixture-II', 'n': 100000, 'function': 'pdf', 'sink4_numpy_s': 0.0084128970047459, 'atoms8_cpp_s': 0.02720573249098379, 'tll_cpp_s': 0.0009282020037062466}
+{'case': 'mixture-II', 'n': 100000, 'function': 'hfunc1', 'sink4_numpy_s': 0.009361554984934628, 'atoms8_cpp_s': 0.0009408610058017075, 'tll_cpp_s': 0.005761946988059208}
+{'case': 'mixture-II', 'n': 100000, 'function': 'hfunc2', 'sink4_numpy_s': 0.009391063504153863, 'atoms8_cpp_s': 0.0009452879894524813, 'tll_cpp_s': 0.0060682120092678815}
+{'case': 'mixture-II', 'n': 100000, 'function': 'hinv1', 'sink4_numpy_s': 0.05297045201587025, 'atoms8_cpp_s': 0.06619321301695891, 'tll_cpp_s': 0.00539268899592571}
+{'case': 'mixture-II', 'n': 100000, 'function': 'hinv2', 'sink4_numpy_s': 0.05273248450248502, 'atoms8_cpp_s': 0.06607847200939432, 'tll_cpp_s': 0.005357137008104473}
+{'case': 'mixture-II', 'n': 100000, 'function': 'max |hinv1(hfunc1) - v|', 'sink4_numpy_s': 3.3306690738754696e-16, 'atoms8_cpp_s': 0.00417713581415291, 'tll_cpp_s': 0.29575999208221593}
+{'case': 'mixture-II', 'n': 0, 'function': 'h-table build (s)', 'sink4_numpy_s': 0.00020421500084921718, 'atoms8_cpp_s': 0.0005745209928136319}
+{'case': 'mixture-II', 'n': 0, 'function': 'h-table bytes', 'sink4_numpy_s': 63504, 'atoms8_cpp_s': 2400000.0}
+{'case': 'mixture-II', 'n': 0, 'function': 'parameter bytes (fp64 / 4-bit)', 'sink4_numpy_s': 1216, 'atoms8_cpp_s': 416, 'tll_cpp_s': 7200}
+{'case': 'mixture-II', 'n': 40, 'function': 'max |hfunc1 - quadrature of own pdf|', 'sink4_numpy_s': np.float64(3.3306690738754696e-16), 'atoms8_cpp_s': np.float64(0.04829149828835255)}
+{'case': 'mixture-II', 'n': 1000, 'function': 'fit (s); sink4 = fixed penalty', 'sink4_numpy_s': 0.028619195014471188, 'atoms8_cpp_s': 0.0029229439969640225, 'tll_cpp_s': 0.0059107929992023855}
+{'case': 'mixture-II', 'n': 1000, 'function': 'fit (s); sink4 = fit_auto, 6 penalties', 'sink4_numpy_s': 0.26153526749112643}
+{'case': 'mixture-II', 'n': 1000, 'function': 'binned counts (s)', 'sink4_numpy_s': 0.00011282600462436676}
+{'case': 'mixture-II', 'n': 10000, 'function': 'fit (s); sink4 = fixed penalty', 'sink4_numpy_s': 0.037322104995837435, 'atoms8_cpp_s': 0.009021617996040732, 'tll_cpp_s': 0.05909052450442687}
+{'case': 'mixture-II', 'n': 10000, 'function': 'fit (s); sink4 = fit_auto, 6 penalties', 'sink4_numpy_s': 0.3261263095046161}
+{'case': 'mixture-II', 'n': 10000, 'function': 'binned counts (s)', 'sink4_numpy_s': 0.0010237520036753267}
+
+real	0m36.025s
+user	0m34.901s
+sys	0m1.123s
