@@ -17,7 +17,8 @@ add_library(atomvine_core STATIC
   cpp/src/kernels_generic.cpp
   cpp/src/hfunc.cpp
   cpp/src/pair.cpp
-  cpp/src/vine.cpp)
+  cpp/src/vine.cpp
+  cpp/src/sample.cpp)
 target_include_directories(atomvine_core PUBLIC cpp/include)
 if(MSVC)
   target_compile_definitions(atomvine_core PUBLIC _USE_MATH_DEFINES)
