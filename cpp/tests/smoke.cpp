@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 int main() {
@@ -28,5 +29,44 @@ int main() {
     std::printf("kernels=%s fits=%d train_ll=%.4f eval_ll=%.4f\n", kernels().name, V.candidate_fits(),
                 V.train_loglik(), mean);
     // AR(1) with rho = 0.7 over 3 edges: true mean log-density ~ 3 * 0.337 = 1.01
-    return (mean > 0.8 && mean < 1.2) ? 0 : 1;
+    int fail = (mean > 0.8 && mean < 1.2) ? 0 : 1;
+
+    // Mixed families (experimental sink4 edges), a fixed D-vine structure, thread invariance.
+    VineControls mix;
+    mix.family_sink4 = true;
+    mix.num_threads = 1;
+    const VineStructure dvine = {{{0, 1}, {1, 2}, {2, 3}}, {{0, 2, 1}, {1, 3, 2}}, {{0, 3, 1, 2}}};
+    const auto A = Vinecop::select(u.data(), n, d, mix, &dvine);
+    mix.num_threads = 3;
+    const auto B = Vinecop::select(u.data(), n, d, mix, &dvine);
+    const auto la = A.logpdf(u.data(), n), lb = B.logpdf(u.data(), n, 2);
+    double mean_mix = 0;
+    int sink4_edges = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        mean_mix += la[i] / n;
+        if (la[i] != lb[i]) fail |= 2;
+    }
+    for (const auto& tree : A.trees())
+        for (const auto& e : tree) sink4_edges += e.family == FAMILY_SINK4;
+    const auto& e0 = A.trees()[0][0];
+    const double h = e0.hfunc1(0.3, 0.6);
+    if (!(std::fabs(e0.hinv1(0.3, h) - 0.6) < 1e-9)) fail |= 4;
+    if (!(mean_mix > 0.8 && mean_mix < 1.2)) fail |= 8;
+    std::printf("mixed: sink4 edges=%d npars=%.1f eval_ll=%.4f\n", sink4_edges, A.npars(), mean_mix);
+    VineControls s4only;
+    s4only.family_atoms8 = false;
+    s4only.family_sink4 = true;
+    const auto S = Vinecop::select(u.data(), n, d, s4only);
+    for (const auto& e : S.trees()[0])
+        if (e.family != FAMILY_SINK4) fail |= 16;
+    bool threw = false;
+    try {
+        const VineStructure bad = {{{0, 1}, {0, 2}, {2, 3}}, {{0, 3, 1}, {1, 3, 2}}, {{0, 3, 1, 2}}};
+        Vinecop::select(u.data(), n, d, s4only, &bad);
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    if (!threw) fail |= 32;
+    if (fail) std::printf("FAIL code %d\n", fail);
+    return fail;
 }

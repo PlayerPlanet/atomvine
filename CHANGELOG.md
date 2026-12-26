@@ -10,6 +10,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
+- sink4 edges in vines (experimental): `FitControlsVinecop(family_set=...)` chooses each edge's
+  family from ATOMS8 only (the default, unchanged), sink4 only, or both by `selection_criterion`
+  (AIC/BIC on each fit's effective degrees of freedom, or log-likelihood); independence is still
+  chosen by the same criterion. `FitControlsVinecop(sink4_controls=FitControlsSink4(...))` sets
+  the sink4 penalty. Fitting, `logpdf`/`pdf`/`loglik`, `aic`/`bic` (sink4 edges count their
+  effective degrees of freedom), `rosenblatt`, `inverse_rosenblatt` and `simulate` all support
+  mixed-family vines; results do not depend on `num_threads`. Using sink4 emits the
+  `ExperimentalWarning`.
+- `Vinecop.from_data(..., matrix=M)` fits the pair copulas of a given R-vine structure
+  (vinecopulib's matrix convention) instead of selecting one.
+- `Vinecop.get_family(tree, edge)` and `Vinecop.families` (`"atoms8"`, `"sink4"` or `"indep"`).
+- Vine dictionary format `atomvine.Vinecop/2`, written only when a vine has sink4 edges (it adds
+  a `family` to every edge); ATOMS8-only vines are still written as `atomvine.Vinecop/1`, and
+  both versions load. Round trips, including through JSON, are bit-exact.
+- `benchmarks/vine_odd_shapes.py` (vine-level comparison on odd-shaped edges with the structure
+  fixed) and `benchmarks/sink4_rank_step.py` (why h-outputs are re-ranked before sink4 fits).
+
+### Changed
+
+- `Vinecop.npars` is a float when the vine has sink4 edges (an int otherwise, as before).
+- sink4 h-functions are clamped to [0, 1] (rounding could leave them a few ulp outside).
+- `to_pyvinecopulib` also converts sink4 pair copulas (to `tll` grids).
 
 ## [0.1.0] - 2026-12-05
 

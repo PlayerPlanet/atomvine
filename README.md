@@ -146,8 +146,8 @@ spreads out more after equity crashes than after rallies. Two limits worth knowi
 ATOMS8 has an approximation floor on multimodal shapes: a total Hermite degree of 8 cannot
 separate tight clusters, so its error stops falling as n grows. `atomvine.experimental.Sink4Bicop`
 targets that gap. It is a research preview: the API and the numerics may change in any release,
-importing `atomvine.experimental` emits an `ExperimentalWarning` (a `FutureWarning`), and it is
-not used by `Vinecop`.
+importing `atomvine.experimental` emits an `ExperimentalWarning` (a `FutureWarning`), and
+`Vinecop` uses it only when asked to (see [sink4 in vines](#sink4-in-vines)).
 
 sink4 is a grid minimum-information copula (Bedford, Daneshkhah and Wilson 2016): a 12 × 12
 tensor spline basis plus the eight ATOMS8 tail atoms on a 61 × 61 grid of normal scores, with
@@ -179,6 +179,45 @@ are on the `research/sink4` branch. The wheels are built for any x86-64 CPU and 
 rank-transforms the data, so on the same CPU the packaged fit takes 8 to 15 ms (n = 10³ to
 10⁵) and the automatic penalty 80 to 95 ms on one thread, or about 25 ms with
 `FitControlsSink4(num_threads=6)`.
+
+### sink4 in vines
+
+`FitControlsVinecop(family_set=...)` chooses each edge's family: `("atoms8",)` (the default,
+unchanged), `("sink4",)`, or `("atoms8", "sink4")`, which fits both on every candidate edge and
+keeps the one `selection_criterion` prefers (AIC or BIC on each fit's effective degrees of
+freedom, or the log-likelihood). Independence is chosen by the same criterion, as before.
+`matrix=` fits a given structure instead of selecting one.
+
+```python
+import atomvine as av
+from atomvine.experimental import FitControlsSink4
+
+ctl = av.FitControlsVinecop(family_set=("atoms8", "sink4"), num_threads=8)
+vine = av.Vinecop.from_data(u, controls=ctl)               # or matrix=M for a fixed structure
+vine.families                                              # [["sink4", "atoms8", ...], ...]
+vine.loglik(u_test), vine.aic(u_test), vine.simulate(1000, seeds=[1])
+av.Vinecop.from_dict(vine.to_dict())                       # bit-exact; format atomvine.Vinecop/2
+```
+
+Every pair copula, of either family, is fitted to re-ranked pseudo-observations, so sink4's own
+rank step is the identity inside a vine (`benchmarks/sink4_rank_step.py`: re-ranking h-outputs
+and ranking them inside the fit agree within 0.1 mnats per observation, while binning raw
+h-outputs loses about 0.1 nats). sink4 edges count their effective degrees of freedom in
+`npars`, `aic` and `bic`. Vines without sink4 edges are still written as `atomvine.Vinecop/1`.
+
+An 8-dimensional D-vine whose first three trees hold the six mixture copulas above (three of
+them twice) and parametric copulas (`benchmarks/vine_odd_shapes.py`). Every method fits the
+true structure, so only the pair copulas differ. KL(true ‖ fit) of the whole vine in
+millinats on 10⁵ held-out points and fit time on one thread (Windows, Intel Core 12th gen):
+
+| n | atomvine | sink4 | mixed (AIC) | `tll` | parametric (itau) |
+| --- | --- | --- | --- | --- | --- |
+| 2 000 | 1471 / 0.16 s | **571** / 2.1 s | **571** / 2.2 s | 1104 / 1.0 s | 3006 / 0.9 s |
+| 10 000 | 1000 / 0.21 s | **280** / 2.6 s | **280** / 2.7 s | 671 / 5.7 s | 2997 / 4.3 s |
+| 100 000 | 660 / 0.52 s | **169** / 3.0 s | **169** / 3.0 s | 352 / 102 s | 2997 / 37 s |
+
+On this suite the AIC choice picks sink4 on every non-independent edge, so the mixed vine is the
+sink4 vine; fitting both families costs little over sink4 alone.
 
 ## Development
 

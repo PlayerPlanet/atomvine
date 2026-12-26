@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from . import _core
+
+if TYPE_CHECKING:  # importing atomvine.experimental emits its ExperimentalWarning
+    from .experimental import FitControlsSink4
+
+#: Pair-copula families a vine edge can use.
+FAMILIES = ("atoms8", "sink4")
 
 
 @dataclass
@@ -59,16 +67,31 @@ class FitControlsVinecop(FitControlsBicop):
     num_threads:
         Worker threads for fitting candidate pairs; ``0`` uses every hardware thread.
     selection_criterion:
-        How each selected edge chooses between its fitted ATOMS8 copula and the independence
-        copula: ``"aic"`` (default) or ``"bic"`` compare the fitted log-likelihood with the
-        penalised fit's effective degrees of freedom; ``"loglik"`` always keeps the fit.
+        How each edge chooses its pair copula: ``"aic"`` (default) or ``"bic"`` score every
+        fit by its log-likelihood penalised by its effective degrees of freedom, pick the best
+        family in ``family_set`` and then keep it only if it beats the independence copula;
+        ``"loglik"`` picks the family with the highest log-likelihood and never chooses
+        independence.
+    family_set:
+        Pair-copula families each edge may use: ``("atoms8",)`` (default), ``("sink4",)`` or
+        ``("atoms8", "sink4")``, which fits both on every candidate edge and keeps the one
+        ``selection_criterion`` prefers. The independence copula is governed by
+        ``selection_criterion``, as for ATOMS8-only vines. ``"sink4"`` is an experimental
+        research preview (see :mod:`atomvine.experimental`); using it emits an
+        ``ExperimentalWarning`` once per process.
+    sink4_controls:
+        :class:`atomvine.experimental.FitControlsSink4` for the sink4 fits (default: automatic
+        penalty choice by AIC). Its ``num_threads`` is ignored: edges are fitted in parallel
+        with ``num_threads`` threads, one edge per thread.
     max_iter, grad_tol, penalty, penalty_power:
-        Passed to every pair-copula fit (see :class:`FitControlsBicop`).
+        Passed to every ATOMS8 pair-copula fit (see :class:`FitControlsBicop`).
     """
 
     trunc_lvl: int | None = None
     num_threads: int = 0
     selection_criterion: str = "aic"
+    family_set: Sequence[str] = ("atoms8",)
+    sink4_controls: FitControlsSink4 | None = None
 
     def _to_core_vine(self) -> _core.VineControls:
         if self.trunc_lvl is not None and self.trunc_lvl < 0:
@@ -83,4 +106,19 @@ class FitControlsVinecop(FitControlsBicop):
             raise ValueError("selection_criterion must be 'aic', 'bic' or 'loglik'")
         c.indep_criterion = crit[self.selection_criterion]
         c.fit = self._to_core()
+        fams = (self.family_set,) if isinstance(self.family_set, str) else tuple(self.family_set)
+        bad = [f for f in fams if f not in FAMILIES]
+        if bad or not fams:
+            raise ValueError(
+                f"family_set must be a non-empty subset of {FAMILIES}, got {self.family_set!r}"
+            )
+        c.family_atoms8 = "atoms8" in fams
+        c.family_sink4 = "sink4" in fams
+        if c.family_sink4:
+            from .experimental._sink4 import FitControlsSink4, _warn_experimental
+
+            _warn_experimental(stacklevel=3)
+            c.sink4 = (self.sink4_controls or FitControlsSink4())._to_core()
+        elif self.sink4_controls is not None:
+            raise ValueError("sink4_controls is set but 'sink4' is not in family_set")
         return c
