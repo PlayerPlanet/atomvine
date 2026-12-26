@@ -224,7 +224,8 @@ def test_old_format_still_loads():
     """A dictionary written by atomvine 0.1/0.2 (format 1) loads and evaluates identically."""
     fx = json.loads((DATA / "vinecop_v1.json").read_text())
     v = av.Vinecop.from_dict(fx["vine"])
-    np.testing.assert_array_equal(v.logpdf(np.array(fx["probe"])), np.array(fx["logpdf"]))
+    # The stored values were computed on Windows/MSVC; libm differs slightly across platforms.
+    np.testing.assert_allclose(v.logpdf(np.array(fx["probe"])), fx["logpdf"], rtol=1e-9)
     assert v.to_dict() == fx["vine"]
     assert set(sum(v.families, [])) <= {"atoms8", "indep"}
 
