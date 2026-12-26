@@ -1,0 +1,23 @@
+8-d D-vine with odd-shaped edges; true structure given to every method.
+machine: Intel64 Family 6 Model 154 Stepping 3, GenuineIntel (Windows-11-10.0.26300-SP0), one thread per fit
+held-out n = 100000; mean over seeds (number of seeds in brackets)
+
+      n method      test ll/obs  KL (mnats)   fit (s)  edges chosen
+   2000 (truth)          4.9330
+   2000 atoms8           3.4616  1471.4 +-10.7     0.16  [5] atoms8 16.0, indep 12.0
+   2000 sink4            4.3624   570.5 +-22.6     2.05  [5] indep 12.0, sink4 16.0
+   2000 mixed-aic        4.3624   570.5 +-22.6     2.17  [5] indep 12.0, sink4 16.0
+   2000 tll              3.8287  1104.3 +-10.0     1.01  [5] indep 12.0, tll 16.0
+   2000 par-itau         1.9268  3006.2 +-7.9      0.85  [5] clayton 3.2, frank 4.8, gaussian 3.6, gumbel 3.0, indep 5.6, joe 2.4, student 5.4
+  10000 (truth)          4.9277
+  10000 atoms8           3.9277  1000.0 +-4.7      0.21  [3] atoms8 16.0, indep 12.0
+  10000 sink4            4.6475   280.2 +-12.8     2.63  [3] indep 11.3, sink4 16.7
+  10000 mixed-aic        4.6475   280.2 +-12.8     2.70  [3] indep 11.3, sink4 16.7
+  10000 tll              4.2565   671.2 +-8.4      5.72  [3] indep 12.0, tll 16.0
+  10000 par-itau         1.9304  2997.3 +-5.0      4.28  [3] clayton 5.7, frank 6.3, gaussian 3.3, gumbel 1.7, indep 3.0, joe 2.0, student 6.0
+ 100000 (truth)          4.9304
+ 100000 atoms8           4.2701   660.3 +-1.6      0.52  [2] atoms8 17.0, indep 11.0
+ 100000 sink4            4.7613   169.1 +-0.9      3.01  [2] indep 12.0, sink4 16.0
+ 100000 mixed-aic        4.7613   169.1 +-0.9      3.01  [2] indep 12.0, sink4 16.0
+ 100000 tll              4.5780   352.4 +-0.9    101.53  [2] indep 12.0, tll 16.0
+ 100000 par-itau         1.9336  2996.8 +-1.6     37.48  [2] clayton 4.5, frank 8.0, gaussian 3.5, gumbel 2.0, indep 1.0, joe 3.0, student 6.0
