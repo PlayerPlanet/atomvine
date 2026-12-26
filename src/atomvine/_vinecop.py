@@ -1,4 +1,5 @@
-"""Regular vine copula built from ATOMS8 pair copulas, with a pyvinecopulib-style interface."""
+"""Regular vine copula built from ATOMS8 (and optionally sink4) pair copulas, with a
+pyvinecopulib-style interface."""
 
 from __future__ import annotations
 
@@ -12,33 +13,62 @@ from ._bicop import Bicop
 from ._controls import FitControlsVinecop
 from ._util import as_unit_array
 
+#: Format tags of :meth:`Vinecop.to_dict`. Version 1 (atomvine 0.1 and 0.2) holds ATOMS8 edges
+#: only; version 2 adds a ``family`` per edge and sink4 edges. ``to_dict`` writes version 1
+#: whenever the vine has no sink4 edge, so such dictionaries stay readable by older releases.
+_FORMAT_V1 = "atomvine.Vinecop/1"
+_FORMAT_V2 = "atomvine.Vinecop/2"
+_SINK4 = 1  # _core VineEdge.family of a sink4 edge (0 = ATOMS8, including independence)
+
 
 class Vinecop:
-    """A regular (R-)vine copula whose pair copulas are ATOMS8 copulas.
+    """A regular (R-)vine copula whose pair copulas are ATOMS8 copulas, or with
+    ``FitControlsVinecop(family_set=...)`` a mix of ATOMS8 and sink4 copulas.
 
     Fit with :meth:`from_data`. Structure selection follows Dissmann et al. (2013): tree by
     tree, every admissible pair is fitted and a maximum spanning tree on the fitted
-    log-likelihood is kept.
+    log-likelihood is kept. Pass ``matrix=`` to fit a given structure instead.
+
+    Pseudo-observations are re-ranked after every h-transform, so each pair copula of either
+    family is fitted to exact pseudo-observations ``rank / (n + 1)``. sink4 edges (an
+    experimental research preview, see :mod:`atomvine.experimental`) are fitted only when
+    ``"sink4"`` is in ``family_set``.
 
     Edges are stored like vinecopulib does: ``get_pair_copula(t, e)`` is the copula of the
     edge with conditioned variables ``(matrix[d-1-e, e], matrix[t, e])`` (1-based) given
     ``matrix[0:t, e]``, with the diagonal variable as its first argument.
     """
 
-    def __init__(self, _core_obj: _core.Vinecop) -> None:
+    def __init__(self, _core_obj: _core.Vinecop, _sink4_info: dict | None = None) -> None:
         self._v = _core_obj
+        # Fit summaries of sink4 edges restored by from_dict, keyed by (tree, core edge index);
+        # freshly fitted edges carry theirs in the core object.
+        self._sink4_info = _sink4_info or {}
 
     # ---- construction ----------------------------------------------------------------
     @classmethod
-    def from_data(cls, data: np.ndarray, controls: FitControlsVinecop | None = None) -> Vinecop:
-        """Select the structure and fit all pair copulas to ``n x d`` pseudo-observations."""
+    def from_data(
+        cls,
+        data: np.ndarray,
+        controls: FitControlsVinecop | None = None,
+        *,
+        matrix: np.ndarray | None = None,
+    ) -> Vinecop:
+        """Fit to ``n x d`` pseudo-observations.
+
+        Without ``matrix`` the structure is selected (Dissmann et al. 2013). With ``matrix``,
+        a ``d x d`` R-vine matrix in vinecopulib's convention (1-based, zeros below the
+        anti-diagonal, as returned by :attr:`matrix` or by pyvinecopulib), the pair copulas of
+        that structure are fitted; ``controls.trunc_lvl`` still truncates it.
+        """
         u = as_unit_array(data)
         if u.shape[1] < 2:
             raise ValueError("need at least 2 columns")
         if u.shape[0] < 10:
             raise ValueError("need at least 10 observations")
         ctl = (controls or FitControlsVinecop())._to_core_vine()
-        return cls(_core.Vinecop.select(u, ctl))
+        structure = [] if matrix is None else _structure_from_matrix(matrix, u.shape[1])
+        return cls(_core.Vinecop.select(u, ctl, structure))
 
     # ---- properties --------------------------------------------------------------------
     @property
@@ -53,8 +83,29 @@ class Vinecop:
         return self._v.trunc_lvl
 
     @property
-    def npars(self) -> int:
-        return self._v.npars
+    def npars(self) -> int | float:
+        """Parameters counted by :meth:`aic` and :meth:`bic`.
+
+        52 per ATOMS8 edge that is not the independence copula; for a sink4 edge its effective
+        degrees of freedom, as pyvinecopulib counts nonparametric families. An ``int`` unless
+        the vine has sink4 edges.
+        """
+        k = self._v.npars
+        return k if self._has_sink4 else int(round(k))
+
+    @cached_property
+    def _has_sink4(self) -> bool:
+        return any(e.family == _SINK4 for tree in self._v.trees for e in tree)
+
+    def get_family(self, tree: int, edge: int) -> str:
+        """Family of ``edge`` in ``tree`` (matrix order): ``"atoms8"``, ``"sink4"``, ``"indep"``."""
+        return _family_name(self._matrix_and_map[1][(tree, edge)][0])
+
+    @property
+    def families(self) -> list[list[str]]:
+        """:meth:`get_family` of every edge, tree by tree in matrix order."""
+        d = self.dim
+        return [[self.get_family(t, e) for e in range(d - 1 - t)] for t in range(d - 1)]
 
     @property
     def fit_stats(self) -> dict:
@@ -68,18 +119,33 @@ class Vinecop:
     @cached_property
     def _edges(self) -> list[list[dict]]:
         out = []
-        for tree in self._v.trees:
+        for t, tree in enumerate(self._v.trees):
             out.append(
                 [
                     {
                         "conditioned": (e.var_a, e.var_b),
                         "conditioning": tuple(e.conditioning),
                         "core": e,
+                        "key": (t, k),
                     }
-                    for e in tree
+                    for k, e in enumerate(tree)
                 ]
             )
         return out
+
+    def _sink4_summary(self, key: tuple[int, int], core_edge) -> dict | None:
+        """Fit summary (penalty, edf, ...) of a sink4 edge, as Sink4Bicop keeps it."""
+        c = core_edge.sink4
+        if c.fitted:
+            return {
+                "lam": c.lam,
+                "q": c.q,
+                "edf": c.edf,
+                "nobs": c.nobs,
+                "loglik": c.loglik,
+                "iterations": c.iterations,
+            }
+        return self._sink4_info.get(key)
 
     @cached_property
     def _matrix_and_map(self) -> tuple[np.ndarray, dict]:
@@ -90,17 +156,32 @@ class Vinecop:
         """R-vine matrix in vinecopulib's convention (1-based, zeros below the anti-diagonal)."""
         return self._matrix_and_map[0].copy()
 
-    def get_pair_copula(self, tree: int, edge: int) -> Bicop:
+    def get_pair_copula(self, tree: int, edge: int):
         """Pair copula of ``edge`` in ``tree`` (both 0-based), in matrix order.
 
-        Its first argument is the column's diagonal variable ``matrix[d-1-edge, edge]``.
+        Its first argument is the column's diagonal variable ``matrix[d-1-edge, edge]``. A
+        :class:`~atomvine.Bicop` for ATOMS8 and independence edges, an
+        :class:`atomvine.experimental.Sink4Bicop` for sink4 edges.
         """
         core_edge, swapped = self._matrix_and_map[1][(tree, edge)]
+        if core_edge.family == _SINK4:
+            from .experimental._sink4 import Sink4Bicop
+
+            key = self._edge_key(core_edge)
+            s = Sink4Bicop(_core_obj=core_edge.sink4, _info=self._sink4_summary(key, core_edge))
+            return _swapped_sink4(s) if swapped else s
         b = Bicop(_core_obj=core_edge.pair_copula)
         return _Swapped(b) if swapped else b
 
+    def _edge_key(self, core_edge) -> tuple[int, int]:
+        for tree in self._edges:
+            for e in tree:
+                if e["core"] is core_edge:
+                    return e["key"]
+        raise KeyError("edge not in this vine")
+
     @property
-    def pair_copulas(self) -> list[list[Bicop]]:
+    def pair_copulas(self) -> list[list]:
         d = self.dim
         return [[self.get_pair_copula(t, e) for e in range(d - 1 - t)] for t in range(d - 1)]
 
@@ -142,24 +223,42 @@ class Vinecop:
 
     # ---- (de)serialisation -------------------------------------------------------------
     def to_dict(self) -> dict:
+        """JSON-serialisable state; :meth:`from_dict` restores the vine bit for bit.
+
+        Format ``"atomvine.Vinecop/1"`` (as written by atomvine 0.1 and 0.2) when every edge is
+        ATOMS8 or independence, ``"atomvine.Vinecop/2"`` when there are sink4 edges. Version 2
+        adds ``"family"`` to every edge and, for sink4 edges, the Sink4Bicop dictionary (with
+        its Sinkhorn scaling vectors) plus the edge's ``"edf"`` and training ``"mean_loglik"``.
+        """
+        v2 = self._has_sink4
         trees = []
-        for tree in self._v.trees:
-            trees.append(
-                [
-                    {
-                        "a": e.a,
-                        "b": e.b,
-                        "s": e.s,
-                        "var_a": e.var_a,
-                        "var_b": e.var_b,
-                        "conditioning": list(e.conditioning),
-                        "pair_copula": Bicop(_core_obj=e.pair_copula).to_dict(),
-                    }
-                    for e in tree
-                ]
-            )
+        for t, tree in enumerate(self._v.trees):
+            out = []
+            for k, e in enumerate(tree):
+                rec = {
+                    "a": e.a,
+                    "b": e.b,
+                    "s": e.s,
+                    "var_a": e.var_a,
+                    "var_b": e.var_b,
+                    "conditioning": list(e.conditioning),
+                }
+                if e.family == _SINK4:
+                    from .experimental._sink4 import Sink4Bicop
+
+                    info = self._sink4_summary((t, k), e)
+                    rec["family"] = "sink4"
+                    rec["pair_copula"] = Sink4Bicop(_core_obj=e.sink4, _info=info).to_dict()
+                    rec["edf"] = float(e.sink4_edf)
+                    rec["mean_loglik"] = float(e.sink4_mean_loglik)
+                else:
+                    if v2:
+                        rec["family"] = "atoms8"
+                    rec["pair_copula"] = Bicop(_core_obj=e.pair_copula).to_dict()
+                out.append(rec)
+            trees.append(out)
         return {
-            "format": "atomvine.Vinecop/1",
+            "format": _FORMAT_V2 if v2 else _FORMAT_V1,
             "dim": self.dim,
             "trunc_lvl": self.trunc_lvl,
             "trees": trees,
@@ -167,33 +266,115 @@ class Vinecop:
 
     @classmethod
     def from_dict(cls, d: dict) -> Vinecop:
-        if d.get("format") != "atomvine.Vinecop/1":
-            raise ValueError("not an atomvine Vinecop dictionary")
+        """Restore a vine from :meth:`to_dict` output (format version 1 or 2)."""
+        fmt = d.get("format")
+        if fmt not in (_FORMAT_V1, _FORMAT_V2):
+            raise ValueError(
+                f"not an atomvine Vinecop dictionary (format {fmt!r}; "
+                f"this release reads {_FORMAT_V1!r} and {_FORMAT_V2!r})"
+            )
         trees = []
-        for tree in d["trees"]:
+        info: dict = {}
+        for t, tree in enumerate(d["trees"]):
             edges = []
-            for e in tree:
+            for k, e in enumerate(tree):
                 E = _core.VineEdge()
                 E.a, E.b, E.s = int(e["a"]), int(e["b"]), int(e["s"])
                 E.var_a, E.var_b = int(e["var_a"]), int(e["var_b"])
                 E.conditioning = [int(x) for x in e["conditioning"]]
-                E.pair_copula = Bicop.from_dict(e["pair_copula"])._c
+                family = e.get("family", "atoms8") if fmt == _FORMAT_V2 else "atoms8"
+                if family == "sink4":
+                    from .experimental._sink4 import Sink4Bicop
+
+                    s = Sink4Bicop.from_dict(e["pair_copula"])
+                    E.family = _SINK4
+                    E.sink4 = s._c
+                    E.sink4_edf = float(e["edf"])
+                    E.sink4_mean_loglik = float(e["mean_loglik"])
+                    if s._info:
+                        info[(t, k)] = s._info
+                elif family == "atoms8":
+                    E.pair_copula = Bicop.from_dict(e["pair_copula"])._c
+                else:
+                    raise ValueError(f"unsupported pair-copula family {family!r}")
                 edges.append(E)
             trees.append(edges)
-        return cls(_core.Vinecop(int(d["dim"]), trees, int(d["trunc_lvl"])))
+        return cls(_core.Vinecop(int(d["dim"]), trees, int(d["trunc_lvl"])), _sink4_info=info)
 
     def __repr__(self) -> str:
+        if self._has_sink4:
+            n4 = sum(e.family == _SINK4 for tree in self._v.trees for e in tree)
+            return (
+                f"<atomvine.Vinecop d={self.dim}, trunc_lvl={self.trunc_lvl}, "
+                f"{n4} sink4 edges, {self.npars:.1f} parameters>"
+            )
         return (
             f"<atomvine.Vinecop d={self.dim}, trunc_lvl={self.trunc_lvl}, {self.npars} parameters>"
         )
 
 
-class _Swapped(Bicop):
-    """View of a pair copula with its arguments exchanged: c'(u1, u2) = c(u2, u1)."""
+def _family_name(core_edge) -> str:
+    if core_edge.family == _SINK4:
+        return "sink4"
+    return "indep" if core_edge.pair_copula.is_independence else "atoms8"
 
-    def __init__(self, inner: Bicop) -> None:
-        self._c = inner._c
-        self._inner = inner
+
+def _edge_copula(core_edge):
+    """The core pair copula of an edge (both families take n x 2 arrays in h/hinv)."""
+    return core_edge.sink4 if core_edge.family == _SINK4 else core_edge.pair_copula
+
+
+def _structure_from_matrix(matrix: np.ndarray, d: int) -> list[list[list[int]]]:
+    """Edges {x, y, conditioning...} (0-based) of a vinecopulib-convention R-vine matrix."""
+    M = np.asarray(matrix)
+    if M.shape != (d, d):
+        raise ValueError(f"matrix must be {d} x {d}, got shape {M.shape}")
+    if not np.all(np.isfinite(M)) or not np.all(M == np.round(M)):
+        raise ValueError("matrix must hold integers")
+    M = M.astype(np.int64)
+    diag = sorted(int(M[d - 1 - e, e]) for e in range(d))
+    if diag != list(range(1, d + 1)):
+        raise ValueError("the anti-diagonal of matrix must be a permutation of 1..d")
+    for e in range(d):
+        col = M[: d - e, e]
+        if np.any(col < 1) or np.any(col > d):
+            raise ValueError("matrix entries above the anti-diagonal must lie in 1..d")
+        if len(set(col.tolist())) != len(col):
+            raise ValueError(f"matrix column {e} repeats a variable")
+    return [
+        [
+            [int(M[d - 1 - e, e]) - 1, int(M[t, e]) - 1] + [int(x) - 1 for x in M[:t, e]]
+            for e in range(d - 1 - t)
+        ]
+        for t in range(d - 1)
+    ]
+
+
+_SWAPPED_SINK4 = None
+
+
+def _swapped_sink4(inner):
+    """A Sink4Bicop view with its arguments exchanged (class built on first use, because
+    importing atomvine.experimental emits its ExperimentalWarning)."""
+    global _SWAPPED_SINK4
+    if _SWAPPED_SINK4 is None:
+        from .experimental._sink4 import Sink4Bicop
+
+        class _SwappedSink4(_SwapMixin, Sink4Bicop):
+            def __init__(self, inner) -> None:
+                self._c = inner._c
+                self._info = inner._info
+                self._inner = inner
+
+            def __repr__(self) -> str:
+                return repr(self._inner)[:-1] + " (arguments swapped)>"
+
+        _SWAPPED_SINK4 = _SwappedSink4
+    return _SWAPPED_SINK4(inner)
+
+
+class _SwapMixin:
+    """Evaluation of a pair copula with its arguments exchanged: c'(u1, u2) = c(u2, u1)."""
 
     @staticmethod
     def _sw(u: np.ndarray) -> np.ndarray:
@@ -224,11 +405,19 @@ class _Swapped(Bicop):
     def simulate(self, n, seeds=()):
         return self._inner.simulate(n, seeds)[:, ::-1]
 
-    def density_grid(self):
-        return self._inner.density_grid().T
-
     def to_dict(self):
         raise NotImplementedError("serialise the Vinecop instead")
+
+
+class _Swapped(_SwapMixin, Bicop):
+    """View of an ATOMS8 pair copula with its arguments exchanged."""
+
+    def __init__(self, inner: Bicop) -> None:
+        self._c = inner._c
+        self._inner = inner
+
+    def density_grid(self):
+        return self._inner.density_grid().T
 
     def __repr__(self) -> str:
         return "<atomvine.Bicop atoms8 (arguments swapped), 52 parameters>"
@@ -302,7 +491,7 @@ class _Sampler:
         if key in memo:
             return memo[key]
         core_edge, a, b, Dlow = self.by_nodeset[key]
-        pc = core_edge.pair_copula
+        pc = _edge_copula(core_edge)
         other = b if var == a else a
         ua = self._cond(a, Dlow, U, memo)
         ub = self._cond(b, Dlow, U, memo)
@@ -345,7 +534,7 @@ class _Sampler:
                 y = partners[t]
                 D = frozenset(partners[:t])
                 core_edge, a, b, _ = self.by_nodeset[(x, D | {y})]
-                pc = core_edge.pair_copula
+                pc = _edge_copula(core_edge)
                 q = self._cond(y, D, U, memo)
                 if x == a:  # p = h(x | y) = hfunc2(x, y)  ->  x = hinv2(p, y)
                     p = np.asarray(pc.hinv2(np.ascontiguousarray(np.column_stack([p, q]))))

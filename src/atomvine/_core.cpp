@@ -120,7 +120,8 @@ NB_MODULE(_core, m) {
         .def_rw("lam", &sink4::FitSettings::lam)
         .def_rw("q", &sink4::FitSettings::q)
         .def_rw("atoms", &sink4::FitSettings::atoms)
-        .def_rw("num_threads", &sink4::FitSettings::num_threads);
+        .def_rw("num_threads", &sink4::FitSettings::num_threads)
+        .def_rw("rank", &sink4::FitSettings::rank);
 
     nb::class_<sink4::Copula>(m, "Sink4Copula")
         .def(nb::init<>())
@@ -183,7 +184,10 @@ NB_MODULE(_core, m) {
         .def_rw("trunc_lvl", &VineControls::trunc_lvl)
         .def_rw("num_threads", &VineControls::num_threads)
         .def_rw("indep_criterion", &VineControls::indep_criterion)
-        .def_rw("fit", &VineControls::fit);
+        .def_rw("fit", &VineControls::fit)
+        .def_rw("family_atoms8", &VineControls::family_atoms8)
+        .def_rw("family_sink4", &VineControls::family_sink4)
+        .def_rw("sink4", &VineControls::sink4);
 
     nb::class_<VineEdge>(m, "VineEdge")
         .def(nb::init<>())
@@ -193,21 +197,29 @@ NB_MODULE(_core, m) {
         .def_rw("var_a", &VineEdge::var_a)
         .def_rw("var_b", &VineEdge::var_b)
         .def_rw("conditioning", &VineEdge::conditioning)
-        .def_rw("pair_copula", &VineEdge::pc);
+        .def_rw("family", &VineEdge::family)
+        .def_rw("pair_copula", &VineEdge::pc)
+        .def_rw("sink4", &VineEdge::s4)
+        .def_rw("sink4_edf", &VineEdge::s4_edf)
+        .def_rw("sink4_mean_loglik", &VineEdge::s4_mean_loglik)
+        .def_prop_ro("mean_loglik", &VineEdge::mean_loglik)
+        .def_prop_ro("edf", &VineEdge::edf)
+        .def_prop_ro("npars", &VineEdge::npars)
+        .def_prop_ro("is_independence", &VineEdge::is_independence);
 
     nb::class_<Vinecop>(m, "Vinecop")
         .def(nb::init<int, std::vector<std::vector<VineEdge>>, int>(), nb::arg("dim"), nb::arg("trees"),
              nb::arg("trunc_lvl") = -1)
         .def_static(
             "select",
-            [](const CArray2& u, const VineControls& ctl) {
+            [](const CArray2& u, const VineControls& ctl, const VineStructure& structure) {
                 const std::size_t n = u.shape(0);
                 const int d = static_cast<int>(u.shape(1));
                 check_unit(u.data(), n * d);
                 nb::gil_scoped_release release;
-                return Vinecop::select(u.data(), n, d, ctl);
+                return Vinecop::select(u.data(), n, d, ctl, structure.empty() ? nullptr : &structure);
             },
-            nb::arg("u"), nb::arg("controls") = VineControls{})
+            nb::arg("u"), nb::arg("controls") = VineControls{}, nb::arg("structure") = VineStructure{})
         .def(
             "logpdf",
             [](const Vinecop& v, const CArray2& u, int num_threads) {

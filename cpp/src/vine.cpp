@@ -5,8 +5,10 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #if !defined(ATOMVINE_NO_THREADS)
@@ -105,24 +107,55 @@ Vinecop::Vinecop(int dim, std::vector<std::vector<VineEdge>> trees, int trunc_lv
             if (e.a < 0 || e.a >= m || e.b < 0 || e.b >= m) throw std::invalid_argument("edge refers to missing node");
         m -= 1;
     }
+    for (const auto& tree : trees_)
+        for (const auto& e : tree)
+            if (e.family != FAMILY_ATOMS8 && e.family != FAMILY_SINK4)
+                throw std::invalid_argument("unknown pair-copula family");
     trunc_lvl_ = trunc_lvl < 0 ? static_cast<int>(trees_.size())
                                : std::min(trunc_lvl, static_cast<int>(trees_.size()));
     for (const auto& tree : trees_)
-        for (const auto& e : tree) train_ll_ += e.pc.mean_loglik();
+        for (const auto& e : tree) train_ll_ += e.mean_loglik();
 }
 
-int Vinecop::npars() const {
-    int k = 0;
+double Vinecop::npars() const {
+    double k = 0.0;
     for (int t = 0; t < trunc_lvl_; ++t)
-        for (const auto& e : trees_[t]) k += e.pc.npars();
+        for (const auto& e : trees_[t]) k += e.npars();
     return k;
 }
 
-Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineControls& ctl) {
+Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineControls& ctl,
+                        const VineStructure* structure) {
     if (d < 2) throw std::invalid_argument("dimension must be at least 2");
     if (n < 10) throw std::invalid_argument("need at least 10 observations");
     if (n >= (std::size_t{1} << 31)) throw std::invalid_argument("too many observations");
+    if (!ctl.family_atoms8 && !ctl.family_sink4) throw std::invalid_argument("no pair-copula family allowed");
     const int max_trees = ctl.trunc_lvl < 0 ? d - 1 : std::min(ctl.trunc_lvl, d - 1);
+    // Fixed structure: per tree, the edges as (sorted conditioned pair, sorted conditioning set).
+    std::vector<std::vector<std::pair<std::pair<int, int>, std::vector<int>>>> fixed;
+    if (structure) {
+        if (static_cast<int>(structure->size()) != d - 1)
+            throw std::invalid_argument("structure must list d - 1 trees");
+        for (int t = 0; t < d - 1; ++t) {
+            const auto& tree = (*structure)[t];
+            if (static_cast<int>(tree.size()) != d - 1 - t)
+                throw std::invalid_argument("structure: tree has wrong number of edges");
+            auto& out = fixed.emplace_back();
+            for (const auto& e : tree) {
+                if (static_cast<int>(e.size()) != t + 2) throw std::invalid_argument("structure: edge has wrong size");
+                for (int x : e)
+                    if (x < 0 || x >= d) throw std::invalid_argument("structure: variable out of range");
+                std::vector<int> cond(e.begin() + 2, e.end());
+                std::sort(cond.begin(), cond.end());
+                out.push_back({{std::min(e[0], e[1]), std::max(e[0], e[1])}, std::move(cond)});
+            }
+        }
+    }
+    const double nn = static_cast<double>(n);
+    // Penalty per effective degree of freedom on the n * mean log-likelihood scale.
+    const double pen = ctl.indep_criterion == 2 ? 0.5 * std::log(nn) : (ctl.indep_criterion == 1 ? 1.0 : 0.0);
+    sink4::FitSettings s4set = ctl.sink4;
+    s4set.num_threads = 1;
 
     // Shared lookup: u and z for every rank 0..n-1 on the grid (i + 1) / (n + 1).
     std::vector<double> u_of(n), z_of(n);
@@ -168,19 +201,73 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
                         }
                 if (cnt == 1) cand.push_back({a, b, s});
             }
+        if (structure) {  // keep only the edges of the given tree
+            std::vector<Cand> keep;
+            for (const Cand& c : cand) {
+                const auto& A = nodes[c.a].vars;
+                const auto& B = nodes[c.b].vars;
+                const auto da = set_diff(A, B), db = set_diff(B, A);
+                if (da.size() != 1 || db.size() != 1) continue;
+                const std::pair<int, int> cp{std::min(da[0], db[0]), std::max(da[0], db[0])};
+                const auto cond = set_inter(A, B);
+                for (const auto& f : fixed[lvl])
+                    if (f.first == cp && f.second == cond) {
+                        keep.push_back(c);
+                        break;
+                    }
+            }
+            if (static_cast<int>(keep.size()) != m - 1)
+                throw std::invalid_argument("structure is not a valid R-vine (tree " + std::to_string(lvl + 1) +
+                                            ")");
+            cand = std::move(keep);
+        }
         auto ranks = [&](const Node& nd, int s) -> const std::vector<int>& {
             return use_side1(nd.ends, s) ? nd.rk1 : nd.rk2;
         };
-        std::vector<PairCopula> fitted(cand.size(), PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0));
+        // Every candidate is fitted with each allowed family; the criterion picks the family
+        // (ties keep ATOMS8). The chosen fit's log-likelihood is the spanning-tree weight.
+        std::vector<VineEdge> fitted(cand.size());
+        for (auto& f : fitted) f.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+        std::vector<int> iters(cand.size(), 0);
         if (fit_level) parallel_for(static_cast<int>(cand.size()), ctl.num_threads, [&](int c) {
             const auto& ra = ranks(nodes[cand[c].a], cand[c].s);
             const auto& rb = ranks(nodes[cand[c].b], cand[c].s);
-            fitted[c] = PairCopula::fit_ranks(ra.data(), rb.data(), n, u_of.data(), z_of.data(), ctl.fit);
+            VineEdge& F = fitted[c];
+            double best = -std::numeric_limits<double>::infinity();
+            if (ctl.family_atoms8) {
+                F.pc = PairCopula::fit_ranks(ra.data(), rb.data(), n, u_of.data(), z_of.data(), ctl.fit);
+                iters[c] += F.pc.iterations();
+                best = nn * F.pc.mean_loglik() - pen * F.pc.edf();
+            }
+            if (ctl.family_sink4) {
+                // The columns are exact pseudo-observations (ranks on the grid i / (n + 1)), so
+                // sink4's own rank step returns them unchanged.
+                std::vector<double> u(n), v(n);
+                for (std::size_t i = 0; i < n; ++i) {
+                    u[i] = u_of[ra[i]];
+                    v[i] = u_of[rb[i]];
+                }
+                sink4::Copula s4 = sink4::Copula::fit(u.data(), v.data(), n, s4set);
+                iters[c] += s4.iterations();
+                // Exact log-likelihood at the data (the fit reports the binned one), so that it
+                // is comparable with ATOMS8's in the family choice and the spanning tree.
+                double ll = 0.0;
+                for (std::size_t i = 0; i < n; ++i) ll += s4.logpdf(u[i], v[i]);
+                ll /= nn;
+                const double edf = s4.edf();
+                if (!ctl.family_atoms8 || nn * ll - pen * edf > best) {
+                    F.family = FAMILY_SINK4;
+                    F.s4 = std::move(s4);
+                    F.s4_edf = edf;
+                    F.s4_mean_loglik = ll;
+                    F.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+                }
+            }
         });
         if (fit_level)
-            for (const auto& f : fitted) {
-                ++V.fits_;
-                V.iters_ += f.iterations();
+            for (std::size_t c = 0; c < cand.size(); ++c) {
+                V.fits_ += static_cast<int>(ctl.family_atoms8) + static_cast<int>(ctl.family_sink4);
+                V.iters_ += iters[c];
             }
 
         // Maximum spanning tree on fitted log-likelihood (Kruskal).
@@ -213,16 +300,19 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
         parallel_for(static_cast<int>(chosen.size()), ctl.num_threads, [&](int e) {
             const Cand& cd = cand[chosen[e]];
             VineEdge& E = tree[e];
+            E = std::move(fitted[chosen[e]]);
             E.a = cd.a;
             E.b = cd.b;
             E.s = cd.s;
-            E.pc = std::move(fitted[chosen[e]]);
             if (fit_level && ctl.indep_criterion > 0) {
-                const double gain = static_cast<double>(n) * E.pc.mean_loglik();
-                const double cost = ctl.indep_criterion == 2
-                                        ? 0.5 * E.pc.edf() * std::log(static_cast<double>(n))
-                                        : E.pc.edf();
-                if (gain <= cost) E.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+                const double gain = nn * E.mean_loglik();
+                const double cost = ctl.indep_criterion == 2 ? 0.5 * E.edf() * std::log(nn) : E.edf();
+                if (gain <= cost) {
+                    E.family = FAMILY_ATOMS8;
+                    E.s4 = sink4::Copula();
+                    E.s4_edf = E.s4_mean_loglik = 0.0;
+                    E.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+                }
             }
             const auto& A = nodes[cd.a].vars;
             const auto& B = nodes[cd.b].vars;
@@ -230,14 +320,14 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
             E.var_b = set_diff(B, A).at(0);
             E.conditioning = set_inter(A, B);
             if (lvl + 1 < max_trees) {  // only fitted trees need transformed columns
-                E.pc.prepare();
+                E.prepare();
                 const auto& ra = ranks(nodes[cd.a], cd.s);
                 const auto& rb = ranks(nodes[cd.b], cd.s);
                 std::vector<double> h1(n), h2(n);
                 for (std::size_t i = 0; i < n; ++i) {
                     const double u = u_of[ra[i]], v = u_of[rb[i]];
-                    h1[i] = E.pc.hfunc2(u, v);  // h(a | b)
-                    h2[i] = E.pc.hfunc1(u, v);  // h(b | a)
+                    h1[i] = E.hfunc2(u, v);  // h(a | b)
+                    h2[i] = E.hfunc1(u, v);  // h(b | a)
                 }
                 Node& nd = next[e];
                 radix_rank(h2, nd.rk1);
@@ -246,7 +336,7 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
             next[e].ends = {cd.a, cd.b};
             next[e].vars = set_union(A, B);
         });
-        for (const auto& E : tree) V.train_ll_ += E.pc.mean_loglik();
+        for (const auto& E : tree) V.train_ll_ += E.mean_loglik();
         V.trees_.push_back(std::move(tree));
         nodes = std::move(next);
     }
@@ -292,10 +382,10 @@ std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_t
                 }
                 for (std::size_t i = 0; i < k; ++i) {
                     const double u = ua[i], v = vb[i];
-                    out[lo + i] += E.pc.logpdf(u, v);
+                    out[lo + i] += E.logpdf(u, v);
                     if (!last) {
-                        C.v1[i] = E.pc.hfunc1(u, v);  // h(b | a)
-                        C.v2[i] = E.pc.hfunc2(u, v);  // h(a | b)
+                        C.v1[i] = E.hfunc1(u, v);  // h(b | a)
+                        C.v2[i] = E.hfunc2(u, v);  // h(a | b)
                     }
                 }
             }
