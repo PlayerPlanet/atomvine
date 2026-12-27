@@ -24,6 +24,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
+- Statistical guarantees for the ATOMS8 pair copula (#23). Proofs, assumptions and
+  verification tables are in `docs/theory.md`, and `benchmarks/guarantees.py` reproduces the
+  tables. Fits are unchanged: single pair fits are bit-identical, and nothing below runs unless
+  called.
+  - `Bicop.fit_diagnostics()`: a convergence certificate built on the strict convexity of the
+    fit's objective. It gives the float64 gradient, the minimum Hessian eigenvalue, and rigorous
+    bounds on the distance to the unique minimiser and on the log-likelihood left on the table.
+    `Bicop.refine()` polishes a fit with float64 Newton steps.
+  - `Bicop.aic(u, df="edf")` and `Bicop.bic(u, df="edf")` charge the effective degrees of
+    freedom `Bicop.edf` instead of the nominal 52. The default stays 52.
+  - `Bicop.covariance()`, `Bicop.standard_errors()` and `Bicop.wald_test(L, r)`: a sandwich
+    covariance with the Genest–Ghoudi–Rivest correction for pseudo-observations.
+  - `Bicop.rotated(90 | 180 | 270)`, `Bicop.reflected("u1" | "u2")` and `Bicop.transposed()`:
+    exact symmetries of the square, with no refit.
+  - `atomvine.symmetry_test(u, "exchangeability" | "radial")`, also available as
+    `Bicop.test_exchangeability()` and `Bicop.test_radial_symmetry()`: score tests of
+    symmetry with parametric-bootstrap p-values.
+  - `atomvine.independence_test(u)`: a score test of independence that needs no fit. It is
+    centred and scaled by exact permutation moments, and reports a one-step estimate of the
+    log-likelihood gain.
+  - `Bicop.mi_lower_bound()`: a cross-fitted Donsker–Varadhan lower bound on the mutual
+    information, with a confidence interval.
+  - C++: `PairCopula::fit_info()` (`FitInfo`: data feature means, ridge, final gradient and
+    exit status), and `features()` / `features_grad()`.
+
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
 - Gradients: `Bicop.hfunc1_grad` and `hfunc2_grad` (h and its derivatives in u, v and the 52

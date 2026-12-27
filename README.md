@@ -183,6 +183,35 @@ and the fit first rank-transforms the data, so on the same CPU the packaged fit 
 15 ms (n = 10³ to 10⁵) and the automatic penalty 80 to 95 ms on one thread, or about 25 ms
 with `FitControlsSink4(num_threads=6)`.
 
+## Statistical guarantees
+
+ATOMS8 is an exponential family, so a pair-copula fit comes with guarantees that most copula
+families cannot offer. Each one is proved and checked numerically in
+[`docs/theory.md`](docs/theory.md), which also reports where a first attempt failed:
+
+```python
+b = av.Bicop.from_data(u)
+b.fit_diagnostics()        # unique optimum: gradient, Hessian eigenvalue, error bounds
+b.aic(u, df="edf")         # charges the effective degrees of freedom, not the nominal 52
+b.standard_errors()        # sandwich standard errors with a correction for ranks
+b.rotated(90)              # exact rotations and reflections, no refit
+b.test_radial_symmetry()   # bootstrap score test (also test_exchangeability)
+av.independence_test(u)    # needs no fit; detects dependence that Kendall's tau misses
+b.mi_lower_bound()         # cross-fitted lower bound on the mutual information
+```
+
+- **Certified fits.** The fitting objective is strictly convex, so the optimum is unique, and
+  the final gradient bounds the distance to it. `refine()` polishes a fit to a gradient of 1e-10.
+- **Honest model size.** `edf` is 10–30 effective parameters for n ≤ 5000. The observed
+  overfitting is about half of `edf`, against the 52 that AIC charges by default.
+- **Inference.** Standard errors include the Genest–Ghoudi–Rivest rank correction and are
+  calibrated per coefficient. The symmetry tests use bootstrap p-values, with sizes between 0.015
+  and 0.078 at the 5% level.
+- **Independence test.** It is centred and scaled by exact permutation moments. The χ² test has
+  the right size from n = 200, and a permutation option covers degree 8.
+- **Mutual information.** The Donsker–Varadhan bound holds in population. Its 95% lower
+  confidence bound covered the true value in 98–100% of runs.
+
 ## Development
 
 ```bash
