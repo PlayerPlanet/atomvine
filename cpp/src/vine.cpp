@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -93,6 +94,369 @@ std::vector<int> set_union(const std::vector<int>& a, const std::vector<int>& b)
 // side 2 when it is ends.second. For an edge (a, b): sharing a conditions a away, giving
 // h(b | a) on side 1; sharing b gives h(a | b) on side 2.
 inline bool use_side1(const std::pair<int, int>& ends, int s) { return s < 0 || s == ends.first; }
+
+// ---- fixed-structure plans and batched fitting ---------------------------------------------
+
+struct PlanEdge {
+    int a = 0, b = 0, s = -1;  // parent nodes in the previous tree (variable indices in tree 0)
+    int var_a = 0, var_b = 0;  // conditioned variables (the pair copula's first/second argument)
+    std::vector<int> conditioning;
+};
+
+struct FixedPlan {
+    std::vector<std::vector<PlanEdge>> trees;
+};
+
+FixedPlan build_fixed_plan(const VineStructure& structure, int d) {
+    if (static_cast<int>(structure.size()) != d - 1)
+        throw std::invalid_argument("structure must list d - 1 trees");
+    struct Label {
+        std::pair<int, int> pair;
+        std::vector<int> cond;
+        bool used = false;
+    };
+    std::vector<std::vector<Label>> labels(d - 1);
+    for (int t = 0; t < d - 1; ++t) {
+        const auto& tree = structure[t];
+        if (static_cast<int>(tree.size()) != d - 1 - t)
+            throw std::invalid_argument("structure: tree has wrong number of edges");
+        auto& out = labels[t];
+        for (const auto& e : tree) {
+            if (static_cast<int>(e.size()) != t + 2)  // tree t edges have t + 2 variables
+                throw std::invalid_argument("structure: edge has wrong size");
+            std::vector<int> all = e;
+            for (int x : all)
+                if (x < 0 || x >= d) throw std::invalid_argument("structure: variable out of range");
+            std::sort(all.begin(), all.end());
+            if (std::adjacent_find(all.begin(), all.end()) != all.end())
+                throw std::invalid_argument("structure: edge repeats a variable");
+            std::vector<int> cond(e.begin() + 2, e.end());
+            std::sort(cond.begin(), cond.end());
+            out.push_back({{std::min(e[0], e[1]), std::max(e[0], e[1])}, std::move(cond), false});
+        }
+        // Duplicate edge labels cannot belong to a valid R-vine.
+        for (std::size_t i = 0; i < out.size(); ++i)
+            for (std::size_t j = i + 1; j < out.size(); ++j)
+                if (out[i].pair == out[j].pair && out[i].cond == out[j].cond)
+                    throw std::invalid_argument("structure: duplicate edge");
+    }
+
+    FixedPlan plan;
+    plan.trees.resize(d - 1);
+    struct PlanNode {
+        std::pair<int, int> ends;
+        std::vector<int> vars;
+    };
+    std::vector<PlanNode> nodes(d);
+    for (int j = 0; j < d; ++j) nodes[j] = {{j, j}, {j}};
+    for (int lvl = 0; lvl < d - 1; ++lvl) {
+        const int m = static_cast<int>(nodes.size());
+        auto& lab = labels[lvl];
+        std::vector<PlanNode> next;
+        next.reserve(m - 1);
+        auto& out = plan.trees[lvl];
+        for (int a = 0; a < m; ++a)
+            for (int b = a + 1; b < m; ++b) {
+                int s = -1;
+                if (lvl > 0) {
+                    const auto& ea = nodes[a].ends;
+                    const auto& eb = nodes[b].ends;
+                    int cnt = 0;
+                    for (int x : {ea.first, ea.second})
+                        for (int y : {eb.first, eb.second})
+                            if (x == y) {
+                                s = x;
+                                ++cnt;
+                            }
+                    if (cnt != 1) continue;
+                }
+                const auto& A = nodes[a].vars;
+                const auto& B = nodes[b].vars;
+                const auto da = set_diff(A, B), db = set_diff(B, A);
+                if (da.size() != 1 || db.size() != 1) continue;
+                const std::pair<int, int> cp{std::min(da[0], db[0]), std::max(da[0], db[0])};
+                const auto cond = set_inter(A, B);
+                int match = -1;
+                for (std::size_t k = 0; k < lab.size(); ++k) {
+                    if (!lab[k].used && lab[k].pair == cp && lab[k].cond == cond) {
+                        match = static_cast<int>(k);
+                        break;
+                    }
+                }
+                if (match < 0) continue;
+                lab[match].used = true;
+                out.push_back({a, b, s, da[0], db[0], cond});
+                next.push_back({{a, b}, set_union(A, B)});
+            }
+        if (static_cast<int>(out.size()) != m - 1)
+            throw std::invalid_argument("structure is not a valid R-vine (tree " + std::to_string(lvl + 1) +
+                                        ")");
+        // The chosen parent edges must span all m nodes of this tree.
+        std::vector<int> par(m);
+        std::iota(par.begin(), par.end(), 0);
+        auto find = [&](int x) {
+            while (par[x] != x) x = par[x] = par[par[x]];
+            return x;
+        };
+        for (const auto& pe : out) {
+            const int ra = find(pe.a), rb = find(pe.b);
+            if (ra == rb)
+                throw std::invalid_argument("structure is not a valid R-vine (tree " +
+                                            std::to_string(lvl + 1) + ")");
+            par[ra] = rb;
+        }
+        nodes = std::move(next);
+    }
+    return plan;
+}
+
+struct EdgeFitInfo {
+    VineEdge edge;
+    int iterations = 0;
+    int fits = 0;
+};
+
+EdgeFitInfo fit_one_edge(const int* ra, const int* rb, std::size_t n, const double* u_of,
+                         const double* z_of, const VineControls& ctl, const sink4::FitSettings& s4set,
+                         double nn, double pen) {
+    EdgeFitInfo out;
+    out.edge.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+    double best = -std::numeric_limits<double>::infinity();
+    if (ctl.family_atoms8) {
+        out.edge.pc = PairCopula::fit_ranks(ra, rb, n, u_of, z_of, ctl.fit);
+        out.iterations += out.edge.pc.iterations();
+        out.fits += 1;
+        best = nn * out.edge.pc.mean_loglik() - pen * out.edge.pc.edf();
+    }
+    if (ctl.family_sink4) {
+        std::vector<double> u(n), v(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            u[i] = u_of[ra[i]];
+            v[i] = u_of[rb[i]];
+        }
+        sink4::Copula s4 = sink4::Copula::fit(u.data(), v.data(), n, s4set);
+        out.iterations += s4.iterations();
+        out.fits += 1;
+        double ll = 0.0;
+        for (std::size_t i = 0; i < n; ++i) ll += s4.logpdf(u[i], v[i]);
+        ll /= nn;
+        const double edf = s4.edf();
+        if (!ctl.family_atoms8 || nn * ll - pen * edf > best) {
+            out.edge.family = FAMILY_SINK4;
+            out.edge.s4 = std::move(s4);
+            out.edge.s4_edf = edf;
+            out.edge.s4_mean_loglik = ll;
+            out.edge.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+        }
+    }
+    return out;
+}
+
+struct FittedPlan {
+    std::vector<std::vector<VineEdge>> trees;
+    std::vector<double> losses;
+    double train_ll = 0.0;
+    int fits = 0, iters = 0;
+};
+
+FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
+                          const std::vector<std::vector<int>>& init_ranks,
+                          const std::vector<double>& u_of, const std::vector<double>& z_of,
+                          const VineControls& ctl, const sink4::FitSettings& s4set, double nn,
+                          double pen, const std::vector<EdgeFitInfo>& cache,
+                          const std::vector<int>& key_to_cache, const double* validation,
+                          std::size_t n_val) {
+    const int max_trees = ctl.trunc_lvl < 0 ? d - 1 : std::min(ctl.trunc_lvl, d - 1);
+    const bool score = validation != nullptr && n_val > 0;
+    FittedPlan out;
+    out.trees.reserve(d - 1);
+    struct FitNode {
+        std::pair<int, int> ends;
+        const int* rk1 = nullptr;
+        const int* rk2 = nullptr;
+        std::vector<int> own1, own2;
+    };
+    std::vector<FitNode> nodes;
+    if (max_trees > 0) {
+        nodes.resize(d);
+        for (int j = 0; j < d; ++j) {
+            nodes[j].ends = {j, j};
+            nodes[j].rk1 = init_ranks[j].data();
+            nodes[j].rk2 = nodes[j].rk1;
+        }
+    }
+    // Validation columns are carried along with the training transforms so the h-tables built
+    // for a tree are reused for scoring that candidate; no second table build is needed.
+    struct ValCol {
+        std::pair<int, int> ends;
+        std::vector<double> v1, v2;
+    };
+    std::vector<ValCol> vcols;
+    std::vector<double> val_out;
+    if (score) {
+        vcols.resize(d);
+        for (int j = 0; j < d; ++j) {
+            vcols[j].ends = {j, j};
+            vcols[j].v1.resize(n_val);
+            for (std::size_t i = 0; i < n_val; ++i) vcols[j].v1[i] = validation[i * d + j];
+            vcols[j].v2 = vcols[j].v1;
+        }
+        val_out.assign(n_val, 0.0);
+    }
+    for (int lvl = 0; lvl < d - 1; ++lvl) {
+        const auto& pedges = plan.trees[lvl];
+        const bool fit_level = lvl < max_trees;
+        std::vector<VineEdge> tree(pedges.size());
+        if (fit_level) {
+            for (std::size_t e = 0; e < pedges.size(); ++e) {
+                const PlanEdge& pe = pedges[e];
+                const int* ra = nullptr;
+                const int* rb = nullptr;
+                if (lvl == 0) {
+                    ra = init_ranks[pe.a].data();
+                    rb = init_ranks[pe.b].data();
+                } else {
+                    const auto& na = nodes[pe.a];
+                    const auto& nb = nodes[pe.b];
+                    ra = use_side1(na.ends, pe.s) ? na.rk1 : na.rk2;
+                    rb = use_side1(nb.ends, pe.s) ? nb.rk1 : nb.rk2;
+                }
+                EdgeFitInfo info;
+                if (lvl == 0) {
+                    const int key = pe.var_a * d + pe.var_b;
+                    const int ci = key_to_cache[key];
+                    info = cache[ci];
+                } else {
+                    info = fit_one_edge(ra, rb, n, u_of.data(), z_of.data(), ctl, s4set, nn, pen);
+                }
+                out.fits += info.fits;
+                out.iters += info.iterations;
+                VineEdge& E = tree[e];
+                E = std::move(info.edge);
+                E.a = pe.a;
+                E.b = pe.b;
+                E.s = pe.s;
+                E.var_a = pe.var_a;
+                E.var_b = pe.var_b;
+                E.conditioning = pe.conditioning;
+                if (ctl.indep_criterion > 0) {
+                    const double gain = nn * E.mean_loglik();
+                    const double cost = ctl.indep_criterion == 2 ? 0.5 * E.edf() * std::log(nn) : E.edf();
+                    if (gain <= cost) {
+                        E.family = FAMILY_ATOMS8;
+                        E.s4 = sink4::Copula();
+                        E.s4_edf = E.s4_mean_loglik = 0.0;
+                        E.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+                    }
+                }
+            }
+        } else {
+            for (auto& E : tree) {
+                E.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+            }
+            for (std::size_t e = 0; e < pedges.size(); ++e) {
+                const PlanEdge& pe = pedges[e];
+                VineEdge& E = tree[e];
+                E.a = pe.a;
+                E.b = pe.b;
+                E.s = pe.s;
+                E.var_a = pe.var_a;
+                E.var_b = pe.var_b;
+                E.conditioning = pe.conditioning;
+            }
+        }
+        std::vector<FitNode> next;
+        std::vector<ValCol> vnext;
+        const bool val_this = score && lvl < max_trees;
+        const bool need_transform = lvl + 1 < max_trees;
+        if (need_transform || val_this) {
+            if (need_transform) {
+                next.resize(tree.size());
+                vnext.resize(tree.size());
+            }
+            if (need_transform) {
+                std::vector<const PairCopula*> pcs;
+                for (const auto& E : tree)
+                    if (E.family == FAMILY_ATOMS8) pcs.push_back(&E.pc);
+                if (!pcs.empty()) PairCopula::prepare_many(pcs.data(), pcs.size(), 1);
+            }
+            std::vector<double> h1(n), h2(n);
+            for (std::size_t e = 0; e < tree.size(); ++e) {
+                const PlanEdge& pe = pedges[e];
+                const VineEdge& E = tree[e];
+                if (need_transform) {
+                    const int* ra = nullptr;
+                    const int* rb = nullptr;
+                    if (lvl == 0) {
+                        ra = init_ranks[pe.a].data();
+                        rb = init_ranks[pe.b].data();
+                    } else {
+                        const auto& na = nodes[pe.a];
+                        const auto& nb = nodes[pe.b];
+                        ra = use_side1(na.ends, pe.s) ? na.rk1 : na.rk2;
+                        rb = use_side1(nb.ends, pe.s) ? nb.rk1 : nb.rk2;
+                    }
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const double u = u_of[ra[i]], v = u_of[rb[i]];
+                        const double zu = z_of[ra[i]], zv = z_of[rb[i]];
+                        h1[i] = E.hfunc2_z(u, v, zu, zv);
+                        h2[i] = E.hfunc1_z(u, v, zu, zv);
+                    }
+                }
+                if (val_this) {
+                    const ValCol& A = vcols[E.a];
+                    const ValCol& B = vcols[E.b];
+                    const auto& ua = use_side1(A.ends, E.s) ? A.v1 : A.v2;
+                    const auto& vb = use_side1(B.ends, E.s) ? B.v1 : B.v2;
+                    ValCol* C = nullptr;
+                    if (need_transform) {
+                        C = &vnext[e];
+                        C->ends = {E.a, E.b};
+                        C->v1.resize(n_val);
+                        C->v2.resize(n_val);
+                    }
+                    for (std::size_t i = 0; i < n_val; ++i) {
+                        const double u = ua[i], v = vb[i];
+                        const double zu = norm_quantile(u), zv = norm_quantile(v);
+                        val_out[i] += E.logpdf_z(u, v, zu, zv);
+                        if (need_transform) {
+                            C->v1[i] = E.hfunc1_z(u, v, zu, zv);
+                            C->v2[i] = E.hfunc2_z(u, v, zu, zv);
+                        }
+                    }
+                }
+                if (need_transform) {
+                    if (E.family == FAMILY_ATOMS8) E.pc.release_tables();
+                    FitNode& nd = next[e];
+                    nd.ends = {pe.a, pe.b};
+                    nd.own1.resize(n);
+                    nd.own2.resize(n);
+                    radix_rank(h2, nd.own1);
+                    radix_rank(h1, nd.own2);
+                    nd.rk1 = nd.own1.data();
+                    nd.rk2 = nd.own2.data();
+                }
+            }
+        }
+        for (const auto& E : tree) out.train_ll += E.mean_loglik();
+        out.trees.push_back(std::move(tree));
+        if (need_transform) {
+            nodes = std::move(next);
+            for (auto& nd : nodes) {
+                if (!nd.own1.empty()) {
+                    nd.rk1 = nd.own1.data();
+                    nd.rk2 = nd.own2.data();
+                }
+            }
+            if (score) vcols = std::move(vnext);
+        }
+    }
+    if (score) {
+        out.losses.resize(n_val);
+        for (std::size_t i = 0; i < n_val; ++i) out.losses[i] = -val_out[i];
+    }
+    return out;
+}
 
 }  // namespace
 
@@ -353,6 +717,92 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
     }
     V.trunc_lvl_ = max_trees;
     return V;
+}
+
+StructureFitBatch Vinecop::fit_structures(const double* data, std::size_t n, int d,
+                                          const std::vector<VineStructure>& structures,
+                                          const VineControls& ctl, const double* validation,
+                                          std::size_t n_val) {
+    if (d < 2) throw std::invalid_argument("dimension must be at least 2");
+    if (n < 10) throw std::invalid_argument("need at least 10 observations");
+    if (n >= (std::size_t{1} << 31)) throw std::invalid_argument("too many observations");
+    if (!ctl.family_atoms8 && !ctl.family_sink4) throw std::invalid_argument("no pair-copula family allowed");
+    const int M = static_cast<int>(structures.size());
+    StructureFitBatch result;
+    if (M == 0) return result;
+
+    // Validate and plan every structure before starting the parallel fits.
+    std::vector<FixedPlan> plans;
+    plans.reserve(M);
+    for (const auto& s : structures) plans.push_back(build_fixed_plan(s, d));
+
+    const double nn = static_cast<double>(n);
+    const double pen =
+        ctl.indep_criterion == 2 ? 0.5 * std::log(nn) : (ctl.indep_criterion == 1 ? 1.0 : 0.0);
+    sink4::FitSettings s4set = ctl.sink4;
+    s4set.num_threads = 1;
+    const int max_trees = ctl.trunc_lvl < 0 ? d - 1 : std::min(ctl.trunc_lvl, d - 1);
+
+    // Shared rank grid and training ranks of the raw variables.
+    std::vector<double> u_of(n), z_of(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        u_of[i] = static_cast<double>(i + 1) / static_cast<double>(n + 1);
+        z_of[i] = std::clamp(norm_quantile(u_of[i]), -ZCLIP, ZCLIP);
+    }
+    std::vector<std::vector<int>> init_ranks(d);
+    parallel_for(d, ctl.num_threads, [&](int j) {
+        std::vector<double> col(n);
+        for (std::size_t i = 0; i < n; ++i) col[i] = data[i * d + j];
+        radix_rank(col, init_ranks[j]);
+    });
+
+    // Tree-1 cache: fit each unordered variable pair used by at least one candidate once.
+    std::vector<int> key_to_cache(static_cast<std::size_t>(d) * d, -1);
+    std::vector<std::pair<int, int>> needed_pairs;
+    if (max_trees > 0) {
+        for (const auto& plan : plans)
+            for (const auto& pe : plan.trees[0]) {
+                const int key = pe.var_a * d + pe.var_b;
+                if (key_to_cache[key] < 0) {
+                    key_to_cache[key] = static_cast<int>(needed_pairs.size());
+                    needed_pairs.push_back({pe.var_a, pe.var_b});
+                }
+            }
+    }
+    std::vector<EdgeFitInfo> cache(needed_pairs.size());
+    if (!needed_pairs.empty())
+        parallel_for(static_cast<int>(needed_pairs.size()), ctl.num_threads, [&](int ci) {
+            const int a = needed_pairs[ci].first, b = needed_pairs[ci].second;
+            cache[ci] = fit_one_edge(init_ranks[a].data(), init_ranks[b].data(), n, u_of.data(),
+                                     z_of.data(), ctl, s4set, nn, pen);
+        });
+
+    const bool score = validation != nullptr && n_val > 0;
+    result.vines.resize(M);
+    if (score) result.losses.assign(static_cast<std::size_t>(n_val) * M, 0.0);
+    std::vector<std::exception_ptr> errs(M);
+    parallel_for(M, ctl.num_threads, [&](int m) {
+        try {
+            FittedPlan fp = fit_fixed_plan(plans[m], d, n, init_ranks, u_of, z_of, ctl, s4set, nn, pen,
+                                           cache, key_to_cache, validation, n_val);
+            Vinecop v;
+            v.d_ = d;
+            v.trunc_lvl_ = max_trees;
+            v.trees_ = std::move(fp.trees);
+            v.train_ll_ = fp.train_ll;
+            v.fits_ = fp.fits;
+            v.iters_ = fp.iters;
+            if (score)
+                for (std::size_t i = 0; i < n_val; ++i)
+                    result.losses[i * static_cast<std::size_t>(M) + m] = fp.losses[i];
+            result.vines[m] = std::move(v);
+        } catch (...) {
+            errs[m] = std::current_exception();
+        }
+    });
+    for (const auto& e : errs)
+        if (e) std::rethrow_exception(e);
+    return result;
 }
 
 std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_threads) const {

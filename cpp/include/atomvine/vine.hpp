@@ -91,6 +91,8 @@ struct VineEdge {
     double npars() const { return family == FAMILY_SINK4 ? s4_edf : static_cast<double>(pc.npars()); }
 };
 
+struct StructureFitBatch;
+
 class Vinecop {
 public:
     Vinecop() = default;
@@ -102,6 +104,17 @@ public:
     /// With a structure, fit the pair copulas of that structure instead of selecting one.
     static Vinecop select(const double* data, std::size_t n, int d, const VineControls& controls = {},
                           const VineStructure* structure = nullptr);
+
+    /// Fit several fixed structures on the same training data in parallel (across structures).
+    /// Tree-1 pair fits are shared through a cache (only pairs used by a candidate are fitted)
+    /// and each structure is fitted single-threaded. If validation is non-null, losses holds the
+    /// n_val x M matrix of per-observation negative log-densities (row-major, losses[i * M + m])
+    /// of the training fits on validation data. Results do not depend on controls.num_threads.
+    static StructureFitBatch fit_structures(const double* data, std::size_t n, int d,
+                                            const std::vector<VineStructure>& structures,
+                                            const VineControls& controls,
+                                            const double* validation = nullptr,
+                                            std::size_t n_val = 0);
 
     /// Log-density of each row of an m x d row-major array.
     std::vector<double> logpdf(const double* data, std::size_t m, int num_threads = 0) const;
@@ -123,6 +136,13 @@ private:
     std::vector<std::vector<VineEdge>> trees_;
     double train_ll_ = 0.0;
     int fits_ = 0, iters_ = 0;
+};
+
+/// Output of Vinecop::fit_structures: one fitted vine per structure, plus the optional
+/// validation NLL matrix (n_val x structures.size(), row-major).
+struct StructureFitBatch {
+    std::vector<Vinecop> vines;
+    std::vector<double> losses;
 };
 
 /// Run fn(i) for i in [0, n) on up to num_threads threads (0 = hardware concurrency).

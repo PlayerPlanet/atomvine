@@ -57,6 +57,50 @@ ctl = av.FitControlsVinecop(trunc_lvl=2, num_threads=4)  # fit two trees, rest i
 vine = av.Vinecop.from_data(u, controls=ctl)
 ```
 
+To fit a given R-vine structure instead of selecting one, pass an `RVineStructure` (or a
+`pyvinecopulib.RVineStructure`) as `structure=`, or its matrix as `matrix=`:
+
+```python
+s = av.RVineStructure.from_matrix(vine.matrix)
+vine_fixed = av.Vinecop.from_data(u, structure=s)
+```
+
+### Random-search structure learning
+
+`av.select_structure` is an alternative to Dissmann's greedy structure selection, following
+Vatter and Nagler (arXiv:2510.20035). It splits the data into training and validation parts,
+draws uniform random R-vine structures (Joe 2014, Algorithm 13), fits the candidates in
+parallel on the training part, scores them by held-out negative log-likelihood, and returns the
+best one refitted on all rows together with the DA-MCS-marg model confidence set:
+
+```python
+res = av.select_structure(
+    u,
+    n_structures=100,       # M candidates, including the Dissmann one when included
+    holdout=0.25,           # validation fraction
+    mcs_alpha=0.05,         # confidence-set level; None skips the MCS
+    include_dissmann=True,  # candidate 0 is the greedy Dissmann structure
+    trunc_lvl=None,         # fit depth for every candidate
+    refit=True,             # refit the winner on all of u
+    controls=av.FitControlsVinecop(num_threads=8),
+    seed=0,
+)
+res.best                    # winning Vinecop (refitted on all of u if refit=True)
+res.mcs                     # candidate indices in the model confidence set
+res.losses                  # (n_val, M) per-observation validation NLL
+res.structures              # candidate RVineStructure objects
+res.dissmann_in_mcs         # is greedy Dissmann in the confidence set?
+```
+
+Candidates are fitted in C++ with work parallelised over candidates, a shared tree-1 pair-fit
+cache, and validation scoring that reuses the h-tables built while fitting each candidate.
+`av.RVineStructure.sample(d, seeds=[...])` exposes the uniform sampler on its own. The first
+version supports the uniform sampler only, does not build ensembles of the MCS members, and
+uses a single hold-out split rather than cross-validation; uniform sampling is weak at high
+`d`, so `include_dissmann=True` is a useful safety net. If `u` comes from `to_pseudo_obs` on the
+full sample, ranking within the training split at the margin level avoids small validation
+leakage.
+
 Each pair copula is fitted by penalised maximum likelihood: a Gaussian prior on the 52
 parameters, stronger on high-degree terms and fading as `1/n`, keeps small samples from
 overfitting. `FitControlsBicop(penalty=0.0)` gives the plain maximum-likelihood fit; the default
@@ -88,10 +132,12 @@ b.to_dict()                 # JSON-serialisable; Bicop.from_dict reads it back
 | `pv.Vinecop.from_data(u, controls=pv.FitControlsVinecop(...))` | `av.Vinecop.from_data(u, controls=av.FitControlsVinecop(...))` |
 | `pdf`, `loglik`, `aic`, `bic`, `rosenblatt`, `inverse_rosenblatt`, `simulate`/`sample` | same names |
 | `matrix`, `get_pair_copula(t, e)`, `trunc_lvl` | same names, same matrix convention |
-| `family_set=...` | not needed: every edge uses ATOMS8 |
+| `RVineStructure.sample` / `from_matrix` | same names; `select_structure` adds random-search selection |
+| `from_data(..., structure=...)` / `matrix=...` | fitting a given structure (`structure` takes an `RVineStructure` or `pyvinecopulib.RVineStructure`) |
+| `family_set=...` | ATOMS8 or the experimental `sink4` family (`family_set=("atoms8", "sink4")`) |
 
-atomvine does not do family selection, discrete margins, or structures given in advance
-(`from_structure`). Convert a fitted model with `to_pyvinecopulib` when you need those tools.
+atomvine does not do discrete margins. Convert a fitted model with `to_pyvinecopulib` when you
+need those tools.
 
 ## How fast
 
@@ -104,6 +150,9 @@ a maximum spanning tree. atomvine makes each fit cheap:
 - Candidate pairs are fitted on all cores. The hot loops use AVX2/FMA kernels chosen at run
   time, with a portable fallback.
 - h-functions come from 256 × 256 cumulative tables built once per pair copula.
+- Random-search structure learning fits candidates in parallel across candidate structures,
+  shares tree-1 pair fits, and scores validation data with the same h-tables used to fit each
+  candidate (`benchmarks/structure_search.py`).
 
 On a 10-core Intel Core Ultra 5 225 (Linux, AVX2, 10 threads for every method):
 

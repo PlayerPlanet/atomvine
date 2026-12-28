@@ -27,7 +27,9 @@ class Vinecop:
 
     Fit with :meth:`from_data`. Structure selection follows Dissmann et al. (2013): tree by
     tree, every admissible pair is fitted and a maximum spanning tree on the fitted
-    log-likelihood is kept. Pass ``matrix=`` to fit a given structure instead.
+    log-likelihood is kept. Pass ``structure=`` (an :class:`RVineStructure`) or ``matrix=`` to
+    fit a given structure instead; use :func:`select_structure` for random-search selection
+    with a hold-out split and model confidence set.
 
     Pseudo-observations are re-ranked after every h-transform, so each pair copula of either
     family is fitted to exact pseudo-observations ``rank / (n + 1)``. sink4 edges (an
@@ -52,23 +54,34 @@ class Vinecop:
         data: np.ndarray,
         controls: FitControlsVinecop | None = None,
         *,
+        structure=None,
         matrix: np.ndarray | None = None,
     ) -> Vinecop:
         """Fit to ``n x d`` pseudo-observations.
 
-        Without ``matrix`` the structure is selected (Dissmann et al. 2013). With ``matrix``,
-        a ``d x d`` R-vine matrix in vinecopulib's convention (1-based, zeros below the
-        anti-diagonal, as returned by :attr:`matrix` or by pyvinecopulib), the pair copulas of
-        that structure are fitted; ``controls.trunc_lvl`` still truncates it.
+        Without ``structure`` or ``matrix`` the structure is selected (Dissmann et al. 2013).
+        With ``matrix``, a ``d x d`` R-vine matrix in vinecopulib's convention (1-based, zeros
+        below the anti-diagonal, as returned by :attr:`matrix` or by pyvinecopulib), the pair
+        copulas of that structure are fitted; ``controls.trunc_lvl`` still truncates it.
+        ``structure`` accepts an :class:`RVineStructure` (or any object exposing a ``.matrix``
+        attribute, such as ``pyvinecopulib.RVineStructure``); it cannot be combined with
+        ``matrix``.
         """
         u = as_unit_array(data)
         if u.shape[1] < 2:
             raise ValueError("need at least 2 columns")
         if u.shape[0] < 10:
             raise ValueError("need at least 10 observations")
+        if structure is not None and matrix is not None:
+            raise ValueError("pass either structure or matrix, not both")
+        if structure is not None:
+            if hasattr(structure, "matrix"):
+                matrix = structure.matrix
+            else:
+                raise TypeError("structure must expose a .matrix attribute (e.g. RVineStructure)")
         ctl = (controls or FitControlsVinecop())._to_core_vine()
-        structure = [] if matrix is None else _structure_from_matrix(matrix, u.shape[1])
-        return cls(_core.Vinecop.select(u, ctl, structure))
+        fixed = [] if matrix is None else _structure_from_matrix(matrix, u.shape[1])
+        return cls(_core.Vinecop.select(u, ctl, fixed))
 
     # ---- properties --------------------------------------------------------------------
     @property

@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Random-search structure learning (`select_structure`, `RVineStructure`, `StructureSearchResult`):
+  uniform R-vine sampling (Joe 2014, Algorithm 13), hold-out random search with an optional
+  Dissmann candidate, the DA-MCS-marg model confidence set (`mcs_alpha`), optional truncation
+  with candidate deduplication, and refitting the winner on all data. Candidate fits run in
+  parallel across structures in C++, share a tree-1 pair-fit cache, and score validation rows
+  while the per-tree h-tables are already built. `Vinecop.from_data(..., structure=...)` accepts
+  an `RVineStructure` (or a `pyvinecopulib.RVineStructure`); `matrix=` remains available.
+  Added `benchmarks/structure_search.py` and tests.
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - sink4 edges in vines (experimental): `FitControlsVinecop(family_set=...)` chooses each edge's
   family from ATOMS8 only (the default, unchanged), sink4 only, or both by `selection_criterion`
