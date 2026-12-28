@@ -1,0 +1,47 @@
+=== baseline ===
+Standard-suite mixed-family vine comparison; full Dissmann selection for every method.
+machine: 12th Gen Intel(R) Core(TM) i5-12600K (Linux-6.8.0-163-generic-x86_64-with-glibc2.39); 16 logical CPUs, 1 thread per fit, 2 workers, kernels=avx2
+held-out n = 20000; mean over seeds (count in brackets)
+
+gauss-ar1      d=5  n=  1000 (truth   0.8722 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          0.8476    24.6 +-0.0      0.11  [1] atoms8 4.0, indep 6.0
+  mixed-aic       0.8438    28.5 +-0.0      0.76  [1] indep 6.0, sink4 4.0
+  sink4           0.8438    28.5 +-0.0      0.75  [1] indep 6.0, sink4 4.0
+
+gauss-mixture  d=5  n=  1000 (truth   1.5197 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.0287   491.0 +-0.0      0.14  [1] atoms8 7.0, indep 3.0
+  mixed-aic       1.0467   473.0 +-0.0      0.97  [1] indep 3.0, sink4 7.0
+  sink4           1.0467   473.0 +-0.0      0.88  [1] indep 3.0, sink4 7.0
+
+param-vine     d=5  n=  1000 (truth   1.5595 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.4320   127.5 +-0.0      0.10  [1] atoms8 10.0
+  mixed-aic       1.4441   115.4 +-0.0      0.94  [1] sink4 10.0
+  sink4           1.4441   115.4 +-0.0      0.88  [1] sink4 10.0
+
+
+=== optimized ===
+Standard-suite mixed-family vine comparison; full Dissmann selection for every method.
+machine: 12th Gen Intel(R) Core(TM) i5-12600K (Linux-6.8.0-163-generic-x86_64-with-glibc2.39); 16 logical CPUs, 1 thread per fit, 2 workers, kernels=avx2
+held-out n = 20000; mean over seeds (count in brackets)
+
+gauss-ar1      d=5  n=  1000 (truth   0.8722 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          0.8476    24.6 +-0.0      0.09  [1] atoms8 4.0, indep 6.0
+  mixed-aic       0.8438    28.5 +-0.0      0.32  [1] indep 6.0, sink4 4.0
+  sink4           0.8438    28.5 +-0.0      0.28  [1] indep 6.0, sink4 4.0
+
+gauss-mixture  d=5  n=  1000 (truth   1.5197 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.0287   491.0 +-0.0      0.15  [1] atoms8 7.0, indep 3.0
+  mixed-aic       1.0467   473.0 +-0.0      0.48  [1] indep 3.0, sink4 7.0
+  sink4           1.0467   473.0 +-0.0      0.22  [1] indep 3.0, sink4 7.0
+
+param-vine     d=5  n=  1000 (truth   1.5595 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.4320   127.5 +-0.0      0.10  [1] atoms8 10.0
+  mixed-aic       1.4441   115.4 +-0.0      0.29  [1] sink4 10.0
+  sink4           1.4441   115.4 +-0.0      0.24  [1] sink4 10.0
+

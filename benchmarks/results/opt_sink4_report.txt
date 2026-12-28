@@ -1,0 +1,48 @@
+machine: 12th Gen Intel(R) Core(TM) i5-12600K (Linux-6.8.0-163-generic-x86_64-with-glibc2.39), kernels=avx2
+baseline: 0.1.0 avx2 (load 4.3; current 4.3)
+
+Pair fit times (min ms)
+  case                                            min_s base         min_s       speedup
+  pair-fit dgp=gauss-mixture n=1000 auto=False         5.600         3.477         1.61x
+  pair-fit dgp=gauss-mixture n=1000 auto=True         63.335        13.798         4.59x
+  pair-fit dgp=gauss-mixture n=5000 auto=False         7.145         4.436         1.61x
+  pair-fit dgp=gauss-mixture n=5000 auto=True         82.342        16.021         5.14x
+  pair-fit dgp=gauss-mixture n=10000 auto=False         7.363         4.778         1.54x
+  pair-fit dgp=gauss-mixture n=10000 auto=True        69.254        14.902         4.65x
+  pair-fit dgp=three-clusters n=5000 auto=False        14.071         8.684         1.62x
+  pair-fit dgp=three-clusters n=5000 auto=True        89.760        35.991         2.49x
+
+Point evaluation, 100k rows (min ms)
+  case                                            min_s base         min_s       speedup
+  eval n=100000 op=logpdf                              1.611         1.544         1.04x
+  eval n=100000 op=hfunc1                              1.148         1.153         1.00x
+  eval n=100000 op=hfunc2                              1.135         1.140         1.00x
+  eval n=100000 op=hinv1                               3.214         3.074         1.05x
+  eval n=100000 op=cdf                                 1.418         1.279         1.11x
+
+Mixed-family selection (min ms)
+  case                                            min_s base         min_s       speedup
+  selection d=5 n=5000 family=sink4 threads=1       1070.192       246.127         4.35x
+  selection d=5 n=5000 family=mixed threads=1       1122.120       298.636         3.76x
+  selection d=8 n=5000 family=sink4 threads=1       3162.949       737.206         4.29x
+  selection d=8 n=5000 family=mixed threads=1       3467.923       919.456         3.77x
+  selection d=10 n=5000 family=sink4 threads=1      4486.397      1033.987         4.34x
+  selection d=10 n=5000 family=mixed threads=1      4760.814      1296.982         3.67x
+
+Thread scaling (min ms)
+  case                                            min_s base         min_s       speedup
+  threads op=fit-selection-mixed threads=1          3364.174       930.886         3.61x
+  threads op=fit-fixed-mixed threads=1              1598.058       455.394         3.51x
+  threads op=logpdf-mixed threads=1                   50.828        33.064         1.54x
+  threads op=fit-selection-mixed threads=2          2067.431       583.106         3.55x
+  threads op=fit-fixed-mixed threads=2              1089.100       330.193         3.30x
+  threads op=logpdf-mixed threads=2                   32.100        21.917         1.46x
+  threads op=fit-selection-mixed threads=4          1200.843       413.694         2.90x
+  threads op=fit-fixed-mixed threads=4               685.035       229.571         2.98x
+  threads op=logpdf-mixed threads=4                   18.624        12.627         1.47x
+  threads op=fit-selection-mixed threads=8          1511.922       438.998         3.44x
+  threads op=fit-fixed-mixed threads=8               572.484       233.564         2.45x
+  threads op=logpdf-mixed threads=8                   13.192         8.512         1.55x
+  threads op=fit-selection-mixed threads=16         1539.553       443.071         3.47x
+  threads op=fit-fixed-mixed threads=16              851.923       249.095         3.42x
+  threads op=logpdf-mixed threads=16                  11.470         6.490         1.77x
