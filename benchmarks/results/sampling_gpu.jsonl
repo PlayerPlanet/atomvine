@@ -1,0 +1,185 @@
+{"impl": "machine", "method": "info", "cpu": "x86_64", "cpus": 16, "python": "3.12.3", "kernels": "avx2", "gpu": "NVIDIA GeForce RTX 3080", "torch": "2.14.1+cu130", "cuda": "13.0", "triton": "3.8.0", "capability": [8, 6], "command": "benchmarks/sampling_gpu.py run --out benchmarks/results/sampling_gpu.jsonl --threads 4 --budget 20", "label": "gpu"}
+{"impl": "atomvine", "method": "fit", "d": 2, "n": 2000, "threads": 4, "seconds": 0.006413107039406896, "label": "gpu"}
+{"impl": "atomvine", "method": "table_build", "d": 2, "n": 0, "threads": 4, "seconds": 0.004986714979168028, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "setup", "d": 2, "n": 0, "threads": 4, "seconds": 0.16308275499613956, "table_mb": 2.37468, "guide_mb": 0.1001, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "setup", "d": 2, "n": 0, "threads": 4, "seconds": 0.008750698005314916, "table_mb": 1.18734, "guide_mb": 0.1001, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 4, "seconds": 0.00075549102621153, "rows_per_s": 13236424.594142167, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 10000, "threads": 4, "seconds": 0.0005256470176391304, "rows_per_s": 19024173.37953061, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 4, "seconds": 0.00027902203146368265, "rows_per_s": 35839463.81417409, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 0, "seconds": 0.00025186495622619987, "rows_per_s": 39703816.480999455, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 0, "seconds": 0.0005017709918320179, "rows_per_s": 19929410.354091942, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 2, "n": 10000, "threads": 0, "seconds": 0.0003183340304531157, "rows_per_s": 31413543.77276608, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 2, "n": 10000, "threads": 0, "seconds": 0.000590265030041337, "rows_per_s": 16941542.342936505, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 0, "seconds": 0.0005024959682486951, "rows_per_s": 19900657.183085702, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 0, "seconds": 0.0005198860308155417, "rows_per_s": 19234984.991447195, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 2, "n": 10000, "threads": 0, "seconds": 0.0002979179844260216, "rows_per_s": 33566285.09442397, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 2, "n": 10000, "threads": 0, "seconds": 0.0005791590083390474, "rows_per_s": 17266415.36437238, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 4, "seconds": 0.004302672983612865, "rows_per_s": 23241366.560010348, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 100000, "threads": 4, "seconds": 0.004946340981405228, "rows_per_s": 20216964.494750734, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 4, "seconds": 0.0026781490305438638, "rows_per_s": 37339221.55171946, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 0, "seconds": 0.0005089939804747701, "rows_per_s": 196465977.66583377, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 0, "seconds": 0.00043003197060897946, "rows_per_s": 232540850.06374618, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 2, "n": 100000, "threads": 0, "seconds": 0.0004157960065640509, "rows_per_s": 240502550.3403809, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 2, "n": 100000, "threads": 0, "seconds": 0.0010093949967995286, "rows_per_s": 99069244.76252437, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 0, "seconds": 0.0002762859803624451, "rows_per_s": 361943808.61748844, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 0, "seconds": 0.0002501410199329257, "rows_per_s": 399774495.3099439, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 2, "n": 100000, "threads": 0, "seconds": 0.00015134800923988223, "rows_per_s": 660728875.802409, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 2, "n": 100000, "threads": 0, "seconds": 0.0006649160059168935, "rows_per_s": 150394935.76651666, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 4, "seconds": 0.04456188902258873, "rows_per_s": 22440700.38173411, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 1000000, "threads": 4, "seconds": 0.045514077006373554, "rows_per_s": 21971224.416128777, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 4, "seconds": 0.020668626995757222, "rows_per_s": 48382507.46918391, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 0, "seconds": 0.0036759559880010784, "rows_per_s": 272038077.5134859, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 0, "seconds": 0.003338159993290901, "rows_per_s": 299566228.70378274, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 2, "n": 1000000, "threads": 0, "seconds": 0.0033760839723981917, "rows_per_s": 296201163.29323786, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 2, "n": 1000000, "threads": 0, "seconds": 0.007888218970037997, "rows_per_s": 126771328.7116297, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 0, "seconds": 0.000599635997787118, "rows_per_s": 1667678397.7119045, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 0, "seconds": 0.000610213028267026, "rows_per_s": 1638771959.4253, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 2, "n": 1000000, "threads": 0, "seconds": 0.00042701198253780603, "rows_per_s": 2341854657.2319283, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 2, "n": 1000000, "threads": 0, "seconds": 0.0034133720328100026, "rows_per_s": 292965428.4349328, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 2, "n": 50000, "threads": 0, "what": "inverse vs CPU", "max_abs": 3.1086244689504383e-15, "q999": 9.020700852958008e-16, "median": 0.0, "k": null, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 2, "n": 50000, "threads": 0, "what": "rosenblatt vs CPU", "max_abs": 1.6653345369377348e-15, "q999": 7.771561172376096e-16, "median": 0.0, "k": null, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 2, "n": 50000, "threads": 0, "what": "GPU rosenblatt(inverse(w)) - w", "max_abs": 1.765254609153999e-14, "q999": 7.771561172376096e-16, "median": 0.0, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 2, "n": 50000, "threads": 0, "what": "inverse vs CPU", "max_abs": 2.528212643204686e-05, "q999": 4.965196884015872e-07, "median": 1.719366377050946e-08, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 2, "n": 50000, "threads": 0, "what": "rosenblatt vs CPU", "max_abs": 1.3366315287643982e-05, "q999": 1.0411200826835586e-06, "median": 1.654704295805942e-08, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 2, "n": 50000, "threads": 0, "what": "GPU rosenblatt(inverse(w)) - w", "max_abs": 7.993838975539624e-06, "q999": 4.407931751461157e-07, "median": 1.7511126604308203e-08, "k": null, "label": "gpu"}
+{"impl": "atomvine", "method": "fit", "d": 5, "n": 2000, "threads": 4, "seconds": 0.07024671998806298, "label": "gpu"}
+{"impl": "atomvine", "method": "table_build", "d": 5, "n": 0, "threads": 4, "seconds": 0.032248260045889765, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "setup", "d": 5, "n": 0, "threads": 4, "seconds": 0.0683778150123544, "table_mb": 33.24552, "guide_mb": 1.4014, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "setup", "d": 5, "n": 0, "threads": 4, "seconds": 0.03829176299041137, "table_mb": 16.62276, "guide_mb": 1.4014, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 4, "seconds": 0.006389203015714884, "rows_per_s": 1565140.436984707, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 10000, "threads": 4, "seconds": 0.006925494992174208, "rows_per_s": 1443940.1098838386, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 4, "seconds": 0.0025462780031375587, "rows_per_s": 3927300.941875892, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 0, "seconds": 0.0011393000022508204, "rows_per_s": 8777319.389312588, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 0, "seconds": 0.0006335600046440959, "rows_per_s": 15783824.620712174, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 5, "n": 10000, "threads": 0, "seconds": 0.0007998190121725202, "rows_per_s": 12502828.574726366, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 5, "n": 10000, "threads": 0, "seconds": 0.0010632909834384918, "rows_per_s": 9404763.282823859, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 0, "seconds": 0.000491953978780657, "rows_per_s": 20327104.63036748, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 0, "seconds": 0.00029231898952275515, "rows_per_s": 34209204.18590036, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 5, "n": 10000, "threads": 0, "seconds": 0.0004079029895365238, "rows_per_s": 24515633.021867312, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 5, "n": 10000, "threads": 0, "seconds": 0.0006964969797991216, "rows_per_s": 14357564.052731605, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 4, "seconds": 0.051068058994133025, "rows_per_s": 1958171.153743841, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 100000, "threads": 4, "seconds": 0.05468733899760991, "rows_per_s": 1828576.8119814799, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 4, "seconds": 0.024171188997570425, "rows_per_s": 4137156.8444585633, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 0, "seconds": 0.004223529016599059, "rows_per_s": 23676882.438118935, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 0, "seconds": 0.002744772005826235, "rows_per_s": 36432898.53865217, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 5, "n": 100000, "threads": 0, "seconds": 0.003981618967372924, "rows_per_s": 25115411.800938874, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 5, "n": 100000, "threads": 0, "seconds": 0.005253100011032075, "rows_per_s": 19036378.47937204, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 0, "seconds": 0.0007213949575088918, "rows_per_s": 138620320.1992404, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 0, "seconds": 0.0005199270090088248, "rows_per_s": 192334689.8070123, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 5, "n": 100000, "threads": 0, "seconds": 0.0006164080114103854, "rows_per_s": 162230208.1557845, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 5, "n": 100000, "threads": 0, "seconds": 0.0014370399876497686, "rows_per_s": 69587485.98467791, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 4, "seconds": 0.32910984801128507, "rows_per_s": 3038499.1699358397, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 1000000, "threads": 4, "seconds": 0.3983141869539395, "rows_per_s": 2510580.925192199, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 4, "seconds": 0.20427773002302274, "rows_per_s": 4895296.221899944, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 0, "seconds": 0.0370974910329096, "rows_per_s": 26956000.854960483, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 0, "seconds": 0.025626209971960634, "rows_per_s": 39022547.6609365, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 5, "n": 1000000, "threads": 0, "seconds": 0.036576798011083156, "rows_per_s": 27339735.96313678, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 5, "n": 1000000, "threads": 0, "seconds": 0.04699288995470852, "rows_per_s": 21279814.903143737, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 0, "seconds": 0.004824212985113263, "rows_per_s": 207287697.09916154, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 0, "seconds": 0.0037335209781304, "rows_per_s": 267843680.4982841, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 5, "n": 1000000, "threads": 0, "seconds": 0.004464531957637519, "rows_per_s": 223987645.1750536, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 5, "n": 1000000, "threads": 0, "seconds": 0.01096896902890876, "rows_per_s": 91166270.71919851, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 5, "n": 50000, "threads": 0, "what": "inverse vs CPU", "max_abs": 6.034062138837726e-13, "q999": 9.103828801926284e-15, "median": 6.938893903907228e-17, "k": null, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 5, "n": 50000, "threads": 0, "what": "rosenblatt vs CPU", "max_abs": 2.932432074942426e-12, "q999": 1.9539925233402755e-14, "median": 8.326672684688674e-17, "k": null, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 5, "n": 50000, "threads": 0, "what": "GPU rosenblatt(inverse(w)) - w", "max_abs": 7.648326416642703e-13, "q999": 1.609823385706477e-14, "median": 1.1102230246251565e-16, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 5, "n": 50000, "threads": 0, "what": "inverse vs CPU", "max_abs": 0.00028064729646415376, "q999": 3.496815187860902e-06, "median": 5.2130373989767165e-08, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 5, "n": 50000, "threads": 0, "what": "rosenblatt vs CPU", "max_abs": 0.0006625184851501986, "q999": 1.2150837977794584e-05, "median": 8.579388155460776e-08, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 5, "n": 50000, "threads": 0, "what": "GPU rosenblatt(inverse(w)) - w", "max_abs": 0.0013348969293203172, "q999": 4.954444649506269e-06, "median": 8.126806944064313e-08, "k": null, "label": "gpu"}
+{"impl": "atomvine", "method": "fit", "d": 10, "n": 2000, "threads": 4, "seconds": 0.25451215903740376, "label": "gpu"}
+{"impl": "atomvine", "method": "table_build", "d": 10, "n": 0, "threads": 4, "seconds": 0.14255070802755654, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "setup", "d": 10, "n": 0, "threads": 4, "seconds": 0.2910563710029237, "table_mb": 154.3542, "guide_mb": 6.5065, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "setup", "d": 10, "n": 0, "threads": 4, "seconds": 0.28847647696966305, "table_mb": 77.1771, "guide_mb": 6.5065, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 4, "seconds": 0.03158457903191447, "rows_per_s": 316610.2036660217, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 10000, "threads": 4, "seconds": 0.0322545679518953, "rows_per_s": 310033.6056249172, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 4, "seconds": 0.017994177993386984, "rows_per_s": 555735.305256794, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 0, "seconds": 0.003195786033757031, "rows_per_s": 3129120.627717306, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 0, "seconds": 0.001496925950050354, "rows_per_s": 6680357.167743413, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 10, "n": 10000, "threads": 0, "seconds": 0.003015097987372428, "rows_per_s": 3316641.7946883095, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 10, "n": 10000, "threads": 0, "seconds": 0.0034923229832202196, "rows_per_s": 2863423.585976331, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 0, "seconds": 0.0011912219924852252, "rows_per_s": 8394740.915702185, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 0, "seconds": 0.00036875903606414795, "rows_per_s": 27117979.55307714, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 10, "n": 10000, "threads": 0, "seconds": 0.001072055019903928, "rows_per_s": 9327879.459858457, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 10, "n": 10000, "threads": 0, "seconds": 0.0013759619905613363, "rows_per_s": 7267642.615564118, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 4, "seconds": 0.2107685639639385, "rows_per_s": 474454.0557628391, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 100000, "threads": 4, "seconds": 0.20829471200704575, "rows_per_s": 480089.00003480364, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 4, "seconds": 0.09167813998647034, "rows_per_s": 1090772.5660092775, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 0, "seconds": 0.01818648597691208, "rows_per_s": 5498588.354394079, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 0, "seconds": 0.011187405965756625, "rows_per_s": 8938622.61779796, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 10, "n": 100000, "threads": 0, "seconds": 0.017988991050515324, "rows_per_s": 5558955.458879687, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 10, "n": 100000, "threads": 0, "seconds": 0.020228679000865668, "rows_per_s": 4943476.536244437, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 0, "seconds": 0.0025995169999077916, "rows_per_s": 38468684.76087948, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 0, "seconds": 0.0015995759749785066, "rows_per_s": 62516567.86814624, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 10, "n": 100000, "threads": 0, "seconds": 0.0024468449992127717, "rows_per_s": 40868955.75002634, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 10, "n": 100000, "threads": 0, "seconds": 0.00407888600602746, "rows_per_s": 24516497.850694478, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 4, "seconds": 4.896809424972162, "rows_per_s": 204214.60449335029, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 1000000, "threads": 4, "seconds": 8.29745404102141, "rows_per_s": 120518.89592351399, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 4, "seconds": 1.6194586190395057, "rows_per_s": 617490.3070960195, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 0, "seconds": 0.16415827203309163, "rows_per_s": 6091682.0554642305, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 0, "seconds": 0.10016412200639024, "rows_per_s": 9983614.691258436, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 10, "n": 1000000, "threads": 0, "seconds": 0.14894803904462606, "rows_per_s": 6713750.690604203, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 10, "n": 1000000, "threads": 0, "seconds": 0.19623626995598897, "rows_per_s": 5095897.920523437, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 0, "seconds": 0.021163991012144834, "rows_per_s": 47250067.3160443, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 0, "seconds": 0.015099595009814948, "rows_per_s": 66226941.80539187, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 10, "n": 1000000, "threads": 0, "seconds": 0.020728859002701938, "rows_per_s": 48241922.040651314, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 10, "n": 1000000, "threads": 0, "seconds": 0.08484479796607047, "rows_per_s": 11786226.427221868, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 10, "n": 50000, "threads": 0, "what": "inverse vs CPU", "max_abs": 1.3631595852103828e-12, "q999": 2.9754004815529514e-14, "median": 2.220446049250313e-16, "k": null, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 10, "n": 50000, "threads": 0, "what": "rosenblatt vs CPU", "max_abs": 2.684408251241166e-12, "q999": 2.919886554764162e-14, "median": 1.6653345369377348e-16, "k": null, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 10, "n": 50000, "threads": 0, "what": "GPU rosenblatt(inverse(w)) - w", "max_abs": 6.336042801535768e-13, "q999": 2.542416277506672e-14, "median": 2.220446049250313e-16, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 10, "n": 50000, "threads": 0, "what": "inverse vs CPU", "max_abs": 0.00024089244495073547, "q999": 1.0750103046811566e-05, "median": 1.0461409155615442e-07, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 10, "n": 50000, "threads": 0, "what": "rosenblatt vs CPU", "max_abs": 0.0005530404943178135, "q999": 1.730589703932382e-05, "median": 1.5249373702674873e-07, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 10, "n": 50000, "threads": 0, "what": "GPU rosenblatt(inverse(w)) - w", "max_abs": 0.00035276888860980016, "q999": 1.1175592688564238e-05, "median": 1.8876835761183486e-07, "k": null, "label": "gpu"}
+{"impl": "atomvine", "method": "fit", "d": 20, "n": 2000, "threads": 4, "seconds": 0.8493598109926097, "label": "gpu"}
+{"impl": "atomvine", "method": "table_build", "d": 20, "n": 0, "threads": 4, "seconds": 0.7046635100268759, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "setup", "d": 20, "n": 0, "threads": 4, "seconds": 1.3297185409464873, "table_mb": 596.04468, "guide_mb": 25.1251, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "setup", "d": 20, "n": 0, "threads": 4, "seconds": 2.874780219979584, "table_mb": 298.02234, "guide_mb": 25.1251, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 4, "seconds": 0.20327109604841098, "rows_per_s": 49195.38583891142, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 10000, "threads": 4, "seconds": 0.29031417600344867, "rows_per_s": 34445.44161660645, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 4, "seconds": 0.12257983104791492, "rows_per_s": 81579.48917461898, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 0, "seconds": 0.011787233001086861, "rows_per_s": 848375.5262221366, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 0, "seconds": 0.005129353958182037, "rows_per_s": 1949563.2552416474, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 20, "n": 10000, "threads": 0, "seconds": 0.011688683996908367, "rows_per_s": 855528.3043535936, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 20, "n": 10000, "threads": 0, "seconds": 0.0127355310251005, "rows_per_s": 785204.7928186872, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 0, "seconds": 0.0064366370206698775, "rows_per_s": 1553606.3270131822, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 0, "seconds": 0.0011387659469619393, "rows_per_s": 8781435.752165345, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 20, "n": 10000, "threads": 0, "seconds": 0.009465007984545082, "rows_per_s": 1056523.1446532828, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 20, "n": 10000, "threads": 0, "seconds": 0.010136597033124417, "rows_per_s": 986524.3697980649, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 4, "seconds": 0.8618361069820821, "rows_per_s": 116031.3419104394, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 100000, "threads": 4, "seconds": 0.8561563679832034, "rows_per_s": 116801.09351468593, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 4, "seconds": 0.5367992389947176, "rows_per_s": 186289.38481223155, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 0, "seconds": 0.08699747896753252, "rows_per_s": 1149458.5956602264, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 0, "seconds": 0.09727905597537756, "rows_per_s": 1027970.5019476252, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 20, "n": 100000, "threads": 0, "seconds": 0.09754805394914001, "rows_per_s": 1025135.7761799983, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 20, "n": 100000, "threads": 0, "seconds": 0.09973144700052217, "rows_per_s": 1002692.7614865191, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 0, "seconds": 0.010209708998445421, "rows_per_s": 9794598.456746072, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 0, "seconds": 0.0062423720373772085, "rows_per_s": 16019551.44634666, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 20, "n": 100000, "threads": 0, "seconds": 0.010005671996623278, "rows_per_s": 9994331.218707558, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 20, "n": 100000, "threads": 0, "seconds": 0.11010365001857281, "rows_per_s": 908235.1037693258, "label": "gpu"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 4, "seconds": 6.240010923007503, "rows_per_s": 160256.12973094432, "label": "gpu"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 1000000, "threads": 4, "seconds": 5.864307367999572, "rows_per_s": 170523.1218705917, "label": "gpu"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 4, "seconds": 2.9684795130160637, "rows_per_s": 336872.79821714864, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 0, "seconds": 0.5828463960206136, "rows_per_s": 1715717.9092596343, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 0, "seconds": 0.3746715469751507, "rows_per_s": 2669004.3801653367, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "simulate", "d": 20, "n": 1000000, "threads": 0, "seconds": 0.5800696810474619, "rows_per_s": 1723930.8184393435, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "inverse_rosenblatt_host", "d": 20, "n": 1000000, "threads": 0, "seconds": 0.7017172659980133, "rows_per_s": 1425075.3807201192, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 0, "seconds": 0.07885811396408826, "rows_per_s": 12681003.256752968, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 0, "seconds": 0.054432636010460556, "rows_per_s": 18371331.489583302, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "simulate", "d": 20, "n": 1000000, "threads": 0, "seconds": 0.07720006600720808, "rows_per_s": 12953356.800324902, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "inverse_rosenblatt_host", "d": 20, "n": 1000000, "threads": 0, "seconds": 0.19618635397637263, "rows_per_s": 5097194.477249082, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 20, "n": 50000, "threads": 0, "what": "inverse vs CPU", "max_abs": 3.481881449829416e-12, "q999": 6.195047252966067e-14, "median": 3.3306690738754696e-16, "k": null, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 20, "n": 50000, "threads": 0, "what": "rosenblatt vs CPU", "max_abs": 7.543854430025476e-12, "q999": 8.693051833930363e-14, "median": 3.3306690738754696e-16, "k": null, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 20, "n": 50000, "threads": 0, "what": "GPU rosenblatt(inverse(w)) - w", "max_abs": 4.7146175852219585e-12, "q999": 7.027722848108014e-14, "median": 4.440892098500626e-16, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 20, "n": 50000, "threads": 0, "what": "inverse vs CPU", "max_abs": 0.001036727676543503, "q999": 2.1102933547407454e-05, "median": 1.4838744555323302e-07, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 20, "n": 50000, "threads": 0, "what": "rosenblatt vs CPU", "max_abs": 0.0013867992702925047, "q999": 4.0946267743388404e-05, "median": 2.9857778030550897e-07, "k": null, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 20, "n": 50000, "threads": 0, "what": "GPU rosenblatt(inverse(w)) - w", "max_abs": 0.000985996746741491, "q999": 3.0420269991061826e-05, "median": 3.429959453127296e-07, "k": null, "label": "gpu"}
+{"impl": "atomvine", "method": "batch_build", "d": 10, "k": 16, "n": 0, "threads": 4, "seconds": 0.051957788004074246, "label": "gpu"}
+{"impl": "atomvine", "method": "batch_inverse_rosenblatt", "d": 10, "n": 100000, "threads": 4, "seconds": 4.091325736953877, "rows_per_s": 24441.95510926324, "k": 16, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "batch_setup", "d": 10, "k": 16, "n": 0, "threads": 4, "seconds": 1.5184167440165766, "table_mb": 2469.6672, "guide_mb": 104.104, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "batch_inverse_rosenblatt", "d": 10, "n": 100000, "threads": 0, "seconds": 0.2556725310278125, "rows_per_s": 391125.31799171586, "k": 16, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "batch_seconds_per_model", "d": 10, "k": 16, "n": 100000, "threads": 0, "seconds": 0.015979533189238282, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "batch_simulate", "d": 10, "n": 100000, "threads": 0, "seconds": 0.23771014000521973, "rows_per_s": 420680.4135398017, "k": 16, "label": "gpu"}
+{"impl": "gpu-fp64", "method": "accuracy", "d": 10, "k": 16, "n": 100000, "threads": 0, "what": "batch slice 0 inverse vs CPU", "max_abs": 6.8622885152080926e-12, "q999": 3.008704396734174e-14, "median": 2.220446049250313e-16, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "batch_setup", "d": 10, "k": 16, "n": 0, "threads": 4, "seconds": 1.2149114870117046, "table_mb": 1234.8336, "guide_mb": 104.104, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "batch_inverse_rosenblatt", "d": 10, "n": 100000, "threads": 0, "seconds": 0.03433015599148348, "rows_per_s": 2912890.92961907, "k": 16, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "batch_seconds_per_model", "d": 10, "k": 16, "n": 100000, "threads": 0, "seconds": 0.0021456347494677175, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "batch_simulate", "d": 10, "n": 100000, "threads": 0, "seconds": 0.03334551799343899, "rows_per_s": 2998903.781302058, "k": 16, "label": "gpu"}
+{"impl": "gpu-fp32", "method": "accuracy", "d": 10, "k": 16, "n": 100000, "threads": 0, "what": "batch slice 0 inverse vs CPU", "max_abs": 0.0014733560718471206, "q999": 1.1749174431416306e-05, "median": 1.0456717818019268e-07, "label": "gpu"}
