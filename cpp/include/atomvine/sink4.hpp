@@ -11,9 +11,12 @@
 // the h-functions and their inverses are closed-form piecewise polynomials.
 //
 // The fit is penalised Sinkhorn-Newton with profiled margins: it sees the data only through
-// the M x M matrix of linearly binned counts. fit_auto fits six (lam, q) penalties and keeps
-// the best by AIC. The numerics follow the recovered numpy prototype (research/sink4 on the
-// research/sink4 branch) operation by operation.
+// the M x M matrix of linearly binned counts. A fixed-penalty fit follows the recovered numpy
+// prototype (research/sink4 on the research/sink4 branch) operation by operation. fit_auto
+// evaluates six (lam, q) penalties: the smooth candidate follows the exact Newton path, the
+// others warm-start in a deterministic chain with lagged-Hessian (chord) steps and a cheap
+// effective-df screen, and the winner (and anything within a small AIC margin) is verified by
+// an exact fit, so stored results agree with the fixed-penalty path bit for bit.
 //
 // Input contract: the fitting and evaluation entry points take pseudo-observations in [0, 1].
 // fit() throws std::invalid_argument for NaN, infinite or out-of-range input and for fewer
@@ -41,11 +44,11 @@ inline constexpr double CANDIDATES[6][2] = {{3.0, 4.0}, {3.0, 3.0}, {1.0, 3.0},
                                             {3.0, 2.0}, {1.0, 2.0}, {0.3, 2.0}};
 
 struct FitSettings {
-    bool automatic = true;  // fit every candidate penalty and keep the best AIC
+    bool automatic = true;  // screen all candidate penalties and keep the best AIC
     double lam = 3.0;       // penalty strength (ignored when automatic)
     double q = 4.0;         // penalty power (ignored when automatic)
     bool atoms = true;      // false pins the tail-atom weights at zero
-    int num_threads = 1;    // worker threads (std::thread); 0 = all hardware threads
+    int num_threads = 1;    // reserved (deterministic fits run on the calling thread)
     /// Rank-transform each column before binning (the default; see the input contract above).
     /// false bins the data as given. That is only correct for data whose margins are exactly
     /// uniform on the grid; it exists to measure the effect of the rank step
@@ -94,6 +97,11 @@ class Copula {
 
     double pdf(double u, double v) const;
     double logpdf(double u, double v) const;
+    /// Batch evaluation: for each row i, adds logpdf(u[i], v[i]) to lp[i] (or sets it when
+    /// add_logpdf is false) and writes hfunc1/hfunc2 to h1/h2 when non-null. One shared grid
+    /// locate for all three quantities.
+    void eval_batch(const double* u, const double* v, double* lp, double* h1, double* h2,
+                    std::size_t n, bool add_logpdf = false) const;
     /// Sum of logpdf(u_of[ra[i]], u_of[rb[i]]) over i in order (for a vine's rank columns).
     double loglik_ranks(const int* ra, const int* rb, const double* u_of, std::size_t n) const;
     double cdf(double u, double v) const;

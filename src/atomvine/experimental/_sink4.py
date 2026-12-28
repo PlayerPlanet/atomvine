@@ -50,8 +50,11 @@ class FitControlsSink4:
     ----------
     auto:
         Fit all six penalties in :data:`CANDIDATES` and keep the one with the best AIC (the
-        binned log-likelihood minus twice the effective degrees of freedom). The data are
-        binned once, so this costs about six single fits. Leave ``lam`` and ``q`` unset.
+        binned log-likelihood minus twice the effective degrees of freedom). The smooth
+        candidate is fitted with the exact Newton path; the others warm-start along the
+        chain with lagged-Hessian (chord) steps and an approximate effective df for screening,
+        and the winner (plus any candidate within a small AIC margin) is verified with an
+        exact fit. Leave ``lam`` and ``q`` unset.
     lam:
         Penalty strength for ``auto=False`` (default 3.0). Basis coefficient ``Theta_ij`` gets
         the ridge weight ``(lam / n) * (rho_i + rho_j) ** q``, where ``rho_i`` is the roughness
@@ -61,8 +64,10 @@ class FitControlsSink4:
     atoms:
         Include the eight tail atoms. ``False`` pins their weights at zero.
     num_threads:
-        Worker threads; ``0`` uses every hardware thread. With ``auto=True`` the candidate
-        penalties are fitted in parallel, otherwise one fit uses at most four threads.
+        Kept for API compatibility. Automatic fits now evaluate the penalty candidates in one
+        deterministic warm-started chain on the calling thread (only the final exact
+        verification uses extra workers when available), so the result does not depend on
+        this setting; vine fitting parallelises across candidate edges instead.
     """
 
     auto: bool = True

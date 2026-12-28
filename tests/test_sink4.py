@@ -338,3 +338,27 @@ def test_speed_smoke():
     t_eval = time.perf_counter() - t
     assert t_fit < 2.0, t_fit  # about 6 ms on a desktop CPU
     assert t_eval < 1.0, t_eval  # about 3 ms
+
+
+# ---- automatic penalty screening / chord warm starts --------------------------------------------
+def _bimodal_diag(n, seed):
+    rng = np.random.default_rng(seed)
+    sign = np.where(rng.random(n) < 0.5, 1.0, -1.0)
+    z = rng.standard_normal((n, 2))
+    z[:, 0] = 1.5 * sign + z[:, 0]
+    z[:, 1] = 1.5 * sign + 0.3 * sign * z[:, 0] + np.sqrt(1 - 0.3**2) * z[:, 1]
+    return av.to_pseudo_obs(z)
+
+
+def test_auto_penalty_screen_matches_reference():
+    """The warm-started chord screen plus exact verification picks the same penalised fit as
+    fitting all six penalties from zero, including a non-default intermediate winner."""
+    u = _bimodal_diag(900, 0)
+    f = ref.fit_auto(ref.basis().grid.counts(u))
+    b = Sink4Bicop.from_data(u, FitControlsSink4(auto=True, num_threads=1))
+    assert b.penalty == f.penalty
+    assert b.penalty not in ((3.0, 4.0), (0.3, 2.0))  # an intermediate penalty wins
+    assert b.edf == pytest.approx(f.edf, abs=1e-6)
+    x = grid_points()
+    np.testing.assert_allclose(b.pdf(x), f.copula.pdf(x), rtol=1e-7)
+    np.testing.assert_allclose(b.logpdf(u[:50]), np.log(f.copula.pdf(u[:50])), atol=1e-7)
