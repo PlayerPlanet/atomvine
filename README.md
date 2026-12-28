@@ -227,7 +227,10 @@ At n = 10⁵ the median fit takes 9.7 ms for sink4, 64 ms with the automatic pen
 atomvine and 1.5 s for `tll` (sink4 timed on an i5-12600K, the others on the 16-core
 benchmark host, so compare the times only roughly). The benchmark script is
 [`benchmarks/odd_shapes.py`](benchmarks/odd_shapes.py), with raw results and the combined
-report in [`benchmarks/results/`](benchmarks/results/). The wheels are built for any x86-64 CPU
+report in [`benchmarks/results/`](benchmarks/results/). The fair-comparison suite v2
+(fixed/random/Dissmann vine structures, TLL variants, evaluation paths and the
+arXiv:1603.04229 shapes) is in [`benchmarks/suite_v2.py`](benchmarks/suite_v2.py) with results
+in [`benchmarks/results/suite_v2_report.txt`](benchmarks/results/suite_v2_report.txt). The wheels are built for any x86-64 CPU
 and the fit first rank-transforms the data, so on the same CPU the packaged fit takes 8 to
 15 ms (n = 10³ to 10⁵) and the automatic penalty 80 to 95 ms on one thread, or about 25 ms
 with `FitControlsSink4(num_threads=6)`.

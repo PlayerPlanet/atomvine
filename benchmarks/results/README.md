@@ -1,6 +1,6 @@
 # Results behind the white paper
 
-- `results.jsonl` has one JSON line per fit. It was written by
+- `results.jsonl` has one JSON line per fit from `run.py`:
   `python benchmarks/run.py --suite all --out benchmarks/out/results.jsonl --threads 10`
   on atomvine 0.1.0, at commit `14681de` and later.
 - `results.machine.json` describes the machine: an Intel Core Ultra 5 225 (10 cores, AVX2),
@@ -18,14 +18,32 @@
   `python benchmarks/structure_search.py --report benchmarks/results/structure_search.jsonl`.
   The host was shared with concurrent builds and tests while this grid ran, so wall-clock
   times are noisy; `threads=4` is fixed throughout the committed grid.
+- `suite_v2.jsonl`, `suite_v2.machine.json` and `suite_v2_report.txt` are the benchmark suite v2
+  results (`benchmarks/suite_v2.py`, issue #16), run on the same i5-12600K (16 logical CPUs,
+  avx2, atomvine 0.1.0, pyvinecopulib 1.0.1, Python 3.12.3) with:
+  ```bash
+  python benchmarks/suite_v2.py --suite all \
+      --out benchmarks/results/suite_v2.jsonl \
+      --report-out benchmarks/results/suite_v2_report.txt \
+      --threads 16 --overwrite \
+      --shape-n 500,2000,10000,100000 --shape-seeds 3 --shape-n-test 100000 \
+      --d 5 --n 2000,10000 --reps 3 \
+      --eval-d 8 --eval-train-n 10000 --eval-n 10000 --eval-reps 5 --eval-threads 1
+  ```
+  The run used 16 worker processes (one thread per fit) for `shapes` and `vine-fixed`, and
+  single-thread sequential timings (`--eval-threads 1`) for the evaluation paths. Other
+  processes were sharing the host during the run, so absolute timings are inflated and noisy;
+  use them for ratios with care. The JSONL holds one meta row plus rows for `shapes` (648),
+  `pair-eval` (288), `vine-fixed` (270) and `vine-eval` (40). `suite_v2.py --report` rebuilds the
+  report from the JSONL alone.
 
-Rebuild every table, figure and number in the paper with:
+Rebuild every old paper table, figure and number from `run.py` with:
 
 ```bash
 python benchmarks/report.py benchmarks/results/results.jsonl --paper paper
 ```
 
-The suites:
+The `run.py` suites:
 
 | Suite | Rows | What it covers |
 | --- | --- | --- |
@@ -40,3 +58,17 @@ The suites:
 copulas, where the column is `kl`). Their difference is the KL gap the paper reports.
 `nonfinite` counts held-out points where a method returned a NaN density; those points are
 left out of its mean.
+
+## Suite v2 notes and remaining paper updates
+
+- Fixed structures remove the tree-selection criterion from the comparison; random matrices show
+  behaviour on an arbitrary structure; Dissmann rows report both tree criteria (atomvine
+  log-likelihood MST, pyvinecopulib `tree_criterion`, default tau). The pair-family criterion is
+  AIC for every method in this results file.
+- The suite includes `tll` constant, quadratic, and grid sizes 15/60, plus one-/two-parameter
+  parametric families fitted with `itau`. The optimised-kernel TLL fork is not available here.
+- Unusual shapes now include Mixture I--III from arXiv:1603.04229 next to the six original
+  Gaussian mixtures.
+- Still to do for issue #16: the paper's experiments, tables/figures (`paper/generated/`),
+  limitations (ATOMS8 floor, sink4) and related-work section need a revision built on suite v2,
+  and the root README's benchmark summary still points at the older `odd_shapes`/`run.py` numbers.

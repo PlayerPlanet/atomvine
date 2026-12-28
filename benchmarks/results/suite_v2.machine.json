@@ -1,0 +1,12 @@
+{
+  "host": "whenever",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12600K",
+  "cores": 16,
+  "platform": "Linux-6.8.0-163-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "atomvine": "0.1.0",
+  "pyvinecopulib": "1.0.1",
+  "kernels": "avx2"
+}
