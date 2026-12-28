@@ -1,9 +1,9 @@
 """Conversion to pyvinecopulib objects.
 
 A fitted atomvine model can be handed to pyvinecopulib, for example to use its plotting,
-model diagnostics or other tooling. Each ATOMS8 pair copula becomes a pyvinecopulib
-nonparametric (``tll``) pair copula whose interpolation grid holds the ATOMS8 density, and
-the vine keeps exactly the same structure. The grid has 30 x 30 points, so the converted
+model diagnostics or other tooling. Each ATOMS8 (or sink4) pair copula becomes a pyvinecopulib
+nonparametric (``tll``) pair copula whose interpolation grid holds its density, and the vine
+keeps exactly the same structure. The grid has 30 x 30 points, so the converted
 densities are close to, but not identical with, the originals, mostly in the extreme tails.
 
 Requires the optional dependency: ``pip install atomvine[pyvinecopulib]``.
@@ -35,9 +35,12 @@ def _tll_grid_points() -> np.ndarray:
 
 
 def bicop_to_pyvinecopulib(b: Bicop):
-    """Return a ``pyvinecopulib.Bicop`` (family ``tll``) approximating ``b``."""
+    """Return a ``pyvinecopulib.Bicop`` (family ``tll``) approximating ``b``.
+
+    ``b`` is an ATOMS8 :class:`Bicop` or an :class:`atomvine.experimental.Sink4Bicop`.
+    """
     pv = _pv()
-    if b.is_independence:
+    if getattr(b, "is_independence", False):
         return pv.Bicop()
     g = _tll_grid_points()
     uu, vv = np.meshgrid(g, g, indexing="ij")
@@ -48,7 +51,7 @@ def bicop_to_pyvinecopulib(b: Bicop):
 def vinecop_to_pyvinecopulib(v: Vinecop):
     """Return a ``pyvinecopulib.Vinecop`` with the same structure as ``v``.
 
-    Pair copulas in the fitted trees become ``tll`` copulas holding the ATOMS8 densities;
+    Pair copulas in the fitted trees become ``tll`` copulas holding their densities;
     trees above ``v.trunc_lvl`` are independence copulas, and the result is truncated at
     the same level.
     """
@@ -67,6 +70,6 @@ def to_pyvinecopulib(model: Bicop | Vinecop):
     """Convert an atomvine ``Bicop`` or ``Vinecop`` to its pyvinecopulib counterpart."""
     if isinstance(model, Vinecop):
         return vinecop_to_pyvinecopulib(model)
-    if isinstance(model, Bicop):
+    if isinstance(model, Bicop) or getattr(model, "family", None) == "sink4":
         return bicop_to_pyvinecopulib(model)
     raise TypeError(f"cannot convert {type(model).__name__}")

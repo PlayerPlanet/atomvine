@@ -57,6 +57,50 @@ ctl = av.FitControlsVinecop(trunc_lvl=2, num_threads=4)  # fit two trees, rest i
 vine = av.Vinecop.from_data(u, controls=ctl)
 ```
 
+To fit a given R-vine structure instead of selecting one, pass an `RVineStructure` (or a
+`pyvinecopulib.RVineStructure`) as `structure=`, or its matrix as `matrix=`:
+
+```python
+s = av.RVineStructure.from_matrix(vine.matrix)
+vine_fixed = av.Vinecop.from_data(u, structure=s)
+```
+
+### Random-search structure learning
+
+`av.select_structure` is an alternative to Dissmann's greedy structure selection, following
+Vatter and Nagler (arXiv:2510.20035). It splits the data into training and validation parts,
+draws uniform random R-vine structures (Joe 2014, Algorithm 13), fits the candidates in
+parallel on the training part, scores them by held-out negative log-likelihood, and returns the
+best one refitted on all rows together with the DA-MCS-marg model confidence set:
+
+```python
+res = av.select_structure(
+    u,
+    n_structures=100,       # M candidates, including the Dissmann one when included
+    holdout=0.25,           # validation fraction
+    mcs_alpha=0.05,         # confidence-set level; None skips the MCS
+    include_dissmann=True,  # candidate 0 is the greedy Dissmann structure
+    trunc_lvl=None,         # fit depth for every candidate
+    refit=True,             # refit the winner on all of u
+    controls=av.FitControlsVinecop(num_threads=8),
+    seed=0,
+)
+res.best                    # winning Vinecop (refitted on all of u if refit=True)
+res.mcs                     # candidate indices in the model confidence set
+res.losses                  # (n_val, M) per-observation validation NLL
+res.structures              # candidate RVineStructure objects
+res.dissmann_in_mcs         # is greedy Dissmann in the confidence set?
+```
+
+Candidates are fitted in C++ with work parallelised over candidates, a shared tree-1 pair-fit
+cache, and validation scoring that reuses the h-tables built while fitting each candidate.
+`av.RVineStructure.sample(d, seeds=[...])` exposes the uniform sampler on its own. The first
+version supports the uniform sampler only, does not build ensembles of the MCS members, and
+uses a single hold-out split rather than cross-validation; uniform sampling is weak at high
+`d`, so `include_dissmann=True` is a useful safety net. If `u` comes from `to_pseudo_obs` on the
+full sample, ranking within the training split at the margin level avoids small validation
+leakage.
+
 Each pair copula is fitted by penalised maximum likelihood: a Gaussian prior on the 52
 parameters, stronger on high-degree terms and fading as `1/n`, keeps small samples from
 overfitting. `FitControlsBicop(penalty=0.0)` gives the plain maximum-likelihood fit; the default
@@ -88,10 +132,12 @@ b.to_dict()                 # JSON-serialisable; Bicop.from_dict reads it back
 | `pv.Vinecop.from_data(u, controls=pv.FitControlsVinecop(...))` | `av.Vinecop.from_data(u, controls=av.FitControlsVinecop(...))` |
 | `pdf`, `loglik`, `aic`, `bic`, `rosenblatt`, `inverse_rosenblatt`, `simulate`/`sample` | same names |
 | `matrix`, `get_pair_copula(t, e)`, `trunc_lvl` | same names, same matrix convention |
-| `family_set=...` | not needed: every edge uses ATOMS8 |
+| `RVineStructure.sample` / `from_matrix` | same names; `select_structure` adds random-search selection |
+| `from_data(..., structure=...)` / `matrix=...` | fitting a given structure (`structure` takes an `RVineStructure` or `pyvinecopulib.RVineStructure`) |
+| `family_set=...` | ATOMS8 or the experimental `sink4` family (`family_set=("atoms8", "sink4")`) |
 
-atomvine does not do family selection, discrete margins, or structures given in advance
-(`from_structure`). Convert a fitted model with `to_pyvinecopulib` when you need those tools.
+atomvine does not do discrete margins. Convert a fitted model with `to_pyvinecopulib` when you
+need those tools.
 
 ## How fast
 
@@ -104,6 +150,9 @@ a maximum spanning tree. atomvine makes each fit cheap:
 - Candidate pairs are fitted on all cores. The hot loops use AVX2/FMA kernels chosen at run
   time, with a portable fallback.
 - h-functions come from 256 × 256 cumulative tables built once per pair copula.
+- Random-search structure learning fits candidates in parallel across candidate structures,
+  shares tree-1 pair fits, and scores validation data with the same h-tables used to fit each
+  candidate (`benchmarks/structure_search.py`).
 
 On a 10-core Intel Core Ultra 5 225 (Linux, AVX2, 10 threads for every method):
 
@@ -148,8 +197,8 @@ spreads out more after equity crashes than after rallies. Two limits worth knowi
 ATOMS8 has an approximation floor on multimodal shapes: a total Hermite degree of 8 cannot
 separate tight clusters, so its error stops falling as n grows. `atomvine.experimental.Sink4Bicop`
 targets that gap. It is a research preview: the API and the numerics may change in any release,
-importing `atomvine.experimental` emits an `ExperimentalWarning` (a `FutureWarning`), and it is
-not used by `Vinecop`.
+importing `atomvine.experimental` emits an `ExperimentalWarning` (a `FutureWarning`), and
+`Vinecop` uses it only when asked to (see [sink4 in vines](#sink4-in-vines)).
 
 sink4 is a grid minimum-information copula (Bedford, Daneshkhah and Wilson 2016): a 12 × 12
 tensor spline basis plus the eight ATOMS8 tail atoms on a 61 × 61 grid of normal scores, with
@@ -182,6 +231,45 @@ report in [`benchmarks/results/`](benchmarks/results/). The wheels are built for
 and the fit first rank-transforms the data, so on the same CPU the packaged fit takes 8 to
 15 ms (n = 10³ to 10⁵) and the automatic penalty 80 to 95 ms on one thread, or about 25 ms
 with `FitControlsSink4(num_threads=6)`.
+
+### sink4 in vines
+
+`FitControlsVinecop(family_set=...)` chooses each edge's family: `("atoms8",)` (the default,
+unchanged), `("sink4",)`, or `("atoms8", "sink4")`, which fits both on every candidate edge and
+keeps the one `selection_criterion` prefers (AIC or BIC on each fit's effective degrees of
+freedom, or the log-likelihood). Independence is chosen by the same criterion, as before.
+`matrix=` fits a given structure instead of selecting one.
+
+```python
+import atomvine as av
+from atomvine.experimental import FitControlsSink4
+
+ctl = av.FitControlsVinecop(family_set=("atoms8", "sink4"), num_threads=8)
+vine = av.Vinecop.from_data(u, controls=ctl)               # or matrix=M for a fixed structure
+vine.families                                              # [["sink4", "atoms8", ...], ...]
+vine.loglik(u_test), vine.aic(u_test), vine.simulate(1000, seeds=[1])
+av.Vinecop.from_dict(vine.to_dict())                       # bit-exact; format atomvine.Vinecop/2
+```
+
+Every pair copula, of either family, is fitted to re-ranked pseudo-observations, so sink4's own
+rank step is the identity inside a vine (`benchmarks/sink4_rank_step.py`: re-ranking h-outputs
+and ranking them inside the fit agree within 0.1 mnats per observation, while binning raw
+h-outputs loses about 0.1 nats). sink4 edges count their effective degrees of freedom in
+`npars`, `aic` and `bic`. Vines without sink4 edges are still written as `atomvine.Vinecop/1`.
+
+An 8-dimensional D-vine whose first three trees hold the six mixture copulas above (three of
+them twice) and parametric copulas (`benchmarks/vine_odd_shapes.py`). Every method fits the
+true structure, so only the pair copulas differ. KL(true ‖ fit) of the whole vine in
+millinats on 10⁵ held-out points and fit time on one thread (Windows, Intel Core 12th gen):
+
+| n | atomvine | sink4 | mixed (AIC) | `tll` | parametric (itau) |
+| --- | --- | --- | --- | --- | --- |
+| 2 000 | 1471 / 0.16 s | **571** / 2.1 s | **571** / 2.2 s | 1104 / 1.0 s | 3006 / 0.9 s |
+| 10 000 | 1000 / 0.21 s | **280** / 2.6 s | **280** / 2.7 s | 671 / 5.7 s | 2997 / 4.3 s |
+| 100 000 | 660 / 0.52 s | **169** / 3.0 s | **169** / 3.0 s | 352 / 102 s | 2997 / 37 s |
+
+On this suite the AIC choice picks sink4 on every non-independent edge, so the mixed vine is the
+sink4 vine; fitting both families costs little over sink4 alone.
 
 ## Development
 
