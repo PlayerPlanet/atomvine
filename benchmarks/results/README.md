@@ -10,6 +10,10 @@
   (`--report`). They were measured on an RTX 3080 / i5-12600K host with torch 2.14.1+cu130,
   CUDA 13.0 and driver 580.196.11; each row embeds the machine/version metadata and the
   parity differences against the C++ reference.
+- `sampling.jsonl` and `sampling.md` are the CPU fast-sampling benchmark (`benchmarks/sampling.py`):
+  old atomvine, new atomvine (1 and 10 threads), pyvinecopulib `tll` and parametric, and the
+  accuracy rows. They were measured on the same machine as the white-paper suite. The GPU
+  `VineSampler` timings are not included because GPU sampling is not part of the CPU branch.
 - `odd_shapes.jsonl` and `odd_shapes_sink4.jsonl` have one JSON line per fit for the odd-shapes
   benchmark (`benchmarks/odd_shapes.py`): the ATOMS8, TLL and parametric rows were run on a
   16-core host, the sink4 rows on an i5-12600K. `odd_shapes_sink4_report.txt` is the combined

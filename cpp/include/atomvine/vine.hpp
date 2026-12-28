@@ -44,10 +44,10 @@ struct VineControls {
 using VineStructure = std::vector<std::vector<std::vector<int>>>;
 
 struct VineEdge {
-    int a = 0, b = 0;   // nodes joined, as indices into the previous tree's edges (or variables)
-    int s = -1;         // index of the node shared by a and b in the tree before that; -1 in tree 0
-    int var_a = 0;      // conditioned variable on the a side: the pair copula's first argument
-    int var_b = 0;      // conditioned variable on the b side: the pair copula's second argument
+    int a = 0, b = 0;  // nodes joined, as indices into the previous tree's edges (or variables)
+    int s = -1;        // index of the node shared by a and b in the tree before that; -1 in tree 0
+    int var_a = 0;     // conditioned variable on the a side: the pair copula's first argument
+    int var_b = 0;     // conditioned variable on the b side: the pair copula's second argument
     std::vector<int> conditioning;  // conditioning set (0-based variables), sorted
     int family = FAMILY_ATOMS8;     // which of pc / s4 is the edge's copula
     PairCopula pc;                  // the copula if family == FAMILY_ATOMS8
@@ -102,8 +102,18 @@ struct VineGradResult {
     std::vector<double> grad_u;      // m x d row-major, empty unless wrt_data
 };
 
+/// One step of a compiled transform plan (see Vinecop::run_plan). Slots are columns of a
+/// per-block scratch array; a plan is a straight-line program over them.
+struct PlanOp {
+    int kind = 0;            // 0: hfunc1, 1: hfunc2, 2: hinv1, 3: hinv2
+    int tree = 0, edge = 0;  // the pair copula: trees()[tree][edge].pc
+    int in0 = 0, in1 = 0;    // slots of the copula's first and second argument
+    int out = 0;             // slot of the result
+    int out_z = 0;           // nonzero if a later step needs the result's normal score
+};
+
 class Vinecop {
-public:
+   public:
     Vinecop() = default;
     /// Rebuild from stored trees (e.g. after deserialisation). Validates the edge links.
     /// Trees at index >= trunc_lvl are treated as independence (-1 = none truncated).
@@ -141,6 +151,18 @@ public:
     VineGradResult logpdf_grad_table(const double* data, std::size_t m, int num_threads = 0,
                                      bool wrt_data = true) const;
 
+    /// Run a compiled plan of h-functions and h-inverses on every row of an n x d row-major
+    /// array; returns the n x d row-major result. Input column j starts in slot j (its normal
+    /// score is computed if in_z[j] is nonzero); output column j is read from out_slots[j].
+    /// Arguments of the four kinds, as the pair copula methods take them:
+    ///   hfunc1: (u, v) -> h(v | u)   hfunc2: (u, v) -> h(u | v)
+    ///   hinv1:  (u, p) -> v          hinv2:  (p, v) -> u
+    /// Rows are processed in blocks on up to num_threads threads (0 = all). The plans for the
+    /// (inverse) Rosenblatt transform are built in Python from the R-vine matrix.
+    std::vector<double> run_plan(const std::vector<PlanOp>& ops, int nslots, const std::vector<int>& in_z,
+                                 const std::vector<int>& out_slots, const double* data, std::size_t n,
+                                 int num_threads = 0) const;
+
     int dim() const { return d_; }
     /// Number of fitted trees; the remaining trees hold independence copulas.
     int trunc_lvl() const { return trunc_lvl_; }
@@ -152,7 +174,7 @@ public:
     /// Parameters for AIC/BIC: the sum of VineEdge::npars over the fitted trees.
     double npars() const;
 
-private:
+   private:
     int d_ = 0;
     int trunc_lvl_ = 0;
     std::vector<std::vector<VineEdge>> trees_;

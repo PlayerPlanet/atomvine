@@ -15,6 +15,7 @@ Everything the white paper reports comes from the scripts in this folder.
 | `vine_standard.py` | Standard-suite comparison (Gaussian AR(1), Gaussian mixture, random parametric R-vine) with full structure selection: ATOMS8-only, mixed AIC/BIC, TLL and parametric (itau). |
 | `vine_mixed_threads.py` | Thread scaling of mixed-family selection, fixed-structure fitting and `logpdf`. |
 | `gpu_backend.py` | Batched CUDA/CPU-torch R-vine selection against the C++ selector (parity + timings), and differentiable `atomvine.torch` pair/vine operations on CPU and CUDA. |
+| `sampling.py` | CPU sampling timings (`simulate`, `inverse_rosenblatt`, `rosenblatt`, `Bicop.simulate`, h-table build) and accuracy against pyvinecopulib and the Python reference; writes JSON lines and renders markdown. |
 | `hfunc_accuracy.py`, `hfunc_vine_impact.py`, `sink4_rank_step.py` | Supporting studies for the h-function tables and the sink4 rank step. |
 
 ```bash
@@ -84,6 +85,8 @@ python benchmarks/vine_mixed_threads.py --out benchmarks/results/vine_mixed_thre
 python benchmarks/vine_mixed_threads.py --report benchmarks/results/vine_mixed_threads.jsonl
 python benchmarks/gpu_backend.py --out benchmarks/results/gpu_backend.jsonl
 python benchmarks/gpu_backend.py --report benchmarks/results/gpu_backend.jsonl
+python benchmarks/sampling.py run --label new --out benchmarks/results/sampling.jsonl
+python benchmarks/sampling.py report benchmarks/results/sampling.jsonl > benchmarks/results/sampling.md
 ```
 
 `odd_shapes.py --shape-set` selects `core` (the original six Gaussian mixtures), `paper`
