@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both versions load. Round trips, including through JSON, are bit-exact.
 - `benchmarks/vine_odd_shapes.py` (vine-level comparison on odd-shaped edges with the structure
   fixed) and `benchmarks/sink4_rank_step.py` (why h-outputs are re-ranked before sink4 fits).
+- `benchmarks/suite_v2.py` (benchmark suite v2 for issue #16): fixed, random and Dissmann vine
+  structures; TLL constant/quadratic and grid-size variants; one-/two-parameter parametric
+  baselines fitted with `itau`; pair- and vine-level evaluation-path timings; and the six
+  Gaussian-mixture odd shapes plus Mixture I--III from arXiv:1603.04229 (also available in
+  `benchmarks/odd_shapes.py` via `--shape-set`). Results and report are in
+  `benchmarks/results/suite_v2*`.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
 - Gradients: `Bicop.hfunc1_grad` and `hfunc2_grad` (h and its derivatives in u, v and the 52

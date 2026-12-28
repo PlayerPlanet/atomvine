@@ -4,29 +4,97 @@ Everything the white paper reports comes from the scripts in this folder.
 
 | Script | What it does |
 | --- | --- |
-| `dgp.py` | Data-generating processes with known copula densities: Gaussian AR(1), a random parametric R-vine, and a non-simplified Gaussian mixture. |
-| `run.py` | The benchmark suite against pyvinecopulib: pair copulas, vines, thread scaling, AVX2 against portable kernels, and large dimensions. Writes one JSON line per fit and resumes from where it stopped. |
+| `dgp.py` | Data-generating processes with known copula densities: Gaussian AR(1), a random parametric R-vine, and a non-simplified Gaussian mixture. Each DGP exposes its natural R-vine matrix when one exists. |
+| `run.py` | The original benchmark suite against pyvinecopulib: pair copulas, vines, thread scaling, AVX2 against portable kernels, and large dimensions. Writes one JSON line per fit and resumes from where it stopped. |
 | `tune_penalty.py` | The grid search that chose the default small-sample penalty, on copulas and seeds that the benchmark suite does not use. |
-| `report.py` | Turns the JSON lines into the paper's figures (`paper/figures/`) and LaTeX tables and macros (`paper/generated/`). |
-| `odd_shapes.py` | Bivariate accuracy (KL from the true copula) on Gaussian-mixture copulas with unusual shapes, for ATOMS8, sink4, TLL (constant and quadratic) and parametric families. |
+| `report.py` | Turns `run.py` JSON lines into the paper's figures (`paper/figures/`) and LaTeX tables and macros (`paper/generated/`). |
+| `odd_shapes.py` | Bivariate accuracy (KL from the true copula) on Gaussian-mixture copulas with unusual shapes, for ATOMS8, sink4, TLL (constant, linear, quadratic and grid-size variants) and parametric families. Includes the six original shapes and Mixture I--III of arXiv:1603.04229. |
+| `suite_v2.py` | Fair benchmark suite v2 (issue #16): pair-level odd shapes, pair-level evaluation paths, fixed/random/Dissmann vine fits with the same pair-criterion, and vine-level evaluation paths. |
+| `vine_odd_shapes.py` | Vine-level comparison on true odd-shaped edges with the structure fixed for every method. |
+| `hfunc_accuracy.py`, `hfunc_vine_impact.py`, `sink4_rank_step.py` | Supporting studies for the h-function tables and the sink4 rank step. |
+
+## Benchmark suite v2
+
+`suite_v2.py` is the unified driver for the reviewer-requested comparisons. It writes one JSON
+line per fit or timed operation with a `suite` field, skips keys already present in `--out`, and
+writes a human-readable report with `--report-out` (or `--report FILE ...` afterwards).
 
 ```bash
 pip install ".[bench]"
+
+# CI-friendly check of all four suites
+python benchmarks/suite_v2.py --suite all --quick --threads 4 \
+    --out benchmarks/out/v2_quick.jsonl
+
+# Representative run on this machine (16 worker processes, one thread per fit)
+python benchmarks/suite_v2.py --suite all \
+    --out benchmarks/results/suite_v2.jsonl \
+    --report-out benchmarks/results/suite_v2_report.txt \
+    --threads 16 --overwrite \
+    --shape-n 500,2000,10000,100000 --shape-seeds 3 --shape-n-test 100000 \
+    --d 5 --n 2000,10000 --reps 3 \
+    --eval-d 8 --eval-train-n 10000 --eval-n 10000 --eval-reps 5 --eval-threads 1
+
+# Render a report from existing results
+python benchmarks/suite_v2.py --report benchmarks/results/suite_v2.jsonl
+```
+
+The four suites are:
+
+- `shapes`: pair-level KL(true || fit) and fit time on the six Gaussian-mixture shapes plus the
+  three mixtures of arXiv:1603.04229, for `atoms8`, `tll-constant`, `tll-quadratic`,
+  `tll-quadratic-g15`, `tll-quadratic-g60` and parametric one-/two-parameter families fitted with
+  `parametric_method="itau"`.
+- `pair-eval`: pair-level evaluation timings for `pdf`, `cdf`, `hfunc1`, `hfunc2`, `hinv1`,
+  `hinv2` on fitted copulas, recorded as median/min/mean/std over `--eval-reps`.
+- `vine-fixed`: vine fits on (a) the DGP's fixed matrix, (b) a random R-vine matrix, and
+  (c) each library's Dissmann structure selection. All methods share the pseudo-observations and
+  pair-copula criterion (`--criterion`, default AIC). Fixed and random structures use one matrix
+  for every method; Dissmann rows record each library's tree criterion (atomvine log-likelihood
+  MST vs pyvinecopulib `--pv-tree-criterion`, default `tau`), so both are reported. Configurable
+  with `--dgps`, `--d`, `--n`, `--reps`, `--n-test` and `--structures`.
+- `vine-eval`: vine-level evaluation timings for `pdf`, `rosenblatt`, `inverse_rosenblatt` and
+  `simulate` on a model fitted on a fixed structure.
+
+Defaults use one thread per fit; `shapes` and `vine-fixed` parallelise independent jobs across
+`--threads` worker processes. Evaluation timings are sequential with `--eval-threads` (default
+1) so atomvine and pyvinecopulib are compared under the same thread count. Timings on a shared
+machine can be noisy; record the machine and note contention when interpreting small differences.
+The odd-shapes and vine suites support `--methods` overrides (for example `sink4,sink4-auto` or
+`mixed` in vines). TLL grid-60 is not in the default vine method list because it is very
+expensive inside a vine; pass it explicitly if needed.
+
+The original scripts remain runnable and backward compatible:
+
+```bash
 python benchmarks/tune_penalty.py --out benchmarks/out/tune.jsonl
 python benchmarks/run.py --suite all --out benchmarks/out/results.jsonl --threads 10
 python benchmarks/report.py benchmarks/out/results.jsonl --paper paper
 python benchmarks/odd_shapes.py --out benchmarks/results/odd_shapes.jsonl
+python benchmarks/odd_shapes.py --shape-set paper --methods atoms8,tll-quadratic,tll-quadratic-g15,par-itau \
+    --out benchmarks/results/odd_shapes_paper.jsonl
 python benchmarks/odd_shapes.py --methods sink4,sink4-auto \
     --out benchmarks/results/odd_shapes_sink4.jsonl
 python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes.jsonl \
     benchmarks/results/odd_shapes_sink4.jsonl
 ```
 
-`run.py --quick` runs a small grid in a few minutes to check the harness.
+`odd_shapes.py --shape-set` selects `core` (the original six Gaussian mixtures), `paper`
+(Mixture I--III from arXiv:1603.04229) or `all` (default). Its `--methods` accepts
+`tll-constant`, `tll-linear`, `tll-quadratic`, `tll-constant-g15`, `tll-quadratic-g15`,
+`tll-constant-g60`, `tll-quadratic-g60`, `par-itau`, `atoms8`/`atomvine`, `atomvine-mle`,
+`sink4` and `sink4-auto`.
 
-The results behind the paper, with a description of the machine, are kept in
+`run.py --quick` and `suite_v2.py --quick` run small grids in seconds to a minute to check the
+harness.
+
+The results behind the paper and suite v2, with a description of the machine, are kept in
 [`results/`](results/).
 
 Density values that pyvinecopulib returns as NaN (seen for some BB7 fits) are dropped from the
 held-out average and counted in the `nonfinite` column, so they can be reported rather than
 silently poisoning the mean.
+
+Still open for issue #16: the optimised-kernel TLL fork is not in this repository, so it is not a
+baseline here; paper tables/figures and the limitations/related-work revision still need to be
+regenerated from suite v2 (see `results/README.md`).
