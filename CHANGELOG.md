@@ -193,6 +193,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Random-search structure learning is substantially faster without changing selection
+  results on the benchmark grid: `fit_structures` deduplicates edges by recursive parent
+  groups and sides (sharing fits, validation losses, transforms and tables beyond tree 1),
+  builds only the h-table directions consumed by the next tree, caches validation normal
+  scores, batches table-row kernels and table layouts, and the ATOMS8 fit uses a triangular
+  AVX2 `syrk`, separable Hermite feature evaluation and a cheaper Newton Hessian
+  preconditioner (exact objective/gradient and final Hessian/edf). On the shared i5-12600K
+  host with 4 threads, `benchmarks/structure_search.py` rows are 1.5–2.8x faster than the
+  v0.3.0 baseline interleaved on the same host (about 3x on single-thread CPU time, and
+  8–16x versus the earlier committed report); MCS/best-candidate decisions match and
+  held-out NLLs agree to 4e-5. Results and details are in
+  `benchmarks/results/structure_search_optimization.md`.
 - sink4 stays an experimental research preview; its stability policy, what may change and the
   planned graduation/deprecation path are now documented in `atomvine.experimental` and the
   README. sink4 vines also serialise ATOMS8 fit summaries in format 2, as noted under Fixed.

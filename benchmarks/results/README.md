@@ -35,11 +35,18 @@
 - `structure_search.jsonl` has one JSON line per random-search setting and its Dissmann
   baseline, written by
   `python benchmarks/structure_search.py --threads 4 --seeds 1 --out benchmarks/results/structure_search.jsonl`
-  on atomvine 0.1.0 (v0.3 branch) with an Intel Core i5-12600K (16 logical CPUs, AVX2), Linux,
-  Python 3.12.3. `structure_search_report.txt` is the summary table, built with
+  on atomvine 0.1.0 (v0.3 branch, commit `257ed89`) with an Intel Core i5-12600K (16 logical
+  CPUs, AVX2), Linux, Python 3.12.3. `structure_search_report.txt` is the summary table, built
+  with
   `python benchmarks/structure_search.py --report benchmarks/results/structure_search.jsonl`.
   The host was shared with concurrent builds and tests while this grid ran, so wall-clock
   times are noisy; `threads=4` is fixed throughout the committed grid.
+- `structure_search_baseline.jsonl` / `_baseline_report.txt` and
+  `structure_search_opt.jsonl` / `_opt_report.txt` are an interleaved before/after rerun of
+  the same command on v0.3.0 `eb22f6b` and the structure-search optimization branch
+  (`--threads 4 --seeds 1`, baseline and optimized rows alternating back-to-back per
+  configuration on the shared i5-12600K). `structure_search_optimization.md` records the
+  comparison, parity and implementation notes.
 - `suite_v2.jsonl`, `suite_v2.machine.json` and `suite_v2_report.txt` are the benchmark suite v2
   results (`benchmarks/suite_v2.py`, issue #16), run on the same i5-12600K (16 logical CPUs,
   avx2, atomvine 0.1.0, pyvinecopulib 1.0.1, Python 3.12.3) with:

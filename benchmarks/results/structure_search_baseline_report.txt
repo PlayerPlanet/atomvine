@@ -1,0 +1,23 @@
+
+Random-search structure learning: median over seeds (per-row seeds)
+
+dgp            d      n   M thr  search_s   diss_s gap_best gap_diss  nll_gain  mcs dissMCS bestDiss
+----------------------------------------------------------------------------------------------------
+gauss-ar1      5   1000  20   4     0.470    0.060   0.0736   0.0246  -0.0490 20.0    1.00     0.00
+gauss-ar1     10   1000  20   4     1.329    0.195   0.0659   0.0659   0.0000  8.0    1.00     1.00
+gauss-ar1     10   1000  50   4     3.662    0.218   0.0659   0.0659   0.0000 14.0    1.00     1.00
+gauss-ar1     10  10000  20   4     2.095    0.225   0.0103   0.0103   0.0000  2.0    1.00     1.00
+gauss-ar1     10  10000  50   4     4.783    0.246   0.0103   0.0103   0.0000  3.0    1.00     1.00
+gauss-ar1     20   1000  10   4     2.816    0.403   0.1230   0.1230   0.0000  1.0    1.00     1.00
+gauss-ar1     20  10000  10   4     3.556    0.526   0.0188   0.0188   0.0000  1.0    1.00     1.00
+gauss-mixture  5   1000  20   4     0.466    0.067   0.4479   0.4910   0.0431 11.0    0.00     0.00
+gauss-mixture 10   1000  20   4     1.602    0.221   1.6107   1.5476  -0.0631 18.0    1.00     0.00
+gauss-mixture 10   1000  50   4     3.440    0.233   1.5513   1.5476  -0.0038 48.0    1.00     0.00
+gauss-mixture 10  10000  20   4     2.130    0.269   1.3916   1.4399   0.0483  6.0    0.00     0.00
+gauss-mixture 10  10000  50   4     4.586    0.276   1.4349   1.4399   0.0050  8.0    0.00     0.00
+gauss-mixture 20   1000  10   4     2.954    0.498   3.8231   3.8231   0.0000  6.0    1.00     1.00
+gauss-mixture 20  10000  10   4     4.352    0.637   3.6329   3.6329   0.0000  4.0    1.00     1.00
+
+search_s is the full select_structure call (split + fitting + validation) at the
+given threads; diss_s is one Dissmann from_data fit on all n rows. gap_* are
+mean test NLL minus true NLL (gap = truth_ll - test_ll); nll_gain = gap_diss - gap_best.
