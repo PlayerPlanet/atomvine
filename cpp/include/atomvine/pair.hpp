@@ -99,8 +99,10 @@ struct FitOptions {
 class PairCopula {
 public:
     PairCopula() = default;
-    /// Rebuild from stored parameters (52 natural parameters and the log-normaliser).
-    PairCopula(std::vector<double> theta, double log_normalizer);
+    /// Rebuild from stored parameters (52 natural parameters and the log-normaliser),
+    /// optionally with the MAP Hessian and sample size for the Laplace approximation.
+    PairCopula(std::vector<double> theta, double log_normalizer,
+               std::vector<double> hessian = {}, int nobs = 0);
     PairCopula(const PairCopula& o);
     PairCopula(PairCopula&& o) noexcept;
     PairCopula& operator=(const PairCopula& o);
@@ -133,6 +135,11 @@ public:
     /// (they may be clamped to [-ZCLIP, ZCLIP]).
     double hfunc1_z(double u, double v, double zu, double zv) const;
     double hfunc2_z(double u, double v, double zu, double zv) const;
+    /// Table-based h-functions together with their derivatives in the uniform arguments.
+    /// du and dv may be null. The gradients differentiate the tabulated h-functions, including
+    /// the output clamp to [1e-10, 1 - 1e-10].
+    double hfunc1_z_grad(double u, double v, double zu, double zv, double* du, double* dv) const;
+    double hfunc2_z_grad(double u, double v, double zu, double zv, double* du, double* dv) const;
     /// Inverse of hfunc1 in v: returns v with hfunc1(u, v) = p.
     double hinv1(double u, double p) const;
     /// Inverse of hfunc2 in u: returns u with hfunc2(u, v) = p.
@@ -156,6 +163,9 @@ public:
     /// Gradient of the log-partition A(theta) (the model's quadrature), i.e. the model's
     /// feature means.
     std::vector<double> log_normalizer_grad() const;
+    /// Hessian of the log-partition A(theta) (the feature covariance of the model quadrature)
+    /// at this copula's parameters, 52 x 52 row-major.
+    std::vector<double> log_normalizer_hessian() const;
     /// The model's log-partition A(theta) for 52 natural parameters (what a fit stores).
     static double log_partition(const std::vector<double>& theta);
 
@@ -164,6 +174,14 @@ public:
     /// Mean log-likelihood on the fitting data (0 if not fitted here).
     double mean_loglik() const { return ll_; }
     int iterations() const { return iters_; }
+    /// Number of observations used by the last fit (0 if not fitted here).
+    int nobs() const { return nobs_; }
+    /// Hessian at the fitted MAP of the penalised mean negative log-likelihood,
+    /// H_A(theta) + 2 diag(ridge), 52 x 52 row-major (empty if not fitted here). Its
+    /// product with nobs() is the posterior precision of the total negative log-posterior
+    /// under the fit's Gaussian prior, for the Laplace approximation.
+    const std::vector<double>& hessian() const { return hessian_; }
+    bool has_hessian() const { return !hessian_.empty(); }
     /// Effective degrees of freedom of the penalised fit, tr((H + 2R)^{-1} H) with H the
     /// Fisher information and R the ridge (0 if not fitted here). Used by AIC and BIC.
     double edf() const { return edf_; }
@@ -207,7 +225,9 @@ private:
     std::vector<double> theta_;
     double A_ = 0.0, ll_ = 0.0, edf_ = 0.0;
     int iters_ = 0;
+    int nobs_ = 0;
     bool indep_ = false;
+    std::vector<double> hessian_;  // PF x PF, penalised objective Hessian at the MAP
     // h-function tables, built once on first use and read-only afterwards. tables_ owns them;
     // tables_ptr_ is what readers load, because loading an atomic raw pointer is free, while
     // std::atomic_load on a shared_ptr takes a lock and contends across threads.

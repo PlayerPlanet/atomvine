@@ -190,10 +190,15 @@ void detail::atom_values_grad(double u, double v, double* f, double* du, double*
     }
 }
 
-PairCopula::PairCopula(std::vector<double> theta, double log_normalizer)
-    : theta_(std::move(theta)), A_(log_normalizer) {
-    if (static_cast<int>(theta_.size()) != Model::get().PF)
+PairCopula::PairCopula(std::vector<double> theta, double log_normalizer,
+                       std::vector<double> hessian, int nobs)
+    : theta_(std::move(theta)), A_(log_normalizer), nobs_(nobs), hessian_(std::move(hessian)) {
+    const int PF = Model::get().PF;
+    if (static_cast<int>(theta_.size()) != PF)
         throw std::invalid_argument("ATOMS8 pair copula needs 52 parameters");
+    if (!hessian_.empty() && static_cast<int>(hessian_.size()) != PF * PF)
+        throw std::invalid_argument("hessian must be a 52 x 52 matrix");
+    if (hessian_.empty()) nobs_ = 0;
     indep_ = A_ == 0.0 && std::all_of(theta_.begin(), theta_.end(), [](double t) { return t == 0.0; });
 }
 
@@ -456,6 +461,7 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     // Effective degrees of freedom at the optimum: tr((H + 2R)^{-1} H) = sum_p (1 - 2 r_p [(H + 2R)^{-1}]_pp),
     // with H the Hessian of A (the Fisher information). The weights e belong to the final theta.
     double edf = 0.0;
+    std::vector<double> hess_out(static_cast<std::size_t>(PF) * PF, 0.0);
     {
         std::fill(mu.begin(), mu.end(), 0.0);
         for (int i = 0; i < NG; ++i) {
@@ -470,10 +476,13 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
         }
         K.syrk(As.data(), NG, Cf.data());
         for (int i = 0; i < PF; ++i)
-            for (int j = 0; j < PF; ++j)
-                L[static_cast<std::size_t>(i) * PF + j] =
-                    static_cast<double>(Cf[static_cast<std::size_t>(i) * PP + j]) - mu[i] * mu[j];
-        for (int p = 0; p < PF; ++p) L[static_cast<std::size_t>(p) * PF + p] += 2.0 * ridge[p] + 1e-10;
+            for (int j = 0; j < PF; ++j) {
+                const double h = static_cast<double>(Cf[static_cast<std::size_t>(i) * PP + j]) - mu[i] * mu[j];
+                hess_out[static_cast<std::size_t>(i) * PF + j] =
+                    h + (i == j ? 2.0 * ridge[i] : 0.0);
+                L[static_cast<std::size_t>(i) * PF + j] = hess_out[static_cast<std::size_t>(i) * PF + j];
+            }
+        for (int p = 0; p < PF; ++p) L[static_cast<std::size_t>(p) * PF + p] += 1e-10;
         bool ok = true;
         for (int j = 0; j < PF && ok; ++j) {
             double dd = L[static_cast<std::size_t>(j) * PF + j];
@@ -513,6 +522,8 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     pc.A_ = A;
     pc.ll_ = dot - A;
     pc.iters_ = iters;
+    pc.nobs_ = static_cast<int>(n);
+    pc.hessian_ = std::move(hess_out);
     return pc;
 }
 
@@ -534,7 +545,8 @@ double PairCopula::logpdf(double u, double v) const {
 }
 
 PairCopula::PairCopula(const PairCopula& o)
-    : theta_(o.theta_), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_), indep_(o.indep_) {
+    : theta_(o.theta_), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_), nobs_(o.nobs_),
+      indep_(o.indep_), hessian_(o.hessian_) {
     if (o.tables_ptr_.load(std::memory_order_acquire)) {
         tables_ = o.tables_;
         tables_ptr_.store(tables_.get(), std::memory_order_release);
@@ -547,7 +559,8 @@ PairCopula::PairCopula(const PairCopula& o)
 
 PairCopula::PairCopula(PairCopula&& o) noexcept
     : theta_(std::move(o.theta_)), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_),
-      indep_(o.indep_), tables_(std::move(o.tables_)), cdf_(std::move(o.cdf_)) {
+      nobs_(o.nobs_), indep_(o.indep_), hessian_(std::move(o.hessian_)),
+      tables_(std::move(o.tables_)), cdf_(std::move(o.cdf_)) {
     tables_ptr_.store(tables_.get(), std::memory_order_release);
     o.tables_ptr_.store(nullptr, std::memory_order_release);
     cdf_ptr_.store(cdf_.get(), std::memory_order_release);
@@ -569,6 +582,8 @@ PairCopula& PairCopula::operator=(PairCopula&& o) noexcept {
         ll_ = o.ll_;
         edf_ = o.edf_;
         iters_ = o.iters_;
+        nobs_ = o.nobs_;
+        hessian_ = std::move(o.hessian_);
         indep_ = o.indep_;
         tables_ = std::move(o.tables_);
         tables_ptr_.store(tables_.get(), std::memory_order_release);

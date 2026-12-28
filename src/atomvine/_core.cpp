@@ -10,6 +10,7 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <tuple>
@@ -100,7 +101,9 @@ NB_MODULE(_core, m) {
         .def_rw("uniform_marginal_targets", &FitOptions::uniform_marginal_targets);
 
     nb::class_<PairCopula>(m, "PairCopula")
-        .def(nb::init<std::vector<double>, double>(), nb::arg("parameters"), nb::arg("log_normalizer"))
+        .def(nb::init<std::vector<double>, double, std::vector<double>, int>(),
+             nb::arg("parameters"), nb::arg("log_normalizer"),
+             nb::arg("hessian") = std::vector<double>{}, nb::arg("nobs") = 0)
         .def_static(
             "fit",
             [](const CArray2& u, const FitOptions& opts) {
@@ -162,6 +165,10 @@ NB_MODULE(_core, m) {
             });
         })
         .def("log_normalizer_grad", &PairCopula::log_normalizer_grad)
+        .def("log_normalizer_hessian", [](const PairCopula& c) {
+            const std::size_t pf = static_cast<std::size_t>(Model::get().PF);
+            return to_numpy2(c.log_normalizer_hessian(), pf, pf);
+        })
         .def_static("log_partition", &PairCopula::log_partition, nb::arg("parameters"))
         .def_prop_ro("parameters", [](const PairCopula& c) { return c.parameters(); })
         .def_prop_ro("log_normalizer", &PairCopula::log_normalizer)
@@ -169,6 +176,16 @@ NB_MODULE(_core, m) {
         .def_prop_ro("iterations", &PairCopula::iterations)
         .def_prop_ro("npars", &PairCopula::npars)
         .def_prop_ro("edf", &PairCopula::edf)
+        .def_prop_ro("nobs", &PairCopula::nobs)
+        .def_prop_ro("has_hessian", &PairCopula::has_hessian)
+        .def_prop_ro(
+            "hessian",
+            [](const PairCopula& c) {
+                const std::size_t pf = static_cast<std::size_t>(Model::get().PF);
+                const std::size_t n = c.has_hessian() ? pf : 0;
+                return to_numpy2(std::vector<double>(c.hessian()), n, n);
+            },
+            nb::rv_policy::move)
         .def_prop_ro("is_independence", &PairCopula::is_independence)
         .def("density_grid", [](const PairCopula& c) { return to_numpy(c.density_grid()); });
 
@@ -315,6 +332,55 @@ NB_MODULE(_core, m) {
                 return to_numpy(std::move(out));
             },
             nb::arg("u"), nb::arg("num_threads") = 0)
+        .def(
+            "logpdf_grad",
+            [](const Vinecop& v, const CArray2& u, int num_threads, bool wrt_data) {
+                if (static_cast<int>(u.shape(1)) != v.dim())
+                    throw std::invalid_argument("wrong number of columns");
+                check_unit(u.data(), u.shape(0) * u.shape(1));
+                VineGradResult res;
+                {
+                    nb::gil_scoped_release release;
+                    res = v.logpdf_grad(u.data(), u.shape(0), num_threads, wrt_data);
+                }
+                auto lp = to_numpy(std::move(res.logpdf));
+                const std::size_t pf = static_cast<std::size_t>(Model::get().PF);
+                nb::list grads;
+                std::size_t pos = 0;
+                for (const auto& tree : v.trees()) {
+                    const std::size_t rows = tree.size();
+                    std::vector<double> chunk(res.grad_theta.begin() + pos,
+                                              res.grad_theta.begin() + pos + rows * pf);
+                    pos += rows * pf;
+                    grads.append(to_numpy2(std::move(chunk), rows, pf));
+                }
+                nb::object py_grads = grads;
+                if (wrt_data) {
+                    auto gu = to_numpy2(std::move(res.grad_u), u.shape(0),
+                                        static_cast<std::size_t>(v.dim()));
+                    return nb::make_tuple(lp, py_grads, gu);
+                }
+                return nb::make_tuple(lp, py_grads);
+            },
+            nb::arg("u"), nb::arg("num_threads") = 0, nb::arg("wrt_data") = false)
+        .def(
+            "logpdf_grad_table",
+            [](const Vinecop& v, const CArray2& u, int num_threads, bool wrt_data) {
+                if (static_cast<int>(u.shape(1)) != v.dim())
+                    throw std::invalid_argument("wrong number of columns");
+                check_unit(u.data(), u.shape(0) * u.shape(1));
+                VineGradResult res;
+                {
+                    nb::gil_scoped_release release;
+                    res = v.logpdf_grad_table(u.data(), u.shape(0), num_threads, wrt_data);
+                }
+                auto lp = to_numpy(std::move(res.logpdf));
+                if (!wrt_data) return nb::make_tuple(lp);
+                auto gu = to_numpy2(std::move(res.grad_u), u.shape(0),
+                                    static_cast<std::size_t>(v.dim()));
+                return nb::make_tuple(lp, gu);
+            },
+            nb::arg("u"), nb::arg("num_threads") = 0, nb::arg("wrt_data") = true)
         .def_prop_ro("dim", &Vinecop::dim)
         .def_prop_ro("trunc_lvl", &Vinecop::trunc_lvl)
         .def_prop_ro("trees", &Vinecop::trees)

@@ -92,6 +92,15 @@ struct VineEdge {
 };
 
 struct StructureFitBatch;
+/// Result of Vinecop::logpdf_grad: row log-densities, parameter gradients per edge and,
+/// when requested, the gradient with respect to the uniform inputs.
+struct VineGradResult {
+    std::vector<double> logpdf;      // m values
+    // Concatenated tree by tree in trees() order, each edge contributes Model::get().PF = 52
+    // values. Independent and truncated edges keep zeros.
+    std::vector<double> grad_theta;
+    std::vector<double> grad_u;      // m x d row-major, empty unless wrt_data
+};
 
 class Vinecop {
 public:
@@ -118,6 +127,19 @@ public:
 
     /// Log-density of each row of an m x d row-major array.
     std::vector<double> logpdf(const double* data, std::size_t m, int num_threads = 0) const;
+
+    /// Log-density of each row and its gradient with respect to the pair-copula parameters
+    /// (per edge, in trees() order) and optionally the uniform inputs. Uses the exact
+    /// (quadrature) h-function gradients for the reverse pass, so the cost per edge and point
+    /// is two exact h-gradient evaluations.
+    VineGradResult logpdf_grad(const double* data, std::size_t m, int num_threads = 0,
+                               bool wrt_data = false) const;
+
+    /// Fast path for the gradient with respect to the uniform inputs only: evaluates and
+    /// differentiates the tabulated h-functions (as Vinecop::logpdf does), so it is O(E n)
+    /// per evaluation once the tables are built. grad_theta is left empty.
+    VineGradResult logpdf_grad_table(const double* data, std::size_t m, int num_threads = 0,
+                                     bool wrt_data = true) const;
 
     int dim() const { return d_; }
     /// Number of fitted trees; the remaining trees hold independence copulas.

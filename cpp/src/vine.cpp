@@ -865,4 +865,389 @@ std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_t
     return out;
 }
 
+VineGradResult Vinecop::logpdf_grad(const double* data, std::size_t m, int num_threads,
+                                    bool wrt_data) const {
+    const int PF = Model::get().PF;
+    std::vector<std::size_t> tree_off(trees_.size() + 1, 0);
+    for (std::size_t t = 0; t < trees_.size(); ++t)
+        tree_off[t + 1] = tree_off[t] + trees_[t].size();
+    const std::size_t total_edges = tree_off.back();
+
+    VineGradResult res;
+    res.logpdf.assign(m, 0.0);
+    res.grad_theta.assign(total_edges * static_cast<std::size_t>(PF), 0.0);
+    if (wrt_data) res.grad_u.assign(m * static_cast<std::size_t>(d_), 0.0);
+
+    const std::size_t ntrees =
+        std::min(trees_.size(), static_cast<std::size_t>(std::max(0, trunc_lvl_)));
+    if (ntrees == 0 || m == 0) return res;
+
+    // Node wiring of each level: level 0 holds the d variables, level t+1 the edges of tree t.
+    // The side choices (use_side1) depend only on this wiring, not on the points.
+    std::vector<std::vector<std::pair<int, int>>> level_ends(ntrees + 1);
+    level_ends[0].resize(static_cast<std::size_t>(d_));
+    for (int j = 0; j < d_; ++j) level_ends[0][j] = {j, j};
+    for (std::size_t t = 0; t < ntrees; ++t) {
+        level_ends[t + 1].resize(trees_[t].size());
+        for (std::size_t e = 0; e < trees_[t].size(); ++e)
+            level_ends[t + 1][e] = {trees_[t][e].a, trees_[t][e].b};
+    }
+
+    // Gradient of the log-partition A(theta) is per edge, not per point: compute it once.
+    std::vector<double> dA_all(total_edges * static_cast<std::size_t>(PF), 0.0);
+    std::vector<char> indep(total_edges, 1);
+    for (std::size_t t = 0; t < ntrees; ++t) {
+        for (std::size_t e = 0; e < trees_[t].size(); ++e) {
+            const PairCopula& pc = trees_[t][e].pc;
+            const std::size_t gi = tree_off[t] + e;
+            indep[gi] = pc.is_independence() ? 1 : 0;
+            if (!indep[gi]) {
+                const std::vector<double> dA = pc.log_normalizer_grad();
+                std::copy(dA.begin(), dA.end(), dA_all.begin() + gi * PF);
+            }
+        }
+    }
+
+    struct BlockCol {
+        std::vector<double> v1, v2;
+    };
+    struct BlockInput {
+        std::vector<double> u, v;
+    };
+
+    const std::size_t block = 128;
+    const std::size_t nblocks = (m + block - 1) / block;
+    std::vector<std::vector<double>> partial_grad(
+        nblocks, std::vector<double>(total_edges * static_cast<std::size_t>(PF), 0.0));
+
+    parallel_for(static_cast<int>(nblocks), num_threads, [&](int bi) {
+        const std::size_t lo = static_cast<std::size_t>(bi) * block;
+        const std::size_t hi = std::min(m, lo + block);
+        const int k = static_cast<int>(hi - lo);
+
+        // ---- forward pass: propagate h-outputs and store each edge's (u, v) inputs ----
+        std::vector<BlockCol> cols(static_cast<std::size_t>(d_));
+        for (int j = 0; j < d_; ++j) {
+            cols[j].v1.resize(k);
+            cols[j].v2.resize(k);
+            for (int i = 0; i < k; ++i) {
+                const double x = data[(lo + static_cast<std::size_t>(i)) * d_ + j];
+                cols[j].v1[i] = x;
+                cols[j].v2[i] = x;
+            }
+        }
+        std::vector<std::vector<BlockInput>> inputs(ntrees);
+        for (std::size_t t = 0; t < ntrees; ++t) {
+            const auto& tree = trees_[t];
+            const bool last = (t + 1 == ntrees);
+            inputs[t].resize(tree.size());
+            std::vector<BlockCol> next(tree.size());
+            if (!last)
+                for (auto& C : next) {
+                    C.v1.resize(k);
+                    C.v2.resize(k);
+                }
+            for (std::size_t e = 0; e < tree.size(); ++e) {
+                const VineEdge& E = tree[e];
+                const bool sa1 = use_side1(level_ends[t][E.a], E.s);
+                const bool sb1 = use_side1(level_ends[t][E.b], E.s);
+                const auto& ua = sa1 ? cols[E.a].v1 : cols[E.a].v2;
+                const auto& vb = sb1 ? cols[E.b].v1 : cols[E.b].v2;
+                BlockInput& inp = inputs[t][e];
+                inp.u = ua;
+                inp.v = vb;
+                const PairCopula& pc = E.pc;
+                const bool is_indep = indep[tree_off[t] + e] != 0;
+                for (int i = 0; i < k; ++i) {
+                    const double u = inp.u[i], v = inp.v[i];
+                    if (!is_indep) res.logpdf[lo + static_cast<std::size_t>(i)] += pc.logpdf(u, v);
+                    if (!last) {
+                        if (is_indep) {
+                            next[e].v1[i] = v;  // h(v | u) = v
+                            next[e].v2[i] = u;  // h(u | v) = u
+                        } else {
+                            next[e].v1[i] = pc.hfunc1_exact(u, v);
+                            next[e].v2[i] = pc.hfunc2_exact(u, v);
+                        }
+                    }
+                }
+            }
+            cols = std::move(next);
+        }
+
+        // ---- backward pass: reverse-mode through the exact pair gradients ----
+        std::vector<BlockCol> adj_next(trees_[ntrees - 1].size());
+        for (auto& C : adj_next) {
+            C.v1.assign(k, 0.0);
+            C.v2.assign(k, 0.0);
+        }
+        std::vector<double> dth_lp(PF), dth_h(PF);
+        std::vector<double>& lgrad = partial_grad[static_cast<std::size_t>(bi)];
+
+        for (std::size_t tt = ntrees; tt-- > 0;) {
+            const std::size_t t = tt;
+            const auto& tree = trees_[t];
+            const bool need_adj = (t > 0 || wrt_data);
+            const bool need_h = (t + 1 < ntrees);
+            const std::size_t ncur =
+                (t == 0) ? static_cast<std::size_t>(d_) : trees_[t - 1].size();
+            std::vector<BlockCol> adj_cur;
+            if (need_adj) {
+                adj_cur.resize(ncur);
+                for (auto& C : adj_cur) {
+                    C.v1.assign(k, 0.0);
+                    C.v2.assign(k, 0.0);
+                }
+            }
+            for (std::size_t e = 0; e < tree.size(); ++e) {
+                const VineEdge& E = tree[e];
+                const std::size_t gi = tree_off[t] + e;
+                const BlockInput& inp = inputs[t][e];
+                const auto& w1 = adj_next[e].v1;  // adjoint of h1 = h(v | u)
+                const auto& w2 = adj_next[e].v2;  // adjoint of h2 = h(u | v)
+                const bool sa1 = use_side1(level_ends[t][E.a], E.s);
+                const bool sb1 = use_side1(level_ends[t][E.b], E.s);
+                if (indep[gi]) {
+                    if (need_adj)
+                        for (int i = 0; i < k; ++i) {
+                            if (sa1)
+                                adj_cur[E.a].v1[i] += w2[i];
+                            else
+                                adj_cur[E.a].v2[i] += w2[i];
+                            if (sb1)
+                                adj_cur[E.b].v1[i] += w1[i];
+                            else
+                                adj_cur[E.b].v2[i] += w1[i];
+                        }
+                    continue;
+                }
+                double* g = lgrad.data() + gi * PF;
+                const double* dA = dA_all.data() + gi * PF;
+                for (int i = 0; i < k; ++i) {
+                    const double u = inp.u[i], v = inp.v[i];
+                    double du = 0.0, dv = 0.0;
+                    E.pc.logpdf_grad(u, v, dA, dth_lp.data(), &du, &dv);
+                    for (int p = 0; p < PF; ++p) g[p] += dth_lp[p];
+                    if (need_h) {
+                        const double W1 = w1[i], W2 = w2[i];
+                        if (W1 != 0.0) {
+                            double hu, hv;
+                            E.pc.hfunc1_exact(u, v, dth_h.data(), &hu, &hv);
+                            for (int p = 0; p < PF; ++p) g[p] += W1 * dth_h[p];
+                            du += W1 * hu;
+                            dv += W1 * hv;
+                        }
+                        if (W2 != 0.0) {
+                            double hu, hv;
+                            E.pc.hfunc2_exact(u, v, dth_h.data(), &hu, &hv);
+                            for (int p = 0; p < PF; ++p) g[p] += W2 * dth_h[p];
+                            du += W2 * hu;
+                            dv += W2 * hv;
+                        }
+                    }
+                    if (need_adj) {
+                        if (sa1)
+                            adj_cur[E.a].v1[i] += du;
+                        else
+                            adj_cur[E.a].v2[i] += du;
+                        if (sb1)
+                            adj_cur[E.b].v1[i] += dv;
+                        else
+                            adj_cur[E.b].v2[i] += dv;
+                    }
+                }
+            }
+            if (t == 0 && wrt_data)
+                for (int j = 0; j < d_; ++j)
+                    for (int i = 0; i < k; ++i)
+                        res.grad_u[(lo + static_cast<std::size_t>(i)) * d_ + j] =
+                            adj_cur[j].v1[i] + adj_cur[j].v2[i];
+            adj_next = std::move(adj_cur);
+        }
+    });
+
+    for (const auto& pg : partial_grad)
+        for (std::size_t idx = 0; idx < res.grad_theta.size(); ++idx)
+            res.grad_theta[idx] += pg[idx];
+    return res;
+}
+
+VineGradResult Vinecop::logpdf_grad_table(const double* data, std::size_t m, int num_threads,
+                                          bool wrt_data) const {
+    VineGradResult res;
+    res.logpdf.assign(m, 0.0);
+    if (wrt_data) res.grad_u.assign(m * static_cast<std::size_t>(d_), 0.0);
+
+    const std::size_t ntrees =
+        std::min(trees_.size(), static_cast<std::size_t>(std::max(0, trunc_lvl_)));
+    if (ntrees == 0 || m == 0) return res;
+
+    // Tables are needed for every tree whose h-outputs feed a later tree.
+    {
+        std::vector<const PairCopula*> pcs;
+        for (std::size_t t = 0; t + 1 < ntrees; ++t)
+            for (const auto& E : trees_[t])
+                if (!E.pc.is_independence()) pcs.push_back(&E.pc);
+        PairCopula::prepare_many(pcs.data(), pcs.size(), num_threads);
+    }
+
+    std::vector<std::vector<std::pair<int, int>>> level_ends(ntrees + 1);
+    level_ends[0].resize(static_cast<std::size_t>(d_));
+    for (int j = 0; j < d_; ++j) level_ends[0][j] = {j, j};
+    for (std::size_t t = 0; t < ntrees; ++t) {
+        level_ends[t + 1].resize(trees_[t].size());
+        for (std::size_t e = 0; e < trees_[t].size(); ++e)
+            level_ends[t + 1][e] = {trees_[t][e].a, trees_[t][e].b};
+    }
+
+    struct BlockCol {
+        std::vector<double> v1, v2;
+    };
+    struct BlockInput {
+        std::vector<double> u, v;
+    };
+
+    const std::size_t block = 2048;
+    const std::size_t nblocks = (m + block - 1) / block;
+    parallel_for(static_cast<int>(nblocks), num_threads, [&](int bi) {
+        const std::size_t lo = static_cast<std::size_t>(bi) * block;
+        const std::size_t hi = std::min(m, lo + block);
+        const int k = static_cast<int>(hi - lo);
+
+        std::vector<BlockCol> cols(static_cast<std::size_t>(d_));
+        for (int j = 0; j < d_; ++j) {
+            cols[j].v1.resize(k);
+            cols[j].v2.resize(k);
+            for (int i = 0; i < k; ++i) {
+                const double x = data[(lo + static_cast<std::size_t>(i)) * d_ + j];
+                cols[j].v1[i] = x;
+                cols[j].v2[i] = x;
+            }
+        }
+        std::vector<std::vector<BlockInput>> inputs(ntrees);
+        for (std::size_t t = 0; t < ntrees; ++t) {
+            const auto& tree = trees_[t];
+            const bool last = (t + 1 == ntrees);
+            inputs[t].resize(tree.size());
+            std::vector<BlockCol> next(tree.size());
+            if (!last)
+                for (auto& C : next) {
+                    C.v1.resize(k);
+                    C.v2.resize(k);
+                }
+            for (std::size_t e = 0; e < tree.size(); ++e) {
+                const VineEdge& E = tree[e];
+                const bool sa1 = use_side1(level_ends[t][E.a], E.s);
+                const bool sb1 = use_side1(level_ends[t][E.b], E.s);
+                const auto& ua = sa1 ? cols[E.a].v1 : cols[E.a].v2;
+                const auto& vb = sb1 ? cols[E.b].v1 : cols[E.b].v2;
+                BlockInput& inp = inputs[t][e];
+                inp.u = ua;
+                inp.v = vb;
+                const PairCopula& pc = E.pc;
+                const bool is_indep = pc.is_independence();
+                for (int i = 0; i < k; ++i) {
+                    const double u = inp.u[i], v = inp.v[i];
+                    const double zu = norm_quantile(u), zv = norm_quantile(v);
+                    if (!is_indep) res.logpdf[lo + static_cast<std::size_t>(i)] += pc.logpdf_z(u, v, zu, zv);
+                    if (!last) {
+                        if (is_indep) {
+                            next[e].v1[i] = v;
+                            next[e].v2[i] = u;
+                        } else {
+                            next[e].v1[i] = pc.hfunc1_z(u, v, zu, zv);
+                            next[e].v2[i] = pc.hfunc2_z(u, v, zu, zv);
+                        }
+                    }
+                }
+            }
+            cols = std::move(next);
+        }
+        if (!wrt_data) return;
+
+        std::vector<BlockCol> adj_next(trees_[ntrees - 1].size());
+        for (auto& C : adj_next) {
+            C.v1.assign(k, 0.0);
+            C.v2.assign(k, 0.0);
+        }
+        for (std::size_t tt = ntrees; tt-- > 0;) {
+            const std::size_t t = tt;
+            const auto& tree = trees_[t];
+            const bool need_adj = (t > 0 || wrt_data);
+            const bool need_h = (t + 1 < ntrees);
+            const std::size_t ncur =
+                (t == 0) ? static_cast<std::size_t>(d_) : trees_[t - 1].size();
+            std::vector<BlockCol> adj_cur;
+            if (need_adj) {
+                adj_cur.resize(ncur);
+                for (auto& C : adj_cur) {
+                    C.v1.assign(k, 0.0);
+                    C.v2.assign(k, 0.0);
+                }
+            }
+            for (std::size_t e = 0; e < tree.size(); ++e) {
+                const VineEdge& E = tree[e];
+                const BlockInput& inp = inputs[t][e];
+                const auto& w1 = adj_next[e].v1;
+                const auto& w2 = adj_next[e].v2;
+                const bool sa1 = use_side1(level_ends[t][E.a], E.s);
+                const bool sb1 = use_side1(level_ends[t][E.b], E.s);
+                if (E.pc.is_independence()) {
+                    if (need_adj)
+                        for (int i = 0; i < k; ++i) {
+                            if (sa1)
+                                adj_cur[E.a].v1[i] += w2[i];
+                            else
+                                adj_cur[E.a].v2[i] += w2[i];
+                            if (sb1)
+                                adj_cur[E.b].v1[i] += w1[i];
+                            else
+                                adj_cur[E.b].v2[i] += w1[i];
+                        }
+                    continue;
+                }
+                for (int i = 0; i < k; ++i) {
+                    const double u = inp.u[i], v = inp.v[i];
+                    double du = 0.0, dv = 0.0;
+                    E.pc.logpdf_grad(u, v, nullptr, nullptr, &du, &dv);
+                    if (need_h) {
+                        const double W1 = w1[i], W2 = w2[i];
+                        if (W1 != 0.0 || W2 != 0.0) {
+                            const double zu = norm_quantile(u), zv = norm_quantile(v);
+                            double hu, hv;
+                            if (W1 != 0.0) {
+                                E.pc.hfunc1_z_grad(u, v, zu, zv, &hu, &hv);
+                                du += W1 * hu;
+                                dv += W1 * hv;
+                            }
+                            if (W2 != 0.0) {
+                                E.pc.hfunc2_z_grad(u, v, zu, zv, &hu, &hv);
+                                du += W2 * hu;
+                                dv += W2 * hv;
+                            }
+                        }
+                    }
+                    if (need_adj) {
+                        if (sa1)
+                            adj_cur[E.a].v1[i] += du;
+                        else
+                            adj_cur[E.a].v2[i] += du;
+                        if (sb1)
+                            adj_cur[E.b].v1[i] += dv;
+                        else
+                            adj_cur[E.b].v2[i] += dv;
+                    }
+                }
+            }
+            if (t == 0 && wrt_data)
+                for (int j = 0; j < d_; ++j)
+                    for (int i = 0; i < k; ++i)
+                        res.grad_u[(lo + static_cast<std::size_t>(i)) * d_ + j] =
+                            adj_cur[j].v1[i] + adj_cur[j].v2[i];
+            adj_next = std::move(adj_cur);
+        }
+    });
+    return res;
+}
+
 }  // namespace atomvine
