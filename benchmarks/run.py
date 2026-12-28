@@ -34,7 +34,7 @@ import atomvine as av  # noqa: E402
 N_TEST = 20_000
 
 
-def machine() -> dict:
+def machine(label: str | None = None) -> dict:
     cpu = platform.processor()
     try:
         with open("/proc/cpuinfo") as f:
@@ -44,14 +44,22 @@ def machine() -> dict:
                     break
     except OSError:
         pass
+    try:
+        loadavg = list(os.getloadavg())
+    except OSError:
+        loadavg = None
     return {
         "host": platform.node(),
         "cpu": cpu,
         "cores": os.cpu_count(),
         "python": platform.python_version(),
+        "python_executable": sys.executable,
         "atomvine": av.__version__,
         "pyvinecopulib": pv.__version__,
+        "pyvinecopulib_file": getattr(pv, "__file__", None),
         "kernels": av.kernel_name(),
+        "label": label,
+        "loadavg_start": loadavg,
     }
 
 
@@ -115,7 +123,8 @@ def mean_loglik(m, u: np.ndarray) -> tuple[float, int]:
     return float(np.nanmean(lf)), bad
 
 
-def suite_vine(log: Log, threads: int, quick: bool) -> None:
+def suite_vine(log: Log, threads: int, quick: bool, methods: list[str] | None = None) -> None:
+    methods = methods or ["atomvine", "pv-tll", "pv-parametric"]
     dims = [5, 10] if quick else [5, 10, 20]
     ns = [1_000, 10_000] if quick else [1_000, 10_000, 100_000]
     for dgp_name in REGISTRY:
@@ -131,7 +140,7 @@ def suite_vine(log: Log, threads: int, quick: bool) -> None:
                     u_train = dgp.sample(n, 2 * seed)
                     u_test = dgp.sample(N_TEST, 2 * seed + 1)
                     truth = float(np.mean(dgp.logpdf(u_test)))
-                    for method in ("atomvine", "pv-tll", "pv-parametric"):
+                    for method in methods:
                         # pyvinecopulib at d = 20, n = 1e5 takes hours per fit; skip it.
                         if method != "atomvine" and d >= 20 and n >= 100_000:
                             continue
@@ -177,7 +186,8 @@ PAIR_CASES = [
 ]
 
 
-def suite_pair(log: Log, quick: bool) -> None:
+def suite_pair(log: Log, quick: bool, methods: list[str] | None = None) -> None:
+    methods = methods or ["atomvine", "pv-tll", "pv-parametric"]
     ns = [500, 2_000, 10_000] if quick else [500, 2_000, 10_000, 100_000]
     for name, make in PAIR_CASES:
         truth = make()
@@ -186,7 +196,7 @@ def suite_pair(log: Log, quick: bool) -> None:
                 u = truth.sample(n, seeds=[seed + 1])
                 ut = truth.sample(50_000, seeds=[10_000 + seed])
                 lt = np.log(truth.pdf(ut))
-                for method in ("atomvine", "pv-tll", "pv-parametric"):
+                for method in methods:
                     key = f"pair|{name}|{n}|{seed}|{method}"
                     if key in log.done:
                         continue
@@ -238,14 +248,15 @@ def suite_threads(log: Log, max_threads: int) -> None:
             )
 
 
-def suite_dims(log: Log, threads: int, quick: bool) -> None:
+def suite_dims(log: Log, threads: int, quick: bool, methods: list[str] | None = None) -> None:
+    allowed = methods or ["atomvine", "pv-tll"]
     for d in [25, 50] if quick else [25, 50, 100]:
         dgp = REGISTRY["gauss-ar1"](d)
         u = pseudo(dgp.sample(10_000, 0))
         ut = dgp.sample(N_TEST, 1)
         truth = float(np.mean(dgp.logpdf(ut)))
-        methods = ["atomvine"] + (["pv-tll"] if d <= 50 else [])
-        for method in methods:
+        dim_methods = ["atomvine"] + (["pv-tll"] if d <= 50 else [])
+        for method in [m for m in dim_methods if m in allowed]:
             key = f"dims|{d}|{method}|{threads}"
             if key in log.done:
                 continue
@@ -298,25 +309,39 @@ def main() -> None:
     ap.add_argument("--out", default="benchmarks/out/results.jsonl")
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--quick", action="store_true", help="small grid for testing the harness")
+    ap.add_argument(
+        "--methods",
+        default=None,
+        help="comma-separated subset of atomvine,pv-tll,pv-parametric (pair/vine/dims)",
+    )
+    ap.add_argument("--label", default=None, help="label recorded in the .machine.json metadata")
     a = ap.parse_args()
+    methods = None if a.methods is None else [m.strip() for m in a.methods.split(",") if m.strip()]
+    if methods is not None:
+        valid = {"atomvine", "pv-tll", "pv-parametric"}
+        unknown = [m for m in methods if m not in valid]
+        if unknown or not methods:
+            raise SystemExit(f"unknown --methods entries: {unknown or a.methods!r}")
     log = Log(Path(a.out))
     meta = Path(a.out).with_suffix(".machine.json")
-    meta.write_text(json.dumps(machine(), indent=2))
+    meta.write_text(json.dumps(machine(a.label), indent=2))
     suites = (
         ["pair", "threads", "kernels", "dims", "vine"] if a.suite == "all" else a.suite.split(",")
     )
     for s in suites:
         print(f"== suite {s}", flush=True)
         if s == "vine":
-            suite_vine(log, a.threads, a.quick)
+            suite_vine(log, a.threads, a.quick, methods)
         elif s == "pair":
-            suite_pair(log, a.quick)
+            suite_pair(log, a.quick, methods)
         elif s == "threads":
-            suite_threads(log, a.threads)
+            if methods is None or "atomvine" in methods:
+                suite_threads(log, a.threads)
         elif s == "dims":
-            suite_dims(log, a.threads, a.quick)
+            suite_dims(log, a.threads, a.quick, methods)
         elif s == "kernels":
-            suite_kernels(log, a.threads)
+            if methods is None or "atomvine" in methods:
+                suite_kernels(log, a.threads)
         else:
             raise SystemExit(f"unknown suite {s}")
 
