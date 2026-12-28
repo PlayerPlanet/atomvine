@@ -8,12 +8,18 @@ Everything the white paper reports comes from the scripts in this folder.
 | `run.py` | The benchmark suite against pyvinecopulib: pair copulas, vines, thread scaling, AVX2 against portable kernels, and large dimensions. Writes one JSON line per fit and resumes from where it stopped. |
 | `tune_penalty.py` | The grid search that chose the default small-sample penalty, on copulas and seeds that the benchmark suite does not use. |
 | `report.py` | Turns the JSON lines into the paper's figures (`paper/figures/`) and LaTeX tables and macros (`paper/generated/`). |
+| `odd_shapes.py` | Bivariate accuracy (KL from the true copula) on Gaussian-mixture copulas with unusual shapes, for ATOMS8, sink4, TLL (constant and quadratic) and parametric families. |
 
 ```bash
 pip install ".[bench]"
 python benchmarks/tune_penalty.py --out benchmarks/out/tune.jsonl
 python benchmarks/run.py --suite all --out benchmarks/out/results.jsonl --threads 10
 python benchmarks/report.py benchmarks/out/results.jsonl --paper paper
+python benchmarks/odd_shapes.py --out benchmarks/results/odd_shapes.jsonl
+python benchmarks/odd_shapes.py --methods sink4,sink4-auto \
+    --out benchmarks/results/odd_shapes_sink4.jsonl
+python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes.jsonl \
+    benchmarks/results/odd_shapes_sink4.jsonl
 ```
 
 `run.py --quick` runs a small grid in a few minutes to check the harness.
