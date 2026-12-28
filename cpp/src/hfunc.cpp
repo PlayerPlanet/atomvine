@@ -49,6 +49,7 @@ constexpr int NR = NT * (NQT + 1) + 1;
 constexpr int NB = NT + 1;     // running nodes per row
 constexpr int TS = 3;          // stored per node: H, dH/ds = g, d^2H/ds^2 = g'
 constexpr int CO = HT_CORDER;  // Lagrange stencil size in the conditioning score
+constexpr int GK = HT_GUIDE;   // levels of the h-inverse starting guide
 constexpr double DS = 2.0 * ZCLIP / NT;
 
 /// Conditioning grid: uniform in tau, z = A tanh(tau) on [-ZCLIP, ZCLIP], so the spacing in z
@@ -111,15 +112,18 @@ inline std::size_t tix(int a, int b) {
 /// Constants of the table grid, shared by all copulas (built on first use).
 struct Grid {
     double tail = 0.0;           // Phi(-ZCLIP) = 1 - Phi(ZCLIP)
+    double eL = 0.0, eR = 0.0;   // exp(-log phi(-ZCLIP)), exp(-log phi(ZCLIP))
     std::vector<double> Hr;      // NH x NR Hermite features at the running points
     std::vector<double> lphi;    // NR log phi(s)
     std::vector<double> wq;      // NQT Gauss-Legendre weights times the panel width
+    std::vector<double> s;       // NR running nodes (including Gauss-Legendre points)
     std::vector<double> sB;      // NB running nodes
+    double HePoly[NH][NH] = {};  // monomial coefficients of He_j(s), HePoly[j][k] * s^k
     std::vector<double> HdB;     // NH x NB d/ds of the Hermite features at the nodes (inner limit)
     std::vector<double> dlphiB;  // NB d log phi / ds = -s at the nodes
     std::vector<double> Hc;      // (NC + 1) x NH Hermite features at the conditioning nodes
-    std::vector<double> At;      // (NC + 1) x NATOM x NR standardised atoms at (u = z_a, v = s)
-    std::vector<double> AtdB;    // (NC + 1) x NATOM x NB their d/ds at the nodes (inner limit)
+    AlignedVector<double, 64> At;    // (NC + 1) x NATOM x NR standardised atoms at (u = z_a, v = s)
+    AlignedVector<double, 64> AtdB;  // (NC + 1) x NATOM x NB their d/ds at the nodes (inner limit)
 
     static const Grid& get() {
         static const Grid g = build();
@@ -141,6 +145,19 @@ struct Grid {
                 const int f = NB + j * NT + b;
                 s[f] = -ZCLIP + (b + q[j]) * DS;
             }
+        G.s = s;
+        G.HePoly[0][0] = 1.0;
+        G.HePoly[1][1] = 1.0;
+        for (int j = 1; j < DEG; ++j) {
+            const double inv = 1.0 / std::sqrt(static_cast<double>(j + 1));
+            const double rk = std::sqrt(static_cast<double>(j));
+            for (int k = 0; k <= j + 1; ++k) {
+                double v = 0.0;
+                if (k >= 1) v += G.HePoly[j][k - 1] * inv;
+                if (k <= j - 1) v -= rk * G.HePoly[j - 1][k] * inv;
+                G.HePoly[j + 1][k] = v;
+            }
+        }
         G.Hr.resize(static_cast<std::size_t>(NH) * NR);
         G.lphi.resize(NR);
         double h[NH];
@@ -150,6 +167,8 @@ struct Grid {
             G.lphi[f] = -0.5 * s[f] * s[f] - 0.5 * std::log(2.0 * detail::PI);
             us[f] = norm_cdf(s[f]);
         }
+        G.eL = std::exp(-G.lphi[0]);
+        G.eR = std::exp(-G.lphi[NT]);
         G.sB.resize(NB);
         G.dlphiB.resize(NB);
         G.HdB.resize(static_cast<std::size_t>(NH) * NB);
@@ -164,23 +183,18 @@ struct Grid {
         G.Hc.resize(static_cast<std::size_t>(NC + 1) * NH);
         G.At.resize(static_cast<std::size_t>(NC + 1) * NATOM * NR);
         G.AtdB.resize(static_cast<std::size_t>(NC + 1) * NATOM * NB);
+        std::vector<double> phiB(NB);
+        for (int b = 0; b < NB; ++b) phiB[b] = norm_pdf(G.sB[b]);
+        const Kernels& K = kernels();
+        std::vector<double> side(static_cast<std::size_t>(8) * NR);
+        K.atom_grid_prepare(us.data(), NR, side.data());
         parallel_for(NC + 1, 0, [&](int a) {
-            double av[NATOM], du[NATOM], dv[NATOM];
             const double z = cmap().node(a), u = norm_cdf(z);
             hermite(z, &G.Hc[static_cast<std::size_t>(a) * NH]);
-            for (int f = 0; f < NR; ++f) {
-                atom_values(u, us[f], av);
-                for (int q8 = 0; q8 < NATOM; ++q8)
-                    G.At[(static_cast<std::size_t>(a) * NATOM + q8) * NR + f] =
-                        (av[q8] - M.amu[q8]) / M.asd[q8];
-            }
-            for (int b = 0; b < NB; ++b) {
-                const double sb = G.sB[b];
-                detail::atom_values_grad(u, us[b], av, du, dv, true);
-                for (int q8 = 0; q8 < NATOM; ++q8)
-                    G.AtdB[(static_cast<std::size_t>(a) * NATOM + q8) * NB + b] =
-                        dv[q8] * norm_pdf(sb) / M.asd[q8];
-            }
+            K.atom_grid_row(u, us.data(), NR, side.data(), NR, M.amu, M.asd,
+                            &G.At[static_cast<std::size_t>(a) * NATOM * NR], NR, nullptr, nullptr, 0);
+            K.atom_grid_row(u, us.data(), NB, side.data(), NR, M.amu, M.asd, nullptr, 0,
+                            &G.AtdB[static_cast<std::size_t>(a) * NATOM * NB], phiB.data(), NB);
         });
         return G;
     }
@@ -206,8 +220,12 @@ DirCoef make_coef(const std::vector<double>& theta, int dir) {
     return C;
 }
 
-/// Fill table row a: NB x TS values at row[b * TS + m]. eta (NR) and deta (NB) are scratch.
-void build_row(const DirCoef& C, int a, double* row, double* eta, double* deta) {
+struct RowPoly {
+    double poly[NH] = {};
+    double dphi[NH] = {};
+};
+
+void make_row_poly(const DirCoef& C, int a, RowPoly& R) {
     const Grid& G = Grid::get();
     const double* hc = &G.Hc[static_cast<std::size_t>(a) * NH];
     double coef[NH];
@@ -216,70 +234,45 @@ void build_row(const DirCoef& C, int a, double* row, double* eta, double* deta) 
         for (int k = 0; k < NH; ++k) acc += hc[k] * C.Th[k][j];
         coef[j] = acc;
     }
-    // eta = log phi + coef . He(s) + beta . atoms, and its s-derivative at the nodes, as one
-    // linear combination of grid rows each (SIMD kernel).
-    const double* rows[1 + NH + NATOM];
-    const double* drows[1 + NH + NATOM];
-    double c[1 + NH + NATOM];
-    int m = 0;
-    rows[m] = G.lphi.data();
-    drows[m] = G.dlphiB.data();
-    c[m++] = 1.0;
+    for (int j = 0; j < NH; ++j) R.poly[j] = 0.0;
     for (int j = 0; j < NH; ++j) {
-        rows[m] = &G.Hr[static_cast<std::size_t>(j) * NR];
-        drows[m] = &G.HdB[static_cast<std::size_t>(j) * NB];
-        c[m++] = coef[j];
+        const double cj = coef[j];
+        for (int k = 0; k <= j; ++k) R.poly[k] += cj * G.HePoly[j][k];
     }
-    for (int q = 0; q < NATOM; ++q) {
-        if (C.beta[q] == 0.0) continue;
-        rows[m] = &G.At[(static_cast<std::size_t>(a) * NATOM + q) * NR];
-        drows[m] = &G.AtdB[(static_cast<std::size_t>(a) * NATOM + q) * NB];
-        c[m++] = C.beta[q];
-    }
-    const Kernels& K = kernels();
-    K.lincomb(rows, c, m, eta, NR);
-    K.lincomb(drows, c, m, deta, NB);
-    // Stabilise by the row maximum (8 independent lanes: a single running max is a serial
-    // dependency chain).
-    constexpr int L8 = 8;
-    double m8[L8];
-    for (double& x : m8) x = -1e300;
-    int f = 0;
-    for (; f + L8 <= NR; f += L8)
-        for (int k = 0; k < L8; ++k) m8[k] = eta[f + k] > m8[k] ? eta[f + k] : m8[k];
-    for (; f < NR; ++f) m8[0] = std::max(m8[0], eta[f]);
-    double mx = m8[0];
-    for (double x : m8) mx = std::max(mx, x);
-    for (int i = 0; i < NR; ++i) eta[i] -= mx;
-    kernels().vexp(eta, eta, NR);  // now g(s) / exp(mx)
-    // Panel masses (vectorised over panels), then the cumulative sum over panels.
-    double pm[NT];
-    for (int b = 0; b < NT; ++b) pm[b] = 0.0;
-    for (int j = 0; j < NQT; ++j) {
-        const double wj = G.wq[j];
-        const double* gj = eta + NB + j * NT;
-        for (int b = 0; b < NT; ++b) pm[b] += wj * gj[b];
-    }
-    const double eL = std::exp(-G.lphi[0]), eR = std::exp(-G.lphi[NT]);
-    double cum = eta[0] * eL * G.tail;
-    for (int b = 0; b < NB; ++b) {
-        if (b > 0) cum += pm[b - 1];
-        row[b * TS] = cum;
-        row[b * TS + 1] = eta[b];
-        row[b * TS + 2] = eta[b] * deta[b];
-    }
-    const double inv = 1.0 / (cum + eta[NT] * eR * G.tail);
-    for (int k = 0; k < NB * TS; ++k) row[k] *= inv;
+    R.poly[0] -= 0.5 * std::log(2.0 * detail::PI);
+    R.poly[2] -= 0.5;
+    for (int k = 0; k < NH; ++k) R.dphi[k] = 0.0;
+    for (int k = 1; k < NH; ++k) R.dphi[k - 1] = k * R.poly[k];
 }
 
-constexpr std::size_t TABLE_SIZE = static_cast<std::size_t>(NB) * NS;
+/// Turn an eta (NR) and deta (NB) row into the unscaled stored triples; returns 1 / total
+/// mass (so the scatter scales).
+double finish_row(const double* eta, const double* deta, double* row) {
+    const Grid& G = Grid::get();
+    const Kernels& K = kernels();
+    double pm[NT];
+    K.panel_sums(eta + NB, NT, NQT, G.wq.data(), pm);
+    double cum = eta[0] * G.eL * G.tail;
+    double* rp = row;
+    rp[0] = cum;
+    rp[1] = eta[0];
+    rp[2] = eta[0] * deta[0];
+    rp += TS;
+    for (int b = 1; b < NB; ++b) {
+        cum += pm[b - 1];
+        rp[0] = cum;
+        rp[1] = eta[b];
+        rp[2] = eta[b] * deta[b];
+        rp += TS;
+    }
+    const double total = cum + eta[NT] * G.eR * G.tail;
+    return 1.0 / total;
+}
 
 /// Inverse guide of a table: for each conditioning node a and level j = 0..GK, the running
-/// position (in node units, fractional) where column a crosses p = j / GK, by linear
-/// interpolation between its node values. Only a starting point for the inverse's search.
-constexpr int GK = HT_GUIDE;
+/// position (in node units, fractional) where column a crosses p = j / GK.
 void build_guide(const double* T, std::vector<float>& guide) {
-    guide.assign(static_cast<std::size_t>(NC + 1) * (GK + 1), 0.0f);
+    guide.resize(static_cast<std::size_t>(NC + 1) * (GK + 1));
     for (int a = 0; a <= NC; ++a) {
         float* g = &guide[static_cast<std::size_t>(a) * (GK + 1)];
         int b = 0;
@@ -294,11 +287,71 @@ void build_guide(const double* T, std::vector<float>& guide) {
     }
 }
 
-/// Build row a into scratch, then scatter it into the node-major table.
+void scatter_row(double* table, int a, const double* row, double inv) {
+    double* dst = table + a;
+    const double* src = row;
+    for (int b = 0; b < NB; ++b) {
+        dst[0] = src[0] * inv;
+        dst[MS] = src[1] * inv;
+        dst[2 * MS] = src[2] * inv;
+        dst += NS;
+        src += TS;
+    }
+}
+
+constexpr std::size_t TABLE_SIZE = static_cast<std::size_t>(NB) * NS;
+
+/// Build one table row (single direction).
 void build_row_into(const DirCoef& C, int a, double* table, double* row, double* eta, double* deta) {
-    build_row(C, a, row, eta, deta);
-    for (int b = 0; b < NB; ++b)
-        for (int m = 0; m < TS; ++m) table[tix(a, b) + m * MS] = row[b * TS + m];
+    const Grid& G = Grid::get();
+    const Kernels& K = kernels();
+    RowPoly P;
+    make_row_poly(C, a, P);
+    const double* rows[NATOM];
+    const double* drows[NATOM];
+    double beta[NATOM];
+    int m = 0;
+    for (int q = 0; q < NATOM; ++q) {
+        if (C.beta[q] == 0.0) continue;
+        rows[m] = &G.At[(static_cast<std::size_t>(a) * NATOM + q) * NR];
+        drows[m] = &G.AtdB[(static_cast<std::size_t>(a) * NATOM + q) * NB];
+        beta[m++] = C.beta[q];
+    }
+    K.poly_atom(G.s.data(), NR, P.poly, m, rows, beta, eta);
+    K.poly_atom(G.sB.data(), NB, P.dphi, m, drows, beta, deta);
+    K.max_exp(eta, NR);
+    const double inv = finish_row(eta, deta, row);
+    scatter_row(table, a, row, inv);
+}
+
+/// Build both directions' row a together, sharing the s / atom grid loads.
+void build_row_pair_into(const DirCoef& C1, const DirCoef& C2, int a, double* table1,
+                         double* table2, double* row1, double* row2, double* eta1, double* eta2,
+                         double* deta1, double* deta2) {
+    const Grid& G = Grid::get();
+    const Kernels& K = kernels();
+    RowPoly P1, P2;
+    make_row_poly(C1, a, P1);
+    make_row_poly(C2, a, P2);
+    const double* rows[NATOM];
+    const double* drows[NATOM];
+    double beta1[NATOM], beta2[NATOM];
+    int m = 0;
+    for (int q = 0; q < NATOM; ++q) {
+        if (C1.beta[q] == 0.0 && C2.beta[q] == 0.0) continue;
+        rows[m] = &G.At[(static_cast<std::size_t>(a) * NATOM + q) * NR];
+        drows[m] = &G.AtdB[(static_cast<std::size_t>(a) * NATOM + q) * NB];
+        beta1[m] = C1.beta[q];
+        beta2[m++] = C2.beta[q];
+    }
+    K.poly_atom2(G.s.data(), NR, P1.poly, P2.poly, m, rows, beta1, beta2, eta1, eta2);
+    K.poly_atom2(G.sB.data(), NB, P1.dphi, P2.dphi, m, drows, beta1, beta2, deta1, deta2);
+    K.max_exp(eta1, NR);
+    K.max_exp(eta2, NR);
+    const double inv1 = finish_row(eta1, deta1, row1);
+    const double inv2 = finish_row(eta2, deta2, row2);
+    scatter_row(table1, a, row1, inv1);
+    scatter_row(table2, a, row2, inv2);
 }
 
 /// Coefficients of row a's linear combination in the fixed 18-row layout used by the batched
@@ -313,41 +366,6 @@ inline void row_coefs18(const DirCoef& C, int a, double* c18) {
         c18[1 + j] = acc;
     }
     for (int q = 0; q < NATOM; ++q) c18[1 + NH + q] = C.beta[q];
-}
-
-/// Finish one table row from eta (length NR) and deta (length NB): stabilise, exponentiate,
-/// integrate the panel masses, and fill row with (H, g, g') triples. Exact same operations as
-/// the tail of build_row, so batched rows equal build_row_into bitwise.
-inline void finish_row(double* eta, const double* deta, double* row) {
-    const Grid& G = Grid::get();
-    constexpr int L8 = 8;
-    double m8[L8];
-    for (double& x : m8) x = -1e300;
-    int f = 0;
-    for (; f + L8 <= NR; f += L8)
-        for (int k = 0; k < L8; ++k) m8[k] = eta[f + k] > m8[k] ? eta[f + k] : m8[k];
-    for (; f < NR; ++f) m8[0] = std::max(m8[0], eta[f]);
-    double mx = m8[0];
-    for (double x : m8) mx = std::max(mx, x);
-    for (int i = 0; i < NR; ++i) eta[i] -= mx;
-    kernels().vexp(eta, eta, NR);
-    double pm[NT];
-    for (int b = 0; b < NT; ++b) pm[b] = 0.0;
-    for (int j = 0; j < NQT; ++j) {
-        const double wj = G.wq[j];
-        const double* gj = eta + NB + j * NT;
-        for (int b = 0; b < NT; ++b) pm[b] += wj * gj[b];
-    }
-    const double eL = std::exp(-G.lphi[0]), eR = std::exp(-G.lphi[NT]);
-    double cum = eta[0] * eL * G.tail;
-    for (int b = 0; b < NB; ++b) {
-        if (b > 0) cum += pm[b - 1];
-        row[b * TS] = cum;
-        row[b * TS + 1] = eta[b];
-        row[b * TS + 2] = eta[b] * deta[b];
-    }
-    const double inv = 1.0 / (cum + eta[NT] * eR * G.tail);
-    for (int k = 0; k < NB * TS; ++k) row[k] *= inv;
 }
 
 /// Position of the running coordinate: tail (kind -1 / +1, with the uniform r) or panel b at
@@ -531,6 +549,27 @@ std::mutex& install_mutex() {
 }
 }  // namespace
 
+std::shared_ptr<PairCopula::Tables> build_tables(const std::vector<double>& theta, int dir_mask) {
+    auto T = std::make_shared<PairCopula::Tables>();
+    std::vector<double> eta1(NR), eta2(NR), deta1(NB), deta2(NB),
+        row1(static_cast<std::size_t>(NB) * TS), row2(static_cast<std::size_t>(NB) * TS);
+    if (dir_mask & 1) T->h1.resize(TABLE_SIZE);
+    if (dir_mask & 2) T->h2.resize(TABLE_SIZE);
+    if (dir_mask == 3) {
+        const DirCoef C1 = make_coef(theta, 1), C2 = make_coef(theta, 2);
+        for (int a = 0; a <= NC; ++a)
+            build_row_pair_into(C1, C2, a, T->h1.data(), T->h2.data(), row1.data(), row2.data(),
+                                eta1.data(), eta2.data(), deta1.data(), deta2.data());
+        return T;
+    }
+    const int dir = (dir_mask & 1) ? 1 : 2;
+    auto& out = dir == 1 ? T->h1 : T->h2;
+    const DirCoef C = make_coef(theta, dir);
+    for (int a = 0; a <= NC; ++a)
+        build_row_into(C, a, out.data(), row1.data(), eta1.data(), deta1.data());
+    return T;
+}
+
 const PairCopula::Tables& PairCopula::install_tables(std::shared_ptr<Tables> T) const {
     // If another thread installed tables for this copula first, keep theirs (identical).
     std::lock_guard<std::mutex> lock(install_mutex());
@@ -540,24 +579,49 @@ const PairCopula::Tables& PairCopula::install_tables(std::shared_ptr<Tables> T) 
     return *tables_;
 }
 
+const PairCopula::Tables& PairCopula::install_dir_tables(int dir, std::shared_ptr<Tables> T) const {
+    std::lock_guard<std::mutex> lock(install_mutex());
+    if (const Tables* t = tables_ptr_.load(std::memory_order_acquire)) return *t;
+    auto& sp = dir == 1 ? tab1_ : tab2_;
+    auto& ptr = dir == 1 ? tab1_ptr_ : tab2_ptr_;
+    if (const Tables* t = ptr.load(std::memory_order_acquire)) return *t;
+    sp = std::move(T);
+    ptr.store(sp.get(), std::memory_order_release);
+    return *sp;
+}
+
+namespace {
+const float* ensure_guide(const PairCopula::Tables& T, int dir) {
+    auto& flag = dir == 1 ? T.g1_ready : T.g2_ready;
+    auto& guide = dir == 1 ? T.g1 : T.g2;
+    if (flag.load(std::memory_order_acquire)) return guide.data();
+    std::lock_guard<std::mutex> lock(install_mutex());
+    if (!flag.load(std::memory_order_relaxed)) {
+        build_guide((dir == 1 ? T.h1 : T.h2).data(), guide);
+        flag.store(true, std::memory_order_release);
+    }
+    return guide.data();
+}
+}  // namespace
+
 const PairCopula::Tables& PairCopula::tables() const {
     if (const Tables* t = tables_ptr_.load(std::memory_order_acquire)) return *t;
     // Build without holding a lock, so different copulas build their tables in parallel.
-    auto T = std::make_shared<Tables>();
-    std::vector<double> eta(NR), deta(NB), row(static_cast<std::size_t>(NB) * TS);
-    for (int dir = 1; dir <= 2; ++dir) {
-        auto& out = dir == 1 ? T->h1 : T->h2;
-        out.resize(TABLE_SIZE);
-        const DirCoef C = make_coef(theta_, dir);
-        for (int a = 0; a <= NC; ++a) build_row_into(C, a, out.data(), row.data(), eta.data(), deta.data());
-        build_guide(out.data(), dir == 1 ? T->g1 : T->g2);
-    }
-    return install_tables(std::move(T));
+    return install_tables(build_tables(theta_, 3));
 }
 
-void PairCopula::prepare_many(const PairCopula* const* cops, std::size_t n, int num_threads) {
-    std::vector<unsigned char> one(n, 1);
-    prepare_many_dirs(cops, one.data(), one.data(), n, num_threads, true);
+const PairCopula::Tables& PairCopula::tables_dir(int dir) const {
+    if (const Tables* t = tables_ptr_.load(std::memory_order_acquire)) return *t;
+    const auto& ptr = dir == 1 ? tab1_ptr_ : tab2_ptr_;
+    if (const Tables* t = ptr.load(std::memory_order_acquire)) return *t;
+    return install_dir_tables(dir, build_tables(theta_, dir == 1 ? 1 : 2));
+}
+
+void PairCopula::prepare_many(const PairCopula* const* cops, std::size_t n, int num_threads,
+                              int dir_mask) {
+    std::vector<unsigned char> need1(n, (dir_mask & 1) ? 1 : 0);
+    std::vector<unsigned char> need2(n, (dir_mask & 2) ? 1 : 0);
+    prepare_many_dirs(cops, need1.data(), need2.data(), n, num_threads, false);
 }
 
 void PairCopula::prepare_many_dirs(const PairCopula* const* cops, const unsigned char* need1,
@@ -566,6 +630,7 @@ void PairCopula::prepare_many_dirs(const PairCopula* const* cops, const unsigned
     struct Task {
         const PairCopula* cop;
         bool n1, n2;
+        bool full;
         std::shared_ptr<Tables> T;
     };
     std::vector<Task> todo;
@@ -573,14 +638,14 @@ void PairCopula::prepare_many_dirs(const PairCopula* const* cops, const unsigned
         if (cops[i]->indep_) continue;
         bool n1 = need1[i] != 0, n2 = need2[i] != 0;
         if (!n1 && !n2) continue;
-        const Tables* cur = cops[i]->tables_ptr_.load(std::memory_order_acquire);
-        if (cur) {
-            const bool have1 = !cur->h1.empty(), have2 = !cur->h2.empty();
-            if ((!n1 || have1) && (!n2 || have2)) continue;
-            // Rebuild both directions if an existing partial table lacks a requested one.
-            n1 = n2 = true;
-        }
-        todo.push_back({cops[i], n1, n2, nullptr});
+        if (cops[i]->tables_ptr_.load(std::memory_order_acquire)) continue;
+        const bool have1 = cops[i]->tab1_ptr_.load(std::memory_order_acquire) != nullptr;
+        const bool have2 = cops[i]->tab2_ptr_.load(std::memory_order_acquire) != nullptr;
+        const bool b1 = n1 && !have1;
+        const bool b2 = n2 && !have2;
+        if (!b1 && !b2) continue;
+        const bool full = b1 && b2;  // build both directions together into one full table
+        todo.push_back({cops[i], b1, b2, full, nullptr});
     }
     if (todo.empty()) return;
     Grid::get();
@@ -636,18 +701,22 @@ void PairCopula::prepare_many_dirs(const PairCopula* const* cops, const unsigned
                 }
                 for (int ti = 0; ti < blk; ++ti)
                     row_coefs18(C[t0 + ti], a, &coefs[ti * (1 + NH + NATOM)]);
-                K.lincomb_rows(rows, coefs, 1 + NH + NATOM, blk, eta.get() + al * NR,
-                               na * NR, NR);
-                K.lincomb_rows(drows, coefs, 1 + NH + NATOM, blk, deta.get() + al * NB,
-                               na * NB, NB);
+                K.lincomb_rows(rows, coefs, 1 + NH + NATOM, blk, eta.get() + al * NR, na * NR,
+                               NR);
+                K.lincomb_rows(drows, coefs, 1 + NH + NATOM, blk, deta.get() + al * NB, na * NB,
+                               NB);
             }
             for (int ti = 0; ti < blk; ++ti) {
                 Tables& t = *todo[tasks[t0 + ti].ti].T;
                 double* table = tasks[t0 + ti].dir == 0 ? t.h1.data() : t.h2.data();
-                for (int al = 0; al < na; ++al)
-                    finish_row(eta.get() + (static_cast<std::size_t>(ti) * na + al) * NR,
-                               deta.get() + (static_cast<std::size_t>(ti) * na + al) * NB,
-                               &rowsbuf[static_cast<std::size_t>(al) * NB * TS]);
+                for (int al = 0; al < na; ++al) {
+                    double* eptr = eta.get() + (static_cast<std::size_t>(ti) * na + al) * NR;
+                    const double* dptr = deta.get() + (static_cast<std::size_t>(ti) * na + al) * NB;
+                    K.max_exp(eptr, NR);
+                    double* rp = &rowsbuf[static_cast<std::size_t>(al) * NB * TS];
+                    const double inv = finish_row(eptr, dptr, rp);
+                    for (int z = 0; z < NB * TS; ++z) rp[z] *= inv;
+                }
                 // The 8 conditioning nodes of a chunk are contiguous in each table line.
                 // Copy them with contiguous stores so each cache line is written once.
                 for (int b = 0; b < NB; ++b)
@@ -662,19 +731,33 @@ void PairCopula::prepare_many_dirs(const PairCopula* const* cops, const unsigned
     if (with_guides) {
         parallel_for(static_cast<int>(tasks.size()), num_threads, [&](int k) {
             Tables& t = *todo[tasks[k].ti].T;
-            if (tasks[k].dir == 0)
+            if (tasks[k].dir == 0) {
                 build_guide(t.h1.data(), t.g1);
-            else
+                t.g1_ready.store(true, std::memory_order_release);
+            } else {
                 build_guide(t.h2.data(), t.g2);
+                t.g2_ready.store(true, std::memory_order_release);
+            }
         });
     }
-    for (auto& t : todo) t.cop->install_tables(std::move(t.T));
+    for (auto& t : todo) {
+        if (t.full)
+            t.cop->install_tables(std::move(t.T));
+        else if (t.n1)
+            t.cop->install_dir_tables(1, std::move(t.T));
+        else if (t.n2)
+            t.cop->install_dir_tables(2, std::move(t.T));
+    }
 }
 
 void PairCopula::release_tables() const {
     tables_ptr_.store(nullptr, std::memory_order_release);
+    tab1_ptr_.store(nullptr, std::memory_order_release);
+    tab2_ptr_.store(nullptr, std::memory_order_release);
     cdf_ptr_.store(nullptr, std::memory_order_release);
     tables_.reset();
+    tab1_.reset();
+    tab2_.reset();
     cdf_.reset();
 }
 
@@ -754,8 +837,8 @@ void PairCopula::hinv1_z_batch(const double* zu, const double* p, double* v, dou
         for (std::size_t i = 0; i < n; ++i) v[i] = hinv1_z(zu[i], p[i], &zv[i]);
         return;
     }
-    const Tables& T = tables();
-    detail::table_kernels().inverse(T.h1.data(), T.g1.data(), zu, p, v, zv, n);
+    const Tables& T = tables_dir(1);
+    detail::table_kernels().inverse(T.h1.data(), ensure_guide(T, 1), zu, p, v, zv, n);
 }
 void PairCopula::hinv2_z_batch(const double* p, const double* zv, double* u, double* zu,
                                std::size_t n) const {
@@ -763,8 +846,8 @@ void PairCopula::hinv2_z_batch(const double* p, const double* zv, double* u, dou
         for (std::size_t i = 0; i < n; ++i) u[i] = hinv2_z(p[i], zv[i], &zu[i]);
         return;
     }
-    const Tables& T = tables();
-    detail::table_kernels().inverse(T.h2.data(), T.g2.data(), zv, p, u, zu, n);
+    const Tables& T = tables_dir(2);
+    detail::table_kernels().inverse(T.h2.data(), ensure_guide(T, 2), zv, p, u, zu, n);
 }
 void PairCopula::hfunc1_z_batch(const double* u, const double* v, const double* zu, const double* zv,
                                 double* out, std::size_t n) const {
@@ -773,7 +856,7 @@ void PairCopula::hfunc1_z_batch(const double* u, const double* v, const double* 
         return;
     }
     (void)u;
-    detail::table_kernels().eval(tables().h1.data(), zu, zv, v, out, n);
+    detail::table_kernels().eval(tables_dir(1).h1.data(), zu, zv, v, out, n);
 }
 void PairCopula::score_batch(const double* u, double* z, std::size_t n) {
     detail::table_kernels().score(u, z, n);
@@ -785,7 +868,7 @@ void PairCopula::hfunc2_z_batch(const double* u, const double* v, const double* 
         return;
     }
     (void)v;
-    detail::table_kernels().eval(tables().h2.data(), zv, zu, u, out, n);
+    detail::table_kernels().eval(tables_dir(2).h2.data(), zv, zu, u, out, n);
 }
 
 namespace {
@@ -930,12 +1013,12 @@ double table_inverse(const std::vector<double>& T, double zc, double p) {
 double PairCopula::hfunc1_z(double u, double v, double zu, double zv) const {
     if (indep_) return std::clamp(v, 0.0, 1.0);
     (void)u;
-    return table_eval_z(tables().h1.data(), zu, zv, v);
+    return table_eval_z(tables_dir(1).h1.data(), zu, zv, v);
 }
 double PairCopula::hfunc2_z(double u, double v, double zu, double zv) const {
     if (indep_) return std::clamp(u, 0.0, 1.0);
     (void)v;
-    return table_eval_z(tables().h2.data(), zv, zu, u);
+    return table_eval_z(tables_dir(2).h2.data(), zv, zu, u);
 }
 double PairCopula::hfunc1_z_grad(double u, double v, double zu, double zv, double* du,
                                  double* dv) const {
@@ -945,7 +1028,7 @@ double PairCopula::hfunc1_z_grad(double u, double v, double zu, double zv, doubl
         return std::clamp(v, 0.0, 1.0);
     }
     double dzc = 0.0, dr = 0.0;
-    const double h = table_eval_grad_raw(tables().h1, zu, zv, v, &dzc, &dr);
+    const double h = table_eval_grad_raw(tables_dir(1).h1, zu, zv, v, &dzc, &dr);
     const double hc = std::clamp(h, 1e-10, 1.0 - 1e-10);
     if (hc != h) {
         if (du) *du = 0.0;
@@ -965,7 +1048,7 @@ double PairCopula::hfunc2_z_grad(double u, double v, double zu, double zv, doubl
         return std::clamp(u, 0.0, 1.0);
     }
     double dzc = 0.0, dr = 0.0;
-    const double h = table_eval_grad_raw(tables().h2, zv, zu, u, &dzc, &dr);
+    const double h = table_eval_grad_raw(tables_dir(2).h2, zv, zu, u, &dzc, &dr);
     const double hc = std::clamp(h, 1e-10, 1.0 - 1e-10);
     if (hc != h) {
         if (du) *du = 0.0;
@@ -979,11 +1062,11 @@ double PairCopula::hfunc2_z_grad(double u, double v, double zu, double zv, doubl
 }
 double PairCopula::hfunc1(double u, double v) const {
     if (indep_) return std::clamp(v, 0.0, 1.0);
-    return table_eval_z(tables().h1.data(), norm_quantile(u), norm_quantile(v), v);
+    return table_eval_z(tables_dir(1).h1.data(), norm_quantile(u), norm_quantile(v), v);
 }
 double PairCopula::hfunc2(double u, double v) const {
     if (indep_) return std::clamp(u, 0.0, 1.0);
-    return table_eval_z(tables().h2.data(), norm_quantile(v), norm_quantile(u), u);
+    return table_eval_z(tables_dir(2).h2.data(), norm_quantile(v), norm_quantile(u), u);
 }
 double PairCopula::hinv1_z(double zu, double p, double* zv) const {
     if (indep_) {
@@ -991,8 +1074,8 @@ double PairCopula::hinv1_z(double zu, double p, double* zv) const {
         *zv = std::clamp(norm_quantile(v), -ZCLIP, ZCLIP);
         return v;
     }
-    const Tables& T = tables();
-    return table_inverse_z(T.h1.data(), T.g1.data(), zu, p, zv);
+    const Tables& T = tables_dir(1);
+    return table_inverse_z(T.h1.data(), ensure_guide(T, 1), zu, p, zv);
 }
 double PairCopula::hinv2_z(double p, double zv, double* zu) const {
     if (indep_) {
@@ -1000,8 +1083,8 @@ double PairCopula::hinv2_z(double p, double zv, double* zu) const {
         *zu = std::clamp(norm_quantile(u), -ZCLIP, ZCLIP);
         return u;
     }
-    const Tables& T = tables();
-    return table_inverse_z(T.h2.data(), T.g2.data(), zv, p, zu);
+    const Tables& T = tables_dir(2);
+    return table_inverse_z(T.h2.data(), ensure_guide(T, 2), zv, p, zu);
 }
 double PairCopula::hinv1(double u, double p) const {
     if (indep_) return std::clamp(p, 0.0, 1.0);
@@ -1023,7 +1106,7 @@ double PairCopula::hinv2(double p, double v) const {
 
 const PairCopula::CdfTable& PairCopula::cdf_table() const {
     if (const CdfTable* t = cdf_ptr_.load(std::memory_order_acquire)) return *t;
-    const double* T = tables().h1.data();
+    const double* T = tables_dir(1).h1.data();
     const double tail = Grid::get().tail;
     auto C = std::make_shared<CdfTable>();
     C->c.assign(TABLE_SIZE, 0.0);
@@ -1055,14 +1138,15 @@ const PairCopula::CdfTable& PairCopula::cdf_table() const {
     return *cdf_;
 }
 
-double PairCopula::cdf(double u, double v) const {
+namespace {
+double cdf_z_eval(const PairCopula::Tables& TB, const PairCopula::CdfTable& CT, double u, double v,
+                  double zu, double zv) {
     u = std::clamp(u, 0.0, 1.0);
     v = std::clamp(v, 0.0, 1.0);
-    if (indep_) return u * v;
     const double tail = Grid::get().tail;
-    const double* T = tables().h1.data();
-    const double* C = cdf_table().c.data();
-    const RunPos P = run_pos(norm_quantile(v), v);
+    const double* T = TB.h1.data();
+    const double* C = CT.c.data();
+    const RunPos P = run_pos(zv, v);
     // C(z_a, v) at conditioning node a: cubic Hermite in s, linear in v in the tails.
     auto cnode = [&](int a) {
         if (P.kind < 0) return C[tix(a, 0)] * v / tail;
@@ -1070,7 +1154,6 @@ double PairCopula::cdf(double u, double v) const {
         if (P.kind > 0) return Fa - (Fa - C[tix(a, NT)]) * (1.0 - v) / tail;
         return col_eval(C, a, P, tail);
     };
-    const double zu = norm_quantile(u);
     double out;
     if (zu <= -ZCLIP) {
         out = col_eval(T, 0, P, tail) * u;
@@ -1088,6 +1171,27 @@ double PairCopula::cdf(double u, double v) const {
               (t3 - t2) * d1;
     }
     return std::clamp(out, 0.0, std::min(u, 1.0));
+}
+}  // namespace
+
+double PairCopula::cdf(double u, double v) const {
+    if (indep_) return std::clamp(u, 0.0, 1.0) * std::clamp(v, 0.0, 1.0);
+    return cdf_z_eval(tables_dir(1), cdf_table(), u, v, norm_quantile(u), norm_quantile(v));
+}
+
+void PairCopula::cdf_batch(const double* u, const double* v, double* out, std::size_t n) const {
+    if (n == 0) return;
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i)
+            out[i] = std::clamp(u[i], 0.0, 1.0) * std::clamp(v[i], 0.0, 1.0);
+        return;
+    }
+    const Tables& TB = tables_dir(1);
+    const CdfTable& CT = cdf_table();
+    std::vector<double> zu(n), zv(n);
+    PairCopula::score_batch(u, zu.data(), n);
+    PairCopula::score_batch(v, zv.data(), n);
+    for (std::size_t i = 0; i < n; ++i) out[i] = cdf_z_eval(TB, CT, u[i], v[i], zu[i], zv[i]);
 }
 
 std::vector<double> PairCopula::density_grid() const {

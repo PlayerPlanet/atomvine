@@ -10,10 +10,12 @@
 // normal-score space for A(theta) and its derivatives.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <vector>
 
@@ -75,8 +77,11 @@ struct Model {
     // Compact separable pieces of the same grid for fast theta . Phi evaluation and moments:
     // Hermite values per quadrature node by degree (NH x NQ) and standardised atoms by atom
     // (NATOM x NG), both contiguous over the 48 x 48 grid rows.
-    std::vector<double> HqT;   // NH x NQ
-    std::vector<float> AtomT;  // NATOM x NG
+    std::vector<double> HqT;   // NH x NQ (fit_eta)
+    std::vector<float> AtomT;  // NATOM x NG (fit_eta)
+    // Same tensor pieces in double precision for the tensor-structured covariance kernel.
+    std::vector<double> HGrid;    // NH x NQ Hermite features over the quadrature nodes
+    std::vector<double> AtomGrid;  // NATOM x NG standardised atoms, atom-major
     double amu[NATOM]{}, asd[NATOM]{};
     double ulo = 0, uhi = 1;
 
@@ -162,8 +167,111 @@ struct AlignedAllocator {
         return false;
     }
 };
+/// Minimal 64-byte aligned array. resize() leaves trivial elements uninitialised: the h-tables
+/// and inverse guides are filled row by row and the padded columns are never read, so zeroing
+/// several megabytes before writing them was wasted memory bandwidth.
 template <class T, std::size_t Align>
-using AlignedVector = std::vector<T, AlignedAllocator<T, Align>>;
+class AlignedVector {
+   public:
+    using value_type = T;
+    AlignedVector() = default;
+    ~AlignedVector() { release(); }
+    AlignedVector(const AlignedVector& o) { *this = o; }
+    AlignedVector(AlignedVector&& o) noexcept : p_(o.p_), n_(o.n_) {
+        o.p_ = nullptr;
+        o.n_ = 0;
+    }
+    AlignedVector& operator=(const AlignedVector& o) {
+        if (this != &o) {
+            resize(o.size());
+            for (std::size_t i = 0; i < n_; ++i) p_[i] = o.p_[i];
+        }
+        return *this;
+    }
+    AlignedVector& operator=(AlignedVector&& o) noexcept {
+        if (this != &o) {
+            release();
+            p_ = o.p_;
+            n_ = o.n_;
+            o.p_ = nullptr;
+            o.n_ = 0;
+        }
+        return *this;
+    }
+    void resize(std::size_t n) {
+        if (n == n_) return;
+        T* q = acquire(n * sizeof(T));
+        const std::size_t keep = std::min(n, n_);
+        for (std::size_t i = 0; i < keep; ++i) q[i] = std::move(p_[i]);
+        release();
+        p_ = q;
+        n_ = n;
+    }
+    void assign(std::size_t n, const T& v) {
+        resize(n);
+        for (std::size_t i = 0; i < n; ++i) p_[i] = v;
+    }
+    T* data() { return p_; }
+    const T* data() const { return p_; }
+    T* begin() { return p_; }
+    T* end() { return p_ + n_; }
+    const T* begin() const { return p_; }
+    const T* end() const { return p_ + n_; }
+    std::size_t size() const { return n_; }
+    T& operator[](std::size_t i) { return p_[i]; }
+    const T& operator[](std::size_t i) const { return p_[i]; }
+
+   private:
+    struct BlockPool {
+        std::mutex mu;
+        std::vector<std::pair<std::size_t, void*>> free;
+        std::size_t bytes = 0;
+        ~BlockPool() {
+            for (auto& b : free) ::operator delete(b.second, std::align_val_t(Align));
+        }
+    };
+    static BlockPool& pool() {
+        static BlockPool p;
+        return p;
+    }
+    static constexpr std::size_t POOL_CAP = std::size_t{192} << 20;
+    static constexpr std::size_t MIN_POOL = 4096;
+    static T* acquire(std::size_t bytes) {
+        if (bytes >= MIN_POOL) {
+            BlockPool& p = pool();
+            std::lock_guard<std::mutex> lock(p.mu);
+            for (std::size_t i = 0; i < p.free.size(); ++i)
+                if (p.free[i].first == bytes) {
+                    void* q = p.free[i].second;
+                    p.free[i] = p.free.back();
+                    p.free.pop_back();
+                    p.bytes -= bytes;
+                    return static_cast<T*>(q);
+                }
+        }
+        return static_cast<T*>(::operator new(bytes, std::align_val_t(Align)));
+    }
+    void release() {
+        if (p_) {
+            const std::size_t bytes = n_ * sizeof(T);
+            bool cached = false;
+            if (bytes >= MIN_POOL) {
+                BlockPool& p = pool();
+                std::lock_guard<std::mutex> lock(p.mu);
+                if (p.bytes + bytes <= POOL_CAP) {
+                    p.free.emplace_back(bytes, p_);
+                    p.bytes += bytes;
+                    cached = true;
+                }
+            }
+            if (!cached) ::operator delete(p_, std::align_val_t(Align));
+        }
+        p_ = nullptr;
+        n_ = 0;
+    }
+    T* p_ = nullptr;
+    std::size_t n_ = 0;
+};
 
 class PairCopula {
    public:
@@ -221,6 +329,13 @@ class PairCopula {
                         std::size_t n) const;
     void hfunc2_z_batch(const double* u, const double* v, const double* zu, const double* zv, double* out,
                         std::size_t n) const;
+    /// Batch log-density with normal scores given, and from the uniforms alone (the latter
+    /// computes the scores with score_batch). Equal to logpdf_z / logpdf up to rounding.
+    void logpdf_z_batch(const double* u, const double* v, const double* zu, const double* zv,
+                        double* out, std::size_t n) const;
+    void logpdf_batch(const double* u, const double* v, double* out, std::size_t n) const;
+    /// Batch copula CDF C(u, v), normal scores computed with score_batch once.
+    void cdf_batch(const double* u, const double* v, double* out, std::size_t n) const;
     /// Clamped normal scores z[i] = clamp(norm_quantile(u[i]), -ZCLIP, ZCLIP) over n points
     /// (vectorised where available; equal to the scalar expression up to rounding).
     static void score_batch(const double* u, double* z, std::size_t n);
@@ -286,12 +401,15 @@ class PairCopula {
     void prepare() const { tables(); }
     /// Build the tables of many copulas at once on up to num_threads threads (0 = all): the
     /// work is split over grid rows, and each row of the shared atom grid is read once for all
-    /// of them. Copulas that already have tables are skipped.
-    static void prepare_many(const PairCopula* const* cops, std::size_t n, int num_threads = 0);
+    /// of them. dir_mask selects directions (1 = h1, 2 = h2, 3 = both); copulas that already
+    /// have the requested tables are skipped.
+    static void prepare_many(const PairCopula* const* cops, std::size_t n, int num_threads = 0,
+                             int dir_mask = 3);
     /// As prepare_many, but build only the requested directions per copula: need1[i] requests
     /// the h1 table (hfunc1), need2[i] the h2 table (hfunc2). Used by the structure search,
     /// where a tree only feeds one side of most edges into the next tree. With with_guides
-    /// false the inverse guides are skipped (only the forward tables are needed).
+    /// false the inverse guides are skipped (only the forward tables are needed; the normal
+    /// lazy table path builds guides on first h-inverse anyway).
     static void prepare_many_dirs(const PairCopula* const* cops, const unsigned char* need1,
                                   const unsigned char* need2, std::size_t n, int num_threads = 0,
                                   bool with_guides = true);
@@ -307,7 +425,9 @@ class PairCopula {
         // a 64-byte boundary (HT_MS / HT_NS).
         AlignedVector<double, 64> h1, h2;
         // Inverse guides (see hfunc.cpp): where each column crosses p = j / 64, j = 0..64.
-        std::vector<float> g1, g2;
+        // Built lazily on the first h-inverse (forward h-functions do not need them).
+        mutable std::vector<float> g1, g2;
+        mutable std::atomic<bool> g1_ready{false}, g2_ready{false};
     };
     struct CdfTable {
         // (HT_COND + 1) x (HT_RUN + 1) triples (C, dC/ds, d^2C/ds^2), with
@@ -320,7 +440,9 @@ class PairCopula {
 
    private:
     const Tables& tables() const;
+    const Tables& tables_dir(int dir) const;
     const Tables& install_tables(std::shared_ptr<Tables> T) const;
+    const Tables& install_dir_tables(int dir, std::shared_ptr<Tables> T) const;
     const CdfTable& cdf_table() const;
     double hfunc_exact(int which, double u, double v, double* dtheta, double* du, double* dv) const;
     template <class Access>
@@ -336,8 +458,9 @@ class PairCopula {
     // h-function tables, built once on first use and read-only afterwards. tables_ owns them;
     // tables_ptr_ is what readers load, because loading an atomic raw pointer is free, while
     // std::atomic_load on a shared_ptr takes a lock and contends across threads.
-    mutable std::shared_ptr<const Tables> tables_;
+    mutable std::shared_ptr<const Tables> tables_, tab1_, tab2_;
     mutable std::atomic<const Tables*> tables_ptr_{nullptr};
+    mutable std::atomic<const Tables*> tab1_ptr_{nullptr}, tab2_ptr_{nullptr};
     mutable std::shared_ptr<const CdfTable> cdf_;
     mutable std::atomic<const CdfTable*> cdf_ptr_{nullptr};
 };

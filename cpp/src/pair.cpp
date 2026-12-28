@@ -69,14 +69,21 @@ Model build_model() {
     }
     M.W.resize(M.NG);
     M.PhiD.resize(static_cast<std::size_t>(M.NG) * M.PF);
+    std::vector<double> ug(M.NG), vg(M.NG), atom_vals(static_cast<std::size_t>(M.NG) * NATOM);
     for (int a = 0; a < NQ; ++a)
         for (int b = 0; b < NQ; ++b) {
             std::size_t r = static_cast<std::size_t>(a) * NQ + b;
             M.W[r] = qw[a] * qw[b];
             for (int p = 0; p < M.P0; ++p)
                 M.PhiD[r * M.PF + p] = Fq[a * NH + M.ij[p]] * Fq[b * NH + M.ik[p]];
-            atom_values(uq[a], uq[b], &M.PhiD[r * M.PF + M.P0]);
+            ug[r] = uq[a];
+            vg[r] = uq[b];
         }
+    kernels().atom_values_batch(ug.data(), vg.data(), M.NG, atom_vals.data());
+    for (int r = 0; r < M.NG; ++r)
+        for (int a = 0; a < NATOM; ++a)
+            M.PhiD[static_cast<std::size_t>(r) * M.PF + M.P0 + a] =
+                atom_vals[static_cast<std::size_t>(r) * NATOM + a];
     double ws = 0.0;
     for (double w : M.W) ws += w;
     for (int a = 0; a < NATOM; ++a) {
@@ -99,15 +106,22 @@ Model build_model() {
         for (int p = 0; p < M.PF; ++p)
             M.PhiF[static_cast<std::size_t>(i) * PP + p] =
                 static_cast<float>(M.PhiD[static_cast<std::size_t>(i) * M.PF + p]);
-    M.HqT.assign(static_cast<std::size_t>(NH) * NQ, 0.0);
+    M.HGrid.assign(static_cast<std::size_t>(NH) * NQ, 0.0);
     for (int a = 0; a < NQ; ++a)
-        for (int j = 0; j < NH; ++j)
-            M.HqT[static_cast<std::size_t>(j) * NQ + a] = Fq[static_cast<std::size_t>(a) * NH + j];
+        for (int j = 0; j < NH; ++j) M.HGrid[static_cast<std::size_t>(j) * NQ + a] = Fq[a * NH + j];
+    M.AtomGrid.assign(static_cast<std::size_t>(NATOM) * M.NG, 0.0);
+    for (int r = 0; r < M.NG; ++r)
+        for (int a = 0; a < NATOM; ++a)
+            M.AtomGrid[static_cast<std::size_t>(a) * M.NG + r] =
+                M.PhiD[static_cast<std::size_t>(r) * M.PF + M.P0 + a];
+    // Separable evaluation copies used by fit_eta: Hermite nodes and the float32 atoms
+    // exactly as stored in PhiF.
+    M.HqT = M.HGrid;
     M.AtomT.assign(static_cast<std::size_t>(NATOM) * M.NG, 0.0f);
-    for (int i = 0; i < M.NG; ++i)
-        for (int q = 0; q < NATOM; ++q)
-            M.AtomT[static_cast<std::size_t>(q) * M.NG + i] =
-                M.PhiF[static_cast<std::size_t>(i) * PP + M.P0 + q];
+    for (int r = 0; r < M.NG; ++r)
+        for (int a = 0; a < NATOM; ++a)
+            M.AtomT[static_cast<std::size_t>(a) * M.NG + r] =
+                M.PhiF[static_cast<std::size_t>(r) * PP + M.P0 + a];
 
     return M;
 }
@@ -235,7 +249,23 @@ struct RankAccess {
 
 PairCopula PairCopula::fit(const double* u, const double* v, std::size_t n, const double* zu_in,
                            const double* zv_in, const FitOptions& opts) {
-    return fit_impl(n, ArrayAccess{u, v, zu_in, zv_in}, opts);
+    if (zu_in && zv_in) return fit_impl(n, ArrayAccess{u, v, zu_in, zv_in}, opts);
+    // Normal scores by the SIMD kernel (the scalar Acklam+Halley path is ~10x slower and
+    // otherwise dominates the data pass of large fits).
+    std::vector<double> zu, zv;
+    const double* pzu = zu_in;
+    const double* pzv = zv_in;
+    if (!pzu) {
+        zu.resize(n);
+        PairCopula::score_batch(u, zu.data(), n);
+        pzu = zu.data();
+    }
+    if (!pzv) {
+        zv.resize(n);
+        PairCopula::score_batch(v, zv.data(), n);
+        pzv = zv.data();
+    }
+    return fit_impl(n, ArrayAccess{u, v, pzu, pzv}, opts);
 }
 
 PairCopula PairCopula::fit_ranks(const int* ra, const int* rb, std::size_t n, const double* u_of,
@@ -254,87 +284,25 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     std::vector<double> mhat(PF, 0.0);
     {
         const int CH = 2048;
+        std::vector<double> zu(CH), zv(CH), hu(static_cast<std::size_t>(NH) * CH),
+            hv(static_cast<std::size_t>(NH) * CH), uraw(CH), vraw(CH);
         double Mx[NH][NH] = {};
-        std::vector<double> zu(CH), zv(CH), luu(CH), luv(CH), l1u(CH), l1v(CH);
-        std::vector<double> cu0(CH), cu1(CH), cv0(CH), cv1(CH);
-        std::vector<double> llu0(CH), llu1(CH), llv0(CH), llv1(CH), tmp(CH);
-        std::vector<double> hu(static_cast<std::size_t>(NH) * CH), hv(static_cast<std::size_t>(NH) * CH);
-        std::vector<double> arg(CH), lg(CH), lg2(CH);
         double asum[NATOM] = {};
         for (std::size_t lo = 0; lo < n; lo += CH) {
             const int c = static_cast<int>(std::min<std::size_t>(CH, n - lo));
             for (int i = 0; i < c; ++i) {
                 double ui, vi, zui, zvi;
                 get(lo + i, ui, vi, zui, zvi);
+                uraw[i] = ui;
+                vraw[i] = vi;
                 zu[i] = std::clamp(zui, -ZCLIP, ZCLIP);
                 zv[i] = std::clamp(zvi, -ZCLIP, ZCLIP);
-                cu0[i] = std::clamp(ui, M.ulo, M.uhi);
-                cu1[i] = std::clamp(1.0 - ui, M.ulo, M.uhi);
-                cv0[i] = std::clamp(vi, M.ulo, M.uhi);
-                cv1[i] = std::clamp(1.0 - vi, M.ulo, M.uhi);
             }
-            K.vlog(cu0.data(), luu.data(), c);
-            K.vlog(cu1.data(), l1u.data(), c);
-            K.vlog(cv0.data(), luv.data(), c);
-            K.vlog(cv1.data(), l1v.data(), c);
-            for (int i = 0; i < c; ++i) tmp[i] = -luu[i];
-            K.vlog(tmp.data(), llu0.data(), c);
-            for (int i = 0; i < c; ++i) tmp[i] = -l1u[i];
-            K.vlog(tmp.data(), llu1.data(), c);
-            for (int i = 0; i < c; ++i) tmp[i] = -luv[i];
-            K.vlog(tmp.data(), llv0.data(), c);
-            for (int i = 0; i < c; ++i) tmp[i] = -l1v[i];
-            K.vlog(tmp.data(), llv1.data(), c);
-            for (int i = 0; i < c; ++i) {
-                hu[i] = hv[i] = 1.0;
-                hu[CH + i] = zu[i];
-                hv[CH + i] = zv[i];
-            }
-            for (int k = 1; k < DEG; ++k) {
-                const double rk = std::sqrt(static_cast<double>(k)), rk1 = 1.0 / std::sqrt(k + 1.0);
-                for (int i = 0; i < c; ++i)
-                    hu[(k + 1) * CH + i] = (zu[i] * hu[k * CH + i] - rk * hu[(k - 1) * CH + i]) * rk1;
-                for (int i = 0; i < c; ++i)
-                    hv[(k + 1) * CH + i] = (zv[i] * hv[k * CH + i] - rk * hv[(k - 1) * CH + i]) * rk1;
-            }
-            for (int j = 0; j < NH; ++j)
-                for (int k = 0; k < NH; ++k) {
-                    if (j + k > DEG) continue;
-                    double acc = 0.0;
-                    const double* a = &hu[static_cast<std::size_t>(j) * CH];
-                    const double* b = &hv[static_cast<std::size_t>(k) * CH];
-                    for (int i = 0; i < c; ++i) acc += a[i] * b[i];
-                    Mx[j][k] += acc;
-                }
-            for (int a8 = 0; a8 < NATOM; ++a8) {
-                const int rr = REFL[a8 % 4][0], rc = REFL[a8 % 4][1];
-                const double* lu_ = rr ? l1u.data() : luu.data();
-                const double* lv_ = rc ? l1v.data() : luv.data();
-                double acc = 0.0;
-                if (a8 < 4) {
-                    const double* cu_ = rr ? cu1.data() : cu0.data();
-                    const double* cv_ = rc ? cv1.data() : cv0.data();
-                    for (int i = 0; i < c; ++i) arg[i] = 1.0 / (cu_[i] * cu_[i]) + 1.0 / (cv_[i] * cv_[i]) - 1.0;
-                    K.vlog(arg.data(), lg.data(), c);
-                    for (int i = 0; i < c; ++i) acc += std::log(3.0) - 3.0 * (lu_[i] + lv_[i]) - 2.5 * lg[i];
-                } else {
-                    const double* lx_ = rr ? llu1.data() : llu0.data();
-                    const double* ly_ = rc ? llv1.data() : llv0.data();
-                    for (int i = 0; i < c; ++i) {
-                        const double x = -lu_[i], y = -lv_[i];
-                        arg[i] = x * x + y * y;
-                    }
-                    K.vlog(arg.data(), lg.data(), c);
-                    for (int i = 0; i < c; ++i) {
-                        arg[i] = std::sqrt(arg[i]);
-                        lg2[i] = arg[i] + 1.0;
-                    }
-                    K.vlog(lg2.data(), lg2.data(), c);
-                    for (int i = 0; i < c; ++i)
-                        acc += -arg[i] - lu_[i] - lv_[i] - 1.5 * lg[i] + lx_[i] + ly_[i] + lg2[i];
-                }
-                asum[a8] += acc;
-            }
+            // Hermite features (orthonormal recurrence) and their tensor cross-moments.
+            K.hermite_features(zu.data(), zv.data(), c, CH, hu.data(), hv.data());
+            K.hermite_moments(hu.data(), hv.data(), c, CH, &Mx[0][0]);
+            // Raw atom log-densities (shared logs inside the kernel).
+            K.atom_sums(uraw.data(), vraw.data(), c, asum);
         }
         for (int p = 0; p < P0; ++p) mhat[p] = Mx[M.ij[p]][M.ik[p]] / static_cast<double>(n);
         for (int a8 = 0; a8 < NATOM; ++a8)
@@ -366,7 +334,8 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     }
     std::vector<double> theta(PF, 0.0), grad(PF), mu(PF), step(PF), th_new(PF);
     std::vector<double> s(NG), e(NG), H(static_cast<std::size_t>(PF) * PF), L(static_cast<std::size_t>(PF) * PF);
-    std::vector<float> As(static_cast<std::size_t>(NG) * PP), Cf(static_cast<std::size_t>(PP) * PP);
+    std::vector<double> Cov(static_cast<std::size_t>(PF) * PF);
+    std::vector<float> Cf(static_cast<std::size_t>(PP) * PP);
     // Newton Hessian on a 24 x 24 subgrid (every second Gauss-Legendre node per axis): the
     // exact objective and gradient still use the full 48 x 48 model grid, so the fit converges
     // to the same optimum (within the gradient tolerance); only the Newton preconditioner is
@@ -511,11 +480,11 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
             info->grad[p] = mu[p] - mhat[p] + 2.0 * ridge[p] * theta[p];
             info->grad_max = std::max(info->grad_max, std::fabs(info->grad[p]));
         }
-        K.fit_as(M.PhiF.data(), NG, PF, e.data(), As.data());
-        K.syrk(As.data(), NG, PF, Cf.data());
+        K.model_cov(e.data(), M.HGrid.data(), M.AtomGrid.data(), NQ, NG, M.ij.data(),
+                    M.ik.data(), P0, PF, Cov.data());
         for (int i = 0; i < PF; ++i)
             for (int j = 0; j < PF; ++j) {
-                const double h = static_cast<double>(Cf[static_cast<std::size_t>(i) * PP + j]) - mu[i] * mu[j];
+                const double h = Cov[static_cast<std::size_t>(i) * PF + j] - mu[i] * mu[j];
                 hess_out[static_cast<std::size_t>(i) * PF + j] =
                     h + (i == j ? 2.0 * ridge[i] : 0.0);
                 L[static_cast<std::size_t>(i) * PF + j] = hess_out[static_cast<std::size_t>(i) * PF + j];
@@ -588,12 +557,42 @@ double PairCopula::logpdf(double u, double v) const {
     return logpdf_z(u, v, norm_quantile(u), norm_quantile(v));
 }
 
+void PairCopula::logpdf_z_batch(const double* u, const double* v, const double* zu,
+                                const double* zv, double* out, std::size_t n) const {
+    if (n == 0) return;
+    if (indep_) {
+        std::fill(out, out + n, 0.0);
+        return;
+    }
+    kernels().logpdf_z_batch(theta_.data(), A_, u, v, zu, zv, out, static_cast<int>(n));
+}
+
+void PairCopula::logpdf_batch(const double* u, const double* v, double* out, std::size_t n) const {
+    if (n == 0) return;
+    if (indep_) {
+        std::fill(out, out + n, 0.0);
+        return;
+    }
+    std::vector<double> zu(n), zv(n);
+    PairCopula::score_batch(u, zu.data(), n);
+    PairCopula::score_batch(v, zv.data(), n);
+    logpdf_z_batch(u, v, zu.data(), zv.data(), out, n);
+}
+
 PairCopula::PairCopula(const PairCopula& o)
     : theta_(o.theta_), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_), nobs_(o.nobs_),
       indep_(o.indep_), hessian_(o.hessian_), info_(o.info_) {
     if (o.tables_ptr_.load(std::memory_order_acquire)) {
         tables_ = o.tables_;
         tables_ptr_.store(tables_.get(), std::memory_order_release);
+    }
+    if (o.tab1_ptr_.load(std::memory_order_acquire)) {
+        tab1_ = o.tab1_;
+        tab1_ptr_.store(tab1_.get(), std::memory_order_release);
+    }
+    if (o.tab2_ptr_.load(std::memory_order_acquire)) {
+        tab2_ = o.tab2_;
+        tab2_ptr_.store(tab2_.get(), std::memory_order_release);
     }
     if (o.cdf_ptr_.load(std::memory_order_acquire)) {
         cdf_ = o.cdf_;
@@ -604,9 +603,14 @@ PairCopula::PairCopula(const PairCopula& o)
 PairCopula::PairCopula(PairCopula&& o) noexcept
     : theta_(std::move(o.theta_)), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_),
       nobs_(o.nobs_), indep_(o.indep_), hessian_(std::move(o.hessian_)),
-      info_(std::move(o.info_)), tables_(std::move(o.tables_)), cdf_(std::move(o.cdf_)) {
+      info_(std::move(o.info_)), tables_(std::move(o.tables_)), tab1_(std::move(o.tab1_)),
+      tab2_(std::move(o.tab2_)), cdf_(std::move(o.cdf_)) {
     tables_ptr_.store(tables_.get(), std::memory_order_release);
     o.tables_ptr_.store(nullptr, std::memory_order_release);
+    tab1_ptr_.store(tab1_.get(), std::memory_order_release);
+    o.tab1_ptr_.store(nullptr, std::memory_order_release);
+    tab2_ptr_.store(tab2_.get(), std::memory_order_release);
+    o.tab2_ptr_.store(nullptr, std::memory_order_release);
     cdf_ptr_.store(cdf_.get(), std::memory_order_release);
     o.cdf_ptr_.store(nullptr, std::memory_order_release);
 }
@@ -633,11 +637,18 @@ PairCopula& PairCopula::operator=(PairCopula&& o) noexcept {
         tables_ = std::move(o.tables_);
         tables_ptr_.store(tables_.get(), std::memory_order_release);
         o.tables_ptr_.store(nullptr, std::memory_order_release);
+        tab1_ = std::move(o.tab1_);
+        tab1_ptr_.store(tab1_.get(), std::memory_order_release);
+        o.tab1_ptr_.store(nullptr, std::memory_order_release);
+        tab2_ = std::move(o.tab2_);
+        tab2_ptr_.store(tab2_.get(), std::memory_order_release);
+        o.tab2_ptr_.store(nullptr, std::memory_order_release);
         cdf_ = std::move(o.cdf_);
         cdf_ptr_.store(cdf_.get(), std::memory_order_release);
         o.cdf_ptr_.store(nullptr, std::memory_order_release);
     }
     return *this;
 }
+
 
 }  // namespace atomvine
