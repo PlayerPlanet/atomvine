@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `hfunc2(u, method="exact")`.
 - Gradients: `Bicop.hfunc1_grad` and `hfunc2_grad` (h and its derivatives in u, v and the 52
   parameters, by quadrature), and `Bicop.logpdf_grad`.
+- `Vinecop.loglik_grad(u, num_threads=0, wrt_data=False)`: reverse-mode gradient of the vine
+  log-likelihood with respect to every pair copula's 52 parameters (one `(edges, 52)` array per
+  tree, in `pair_copulas` order) and optionally the uniform inputs. Independent and truncated
+  edges contribute zero rows. Currently uses the exact quadrature path for the h-functions and
+  their gradients.
 - `Bicop(parameters)` without `log_normalizer` computes the normaliser.
 - Design note `docs/design/differentiable-cpu.md` on a gradient of the vine log-likelihood.
 - `FitControlsBicop(marginal_penalty=...)` (also on `FitControlsVinecop`): a multiplier on the

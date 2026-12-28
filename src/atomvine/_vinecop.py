@@ -8,7 +8,7 @@ from functools import cached_property
 import numpy as np
 
 from . import _core
-from ._bicop import Bicop
+from ._bicop import NPARS, Bicop
 from ._controls import FitControlsVinecop
 from ._util import as_unit_array
 
@@ -114,6 +114,72 @@ class Vinecop:
 
     def loglik(self, u: np.ndarray, num_threads: int = 0) -> float:
         return float(np.sum(self.logpdf(u, num_threads)))
+
+    def loglik_grad(
+        self,
+        u: np.ndarray,
+        num_threads: int = 0,
+        wrt_data: bool = False,
+        method: str = "exact",
+    ) -> tuple[float, list[np.ndarray]] | tuple[float, list[np.ndarray], np.ndarray]:
+        """Log-likelihood and its gradient with respect to the pair-copula parameters.
+
+        Parameters
+        ----------
+        u:
+            ``n x d`` pseudo-observations in ``[0, 1]``.
+        num_threads:
+            Worker threads for the forward and reverse passes; ``0`` uses all hardware
+            threads.
+        wrt_data:
+            Also return ``grad_u``, the ``n x d`` gradient of the total log-likelihood with
+            respect to the uniform inputs.
+        method:
+            Only ``"exact"`` is implemented: h-functions and their gradients use exact
+            adaptive quadrature.
+
+        Returns
+        -------
+        lp:
+            Total log-likelihood, as in :meth:`loglik`.
+        grad:
+            One ``(edges, 52)`` array per tree, in the same edge order as
+            :attr:`pair_copulas` / :meth:`get_pair_copula`, holding the derivative with
+            respect to that edge's :attr:`Bicop.parameters`. Independent edges and trees
+            above :attr:`trunc_lvl` have zero rows.
+        grad_u:
+            Only when ``wrt_data=True``: derivative of ``lp`` with respect to each input.
+
+        Notes
+        -----
+        The forward and reverse passes use the exact pair-copula h-functions and their exact
+        gradients: each edge that feeds a later tree costs two exact h-gradients per point in
+        the backward pass, plus the forward h-functions. This is the reference path for
+        verification and small models; a table-based reverse pass is still to come for HMC at
+        larger ``d``.
+        """
+        if method != "exact":
+            raise ValueError("method must be 'exact' (the table reverse pass is not implemented)")
+        if num_threads < 0:
+            raise ValueError("num_threads must be non-negative")
+        u = as_unit_array(u, self.dim)
+        out = self._v.logpdf_grad(u, int(num_threads), bool(wrt_data))
+        lp_rows, core_grads = out[0], out[1]
+        by_id = [{id(e["core"]): k for k, e in enumerate(tree)} for tree in self._edges]
+        where = self._matrix_and_map[1]
+        grads: list[np.ndarray] = []
+        for t in range(self.dim - 1):
+            n_edges = self.dim - 1 - t
+            g = np.zeros((n_edges, NPARS), dtype=np.float64)
+            core_t = core_grads[t]
+            for col in range(n_edges):
+                core_edge, _ = where[(t, col)]
+                g[col] = core_t[by_id[t][id(core_edge)]]
+            grads.append(g)
+        lp = float(np.sum(lp_rows))
+        if wrt_data:
+            return lp, grads, np.asarray(out[2])
+        return lp, grads
 
     def aic(self, u: np.ndarray) -> float:
         return -2.0 * self.loglik(u) + 2.0 * self.npars

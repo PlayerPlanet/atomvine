@@ -10,6 +10,7 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <tuple>
@@ -280,6 +281,37 @@ NB_MODULE(_core, m) {
                 return to_numpy(std::move(out));
             },
             nb::arg("u"), nb::arg("num_threads") = 0)
+        .def(
+            "logpdf_grad",
+            [](const Vinecop& v, const CArray2& u, int num_threads, bool wrt_data) {
+                if (static_cast<int>(u.shape(1)) != v.dim())
+                    throw std::invalid_argument("wrong number of columns");
+                check_unit(u.data(), u.shape(0) * u.shape(1));
+                VineGradResult res;
+                {
+                    nb::gil_scoped_release release;
+                    res = v.logpdf_grad(u.data(), u.shape(0), num_threads, wrt_data);
+                }
+                auto lp = to_numpy(std::move(res.logpdf));
+                const std::size_t pf = static_cast<std::size_t>(Model::get().PF);
+                nb::list grads;
+                std::size_t pos = 0;
+                for (const auto& tree : v.trees()) {
+                    const std::size_t rows = tree.size();
+                    std::vector<double> chunk(res.grad_theta.begin() + pos,
+                                              res.grad_theta.begin() + pos + rows * pf);
+                    pos += rows * pf;
+                    grads.append(to_numpy2(std::move(chunk), rows, pf));
+                }
+                nb::object py_grads = grads;
+                if (wrt_data) {
+                    auto gu = to_numpy2(std::move(res.grad_u), u.shape(0),
+                                        static_cast<std::size_t>(v.dim()));
+                    return nb::make_tuple(lp, py_grads, gu);
+                }
+                return nb::make_tuple(lp, py_grads);
+            },
+            nb::arg("u"), nb::arg("num_threads") = 0, nb::arg("wrt_data") = false)
         .def_prop_ro("dim", &Vinecop::dim)
         .def_prop_ro("trunc_lvl", &Vinecop::trunc_lvl)
         .def_prop_ro("trees", &Vinecop::trees)
