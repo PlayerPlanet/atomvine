@@ -33,6 +33,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them by safeguarded Newton.
 - `cdf(u, v)` is ∫₀^u h(v | r) dr, the distribution `simulate` samples from.
 
+### Changed
+
+- Accelerated the ATOMS8 core fit, h-table construction, pair/vine evaluation and Dissmann
+  vine selection without changing the model or public API. The fit data pass now uses batched
+  normal scores and AVX2 Hermite/atom kernels, the Newton Hessian is built from the tensor
+  structure of the Hermite quadrature grid (replacing the 2304 x 52² `syrk` every iteration)
+  with a fused AVX2 objective and single-pass moment accumulation, h-table rows are built
+  from a degree-8 monomial polynomial in the running score with shared dual-direction atom
+  loads, vectorized grid/atom bases and lazy per-direction tables/guides, and the aligned
+  table buffers are pooled and left uninitialised. `Vinecop` selection uses a persistent
+  worker pool, batch h-transform kernels over gathered rank columns and batched validation
+  scoring; `PairCopula.logpdf` and `Vinecop.logpdf` use a new AVX2 4-lane log-density kernel.
+  On the i5-12600K benchmark host (shared load 4–11), pair fits improve ~2–4x (up to ~10x
+  where Newton iterations also drop), pair `logpdf` ~5.6x, one-direction h-table build
+  ~2.1–2.8x, cold grid+table build ~3.2x, vine `logpdf` ~5x and 4-thread vine selection
+  ~1.3–2.8x (10-thread earlier runs ~2.7–5x). See
+  `benchmarks/results/core_opt_report.md` and `benchmarks/core_opt.py`.
+- `PairCopula::prepare_many` accepts an optional direction mask (default both directions);
+  h-function/inverse tables are built lazily per direction and inverse guides on first use.
+  Added `tests/test_core_optimizations.py` for lazy-direction, batch evaluation and bitwise
+  thread-determinism checks, and fixed the stray trailing brace in `cpp/tests/smoke.cpp`.
+
 ### Added
 
 - Paper benchmark rerun against vinecopulib PR #816 (optimized `tll` fits), with build and

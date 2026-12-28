@@ -14,6 +14,14 @@
   controls (official wheel for full pair, quick vine and dims; full vine when completed), and
   `tll_variants_{stock,pr816,base_433c4b1}.jsonl` check all TLL variants and timings.
   Rebuild the report with `python benchmarks/pr816_report.py`.
+- `core_opt_baseline.json`, `core_opt_optimized.json` and `core_opt_report.md` are the
+  before/after ATOMS8 core benchmarks (`benchmarks/core_opt.py`): pair fits across four
+  copulas and n = 500..10⁵, one-direction h-table build, pair evaluation (logpdf, h-functions,
+  inverses, cdf) and Gaussian AR(1) vine selection at d = 5/10/20 and n = 10³/10⁴/10⁵.
+  They compare the unmodified v0.3.0 wheel (`eb22f6b`) against the optimized branch on the
+  i5-12600K shared host (`taskset -c 0-3`, 4 threads, median over alternating rounds; load
+  averages in metadata). See the report for the tables, accuracy checks and remaining
+  bottlenecks.
 - `gpu_backend.jsonl` and `gpu_backend_report.txt` contain the CUDA/torch benchmark written by
   `python benchmarks/gpu_backend.py --out benchmarks/results/gpu_backend.jsonl` and its report
   (`--report`). They were measured on an RTX 3080 / i5-12600K host with torch 2.14.1+cu130,
