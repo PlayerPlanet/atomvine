@@ -1,0 +1,274 @@
+{
+  "n": 1200,
+  "n_eval": 2000,
+  "atomvine_kernels": "avx2",
+  "datasets": {
+    "gaussian_rho0.6": {
+      "parameters": {
+        "max_abs": 9.594660140832545e-07,
+        "max_rel": 0.0008235487327849307
+      },
+      "loglik_atomvine": 316.3930751829516,
+      "loglik_pyvinecopulib": 316.39301333601566,
+      "loglik_abs_diff": 6.18469359210394e-05,
+      "atomvine_edf": 19.184564628995304,
+      "pyvinecopulib_npars_edf": 19.184721762357707,
+      "eval": {
+        "pdf": {
+          "max_abs": 1.4319772516202534e-05,
+          "max_rel": 3.032222174494805e-06
+        },
+        "cdf": {
+          "max_abs": 2.9020296261547673e-07,
+          "max_rel": 3.416819043110431e-05
+        },
+        "hfunc1": {
+          "max_abs": 3.661118590625456e-06,
+          "max_rel": 1.1890804465047091e-05
+        },
+        "hfunc2": {
+          "max_abs": 2.631029667687912e-06,
+          "max_rel": 6.99930606807227e-06
+        },
+        "hinv1": {
+          "max_abs": 1.8788741431019496e-06,
+          "max_rel": 5.26515871519724e-05
+        },
+        "hinv2": {
+          "max_abs": 8.580226289189863e-07,
+          "max_rel": 3.632220086764485e-05
+        }
+      },
+      "same_parameters_eval": {
+        "pdf": {
+          "max_abs": 6.217248937900877e-15,
+          "max_rel": 1.4358759232338798e-15
+        },
+        "cdf": {
+          "max_abs": 2.5646151868841116e-14,
+          "max_rel": 1.6405331940761655e-13
+        },
+        "hfunc1": {
+          "max_abs": 1.3772316620475067e-13,
+          "max_rel": 5.487635839445558e-13
+        },
+        "hfunc2": {
+          "max_abs": 1.609823385706477e-13,
+          "max_rel": 5.32357635632902e-13
+        },
+        "hinv1": {
+          "max_abs": 1.376676550535194e-13,
+          "max_rel": 7.17444050063304e-13
+        },
+        "hinv2": {
+          "max_abs": 1.3800072196090696e-13,
+          "max_rel": 6.040496087096887e-13
+        }
+      },
+      "json_roundtrip_pdf": {
+        "max_abs": 1.6033717109564805e-07,
+        "max_rel": 1.673135148494061e-08
+      },
+      "flip_pdf_vs_swapped": {
+        "max_abs": 1.712535517839342e-07,
+        "max_rel": 1.6731352994905652e-08
+      },
+      "flip_hfunc1_vs_hfunc2_swapped": {
+        "max_abs": 0.0,
+        "max_rel": 0.0
+      },
+      "hinv1_roundtrip": {
+        "max_abs": 1.3322676295501878e-15,
+        "max_rel": 1.634425514488653e-15
+      },
+      "hinv2_roundtrip": {
+        "max_abs": 7.771561172376096e-16,
+        "max_rel": 1.5240042754410093e-15
+      }
+    },
+    "student_t4_rho0.6": {
+      "parameters": {
+        "max_abs": 6.081908849084328e-06,
+        "max_rel": 0.022020368321571206
+      },
+      "loglik_atomvine": 346.1218548181441,
+      "loglik_pyvinecopulib": 346.1215796513944,
+      "loglik_abs_diff": 0.0002751667496454502,
+      "atomvine_edf": 21.20857236444039,
+      "pyvinecopulib_npars_edf": 21.207406752785165,
+      "eval": {
+        "pdf": {
+          "max_abs": 0.00027091966704162473,
+          "max_rel": 0.0001950300013026697
+        },
+        "cdf": {
+          "max_abs": 5.28291252244184e-07,
+          "max_rel": 3.719160920105102e-05
+        },
+        "hfunc1": {
+          "max_abs": 9.425503485038789e-06,
+          "max_rel": 2.772274582103913e-05
+        },
+        "hfunc2": {
+          "max_abs": 8.916629330779635e-06,
+          "max_rel": 0.0003200251173937162
+        },
+        "hinv1": {
+          "max_abs": 1.394417290223604e-05,
+          "max_rel": 5.389688342614617e-05
+        },
+        "hinv2": {
+          "max_abs": 2.0579695428013522e-05,
+          "max_rel": 9.037041259808793e-05
+        }
+      },
+      "same_parameters_eval": {
+        "pdf": {
+          "max_abs": 8.881784197001252e-15,
+          "max_rel": 2.6695291084823436e-15
+        },
+        "cdf": {
+          "max_abs": 2.609024107869118e-14,
+          "max_rel": 1.76727864201126e-13
+        },
+        "hfunc1": {
+          "max_abs": 1.4521717162097048e-13,
+          "max_rel": 5.071474194581123e-13
+        },
+        "hfunc2": {
+          "max_abs": 1.4893641875346475e-13,
+          "max_rel": 5.106793239089443e-13
+        },
+        "hinv1": {
+          "max_abs": 1.2922996006636822e-13,
+          "max_rel": 6.757572445637867e-13
+        },
+        "hinv2": {
+          "max_abs": 1.3300471835009375e-13,
+          "max_rel": 5.147402436159307e-13
+        }
+      },
+      "json_roundtrip_pdf": {
+        "max_abs": 1.4410679227694345e-07,
+        "max_rel": 1.551096858976563e-08
+      },
+      "flip_pdf_vs_swapped": {
+        "max_abs": 1.59764157459108e-07,
+        "max_rel": 1.5510970184514818e-08
+      },
+      "flip_hfunc1_vs_hfunc2_swapped": {
+        "max_abs": 0.0,
+        "max_rel": 0.0
+      },
+      "hinv1_roundtrip": {
+        "max_abs": 8.881784197001252e-16,
+        "max_rel": 1.5278067749268772e-15
+      },
+      "hinv2_roundtrip": {
+        "max_abs": 9.992007221626409e-16,
+        "max_rel": 1.9655324193406683e-15
+      }
+    },
+    "clayton_theta2": {
+      "parameters": {
+        "max_abs": 4.096592598479276e-08,
+        "max_rel": 2.7142954118677778e-05
+      },
+      "loglik_atomvine": 547.3842041084006,
+      "loglik_pyvinecopulib": 547.384199282455,
+      "loglik_abs_diff": 4.825945552511257e-06,
+      "atomvine_edf": 17.017310900529523,
+      "pyvinecopulib_npars_edf": 17.017270429764686,
+      "eval": {
+        "pdf": {
+          "max_abs": 3.996847034670736e-06,
+          "max_rel": 3.1394855386266877e-07
+        },
+        "cdf": {
+          "max_abs": 3.2886805501064487e-09,
+          "max_rel": 3.4039146205776455e-08
+        },
+        "hfunc1": {
+          "max_abs": 2.680661470577661e-08,
+          "max_rel": 3.248729720142113e-07
+        },
+        "hfunc2": {
+          "max_abs": 2.191009118579501e-08,
+          "max_rel": 2.744842909196746e-07
+        },
+        "hinv1": {
+          "max_abs": 4.306402445752866e-08,
+          "max_rel": 1.4293412906116673e-07
+        },
+        "hinv2": {
+          "max_abs": 3.5519251651017214e-08,
+          "max_rel": 1.0513460967512173e-07
+        }
+      },
+      "same_parameters_eval": {
+        "pdf": {
+          "max_abs": 3.552713678800501e-14,
+          "max_rel": 2.7324042087879227e-15
+        },
+        "cdf": {
+          "max_abs": 3.530509218307998e-14,
+          "max_rel": 5.6392680960167936e-14
+        },
+        "hfunc1": {
+          "max_abs": 1.4599432773820809e-13,
+          "max_rel": 5.499345602071488e-13
+        },
+        "hfunc2": {
+          "max_abs": 1.417754802446325e-13,
+          "max_rel": 5.816896170563867e-13
+        },
+        "hinv1": {
+          "max_abs": 1.1224354778960333e-13,
+          "max_rel": 3.2332197545123875e-13
+        },
+        "hinv2": {
+          "max_abs": 1.1157741397482823e-13,
+          "max_rel": 3.066901155745802e-13
+        }
+      },
+      "json_roundtrip_pdf": {
+        "max_abs": 6.606907021478037e-08,
+        "max_rel": 3.1499070872395684e-09
+      },
+      "flip_pdf_vs_swapped": {
+        "max_abs": 6.540526698017857e-08,
+        "max_rel": 3.149907776830637e-09
+      },
+      "flip_hfunc1_vs_hfunc2_swapped": {
+        "max_abs": 0.0,
+        "max_rel": 0.0
+      },
+      "hinv1_roundtrip": {
+        "max_abs": 7.771561172376096e-16,
+        "max_rel": 3.253225910350528e-15
+      },
+      "hinv2_roundtrip": {
+        "max_abs": 7.771561172376096e-16,
+        "max_rel": 3.2398510490205446e-15
+      }
+    }
+  },
+  "vine3d": {
+    "families": [
+      [
+        "ATOMS8",
+        "ATOMS8"
+      ],
+      [
+        "ATOMS8"
+      ]
+    ],
+    "loglik": 152.6634654976976,
+    "roundtrip_loglik_abs_diff": 0.0,
+    "roundtrip_pdf": {
+      "max_abs": 0.0,
+      "max_rel": 0.0
+    }
+  },
+  "tolerance_gates_pass": true
+}
