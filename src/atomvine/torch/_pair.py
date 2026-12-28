@@ -64,6 +64,19 @@ def _model(device: torch.device, dtype: torch.dtype) -> _TorchModel:
     return _TorchModel(phi, torch.log(w), ij, ik, amu, asd, m.ulo, m.uhi)
 
 
+_SUPPORTED_DTYPES = (torch.float32, torch.float64)
+
+
+def _check_theta(theta: torch.Tensor) -> torch.Tensor:
+    if not isinstance(theta, torch.Tensor):
+        raise TypeError("theta must be a torch.Tensor")
+    if theta.dtype not in _SUPPORTED_DTYPES:
+        raise ValueError(
+            f"atomvine.torch supports float32 and float64 parameters, got {theta.dtype}"
+        )
+    return theta
+
+
 def _as_tensor(x, *, dtype: torch.dtype, device: torch.device) -> torch.Tensor:
     if isinstance(x, torch.Tensor):
         return x.to(device=device, dtype=dtype)
@@ -127,6 +140,7 @@ def log_partition(theta: torch.Tensor) -> torch.Tensor:
     ``theta`` may have shape ``[52]`` or ``[P, 52]``; the result is a scalar or
     ``[P]``.  Differentiable with respect to ``theta``.
     """
+    _check_theta(theta)
     if theta.shape[-1] != PF:
         raise ValueError(f"theta must have last dimension {PF}, got {theta.shape}")
     model = _model(theta.device, theta.dtype)
@@ -145,8 +159,9 @@ def logpdf(
     If ``log_normalizer`` is omitted it is recomputed from ``theta``, which makes
     the result differentiable with respect to the parameters.
     """
-    dtype = theta.dtype if isinstance(theta, torch.Tensor) else torch.float64
-    device = theta.device if isinstance(theta, torch.Tensor) else torch.device("cpu")
+    _check_theta(theta)
+    dtype = theta.dtype
+    device = theta.device
     u = _as_tensor(u, dtype=dtype, device=device)
     v = _as_tensor(v, dtype=dtype, device=device)
     u, v = torch.broadcast_tensors(u, v)
@@ -280,6 +295,7 @@ def _conditional_cdf(
     n_nodes: int,
     chunk: int,
 ) -> torch.Tensor:
+    _check_theta(theta)
     if theta.ndim != 1:
         raise ValueError("h-functions currently support a single parameter vector")
     dtype, device = theta.dtype, theta.device
@@ -380,6 +396,8 @@ def _hinv_solve(
     converges quadratically once inside the basin, so two or three fine steps finish the job.
     """
     dtype, device = theta.dtype, theta.device
+    # A float32 step cannot reach a float64-sized tolerance; stop at the dtype noise floor.
+    tol = max(float(tol), 8.0 * float(torch.finfo(dtype).eps))
     model = _model(device, dtype)
     fine = _composite_rule(n_panels, n_nodes, dtype, device)
     coarse = _composite_rule(n_panels, min(8, n_nodes), dtype, device)
@@ -502,6 +520,7 @@ def _hinv(
     coarse_iters: int,
     chunk: int,
 ) -> torch.Tensor:
+    _check_theta(theta)
     if theta.ndim != 1:
         raise ValueError("h-function inverses currently support a single parameter vector")
     dtype, device = theta.dtype, theta.device
@@ -600,6 +619,7 @@ class Bicop:
             self.parameters = parameters
         else:
             self.parameters = torch.as_tensor(np.asarray(parameters), dtype=torch.float64)
+        _check_theta(self.parameters)
         if self.parameters.shape != (PF,):
             raise ValueError(f"parameters must have shape ({PF},)")
         self._log_normalizer = log_normalizer

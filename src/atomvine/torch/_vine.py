@@ -121,6 +121,8 @@ class Vinecop:
     ) -> None:
         if dim < 2:
             raise ValueError("dimension must be at least 2")
+        if dtype not in (torch.float32, torch.float64):
+            raise ValueError(f"atomvine.torch supports float32 and float64, got {dtype}")
         self.dim = int(dim)
         self._source_trees = trees
         self.trunc_lvl = max(0, min(int(trunc_lvl), len(trees)))
@@ -394,6 +396,131 @@ class Vinecop:
                     )
             U[x] = p.clamp(0.0, 1.0)
         return torch.stack([U[j] for j in range(self.dim)], dim=1)
+
+    # ---- torchvinecopulib interop -------------------------------------------------------
+    def to_torchvinecopulib(self, *, num_step_grid: int = 128, n_obs: int | None = None):
+        """Export this fitted vine to a ``torchvinecopulib.VineCop``.
+
+        The R-vine structure is preserved exactly and each ATOMS8 pair copula is
+        discretised onto the uniform ``num_step_grid x num_step_grid`` grids used by
+        ``torchvinecopulib.BiCop``.  The exported object is a plain
+        ``torchvinecopulib`` module, so it can use that package's sampling, plotting
+        and ``log_pdf`` helpers.  Its densities and h-functions are bilinear
+        interpolants of the ATOMS8 values at the grid nodes, not exact ATOMS8
+        evaluations.  The reverse conversion is not provided because
+        ``torchvinecopulib`` pair copulas are nonparametric grids without ATOMS8
+        parameters; the structure can be read from ``matrix`` and refitted.
+
+        ``torchvinecopulib`` is an optional dependency and is imported lazily here.
+        """
+        try:
+            import torchvinecopulib as tvc
+        except ImportError as exc:  # pragma: no cover - optional dependency
+            raise ImportError(
+                "torchvinecopulib interop needs the optional package: pip install torchvinecopulib"
+            ) from exc
+
+        if num_step_grid < 8:
+            raise ValueError("num_step_grid must be at least 8")
+        d = self.dim
+        if len(self._source_trees) < d - 1:
+            raise ValueError("export needs the full sequence of trees")
+
+        with torch.no_grad():
+            axis = torch.linspace(
+                1e-10, 1.0 - 1e-10, num_step_grid, dtype=self._dtype, device=self._device
+            )
+            grid_u = axis[:, None].expand(num_step_grid, num_step_grid)
+            grid_v = axis[None, :].expand(num_step_grid, num_step_grid)
+
+            vc = tvc.VineCop(num_dim=d, is_cop_scale=True, num_step_grid=num_step_grid)
+            vc.reset()
+            vc.first_tree_vertex = ()
+            if n_obs is None:
+                n_obs = 0
+            vc.num_obs.fill_(int(n_obs))
+            step = 1.0 / (num_step_grid - 1.0)
+            struct_obs = [{} for _ in range(d)]
+            for j in range(d):
+                struct_obs[0][(j,)] = ""
+
+            for level in range(d - 1):
+                curr_parents = struct_obs[level]
+                next_parents = struct_obs[level + 1]
+                for position, source in enumerate(self._source_trees[level]):
+                    va, vb = int(source["var_a"]), int(source["var_b"])
+                    vl, vr = (va, vb) if va < vb else (vb, va)
+                    s = tuple(sorted(int(x) for x in source["conditioning"]))
+                    cond_ed = f"{vl},{vr}"
+                    edge_index = self._index_of.get((level, position), -1)
+                    is_independent = edge_index < 0
+                    bcp = vc.bicops[cond_ed]
+                    bcp.num_step_grid = num_step_grid
+                    bcp._target = num_step_grid - 1.0
+                    bcp.step_grid = step
+                    bcp.num_obs.fill_(int(n_obs))
+                    if is_independent:
+                        bcp.reset()
+                        bcp._target = num_step_grid - 1.0
+                        bcp.step_grid = step
+                        bcp._pdf_grid.fill_(1.0)
+                        bcp.is_indep = True
+                    else:
+                        bcp.is_indep = False
+                        bcp.mtd_kde = "atoms8"
+                        theta = self.parameters[edge_index].detach()
+                        log_norm = self._normalizer(edge_index)
+                        if log_norm is None:
+                            log_norm = log_partition(theta)
+                        # grid_u/grid_v are in the ATOMS8 (var_a, var_b) argument order.
+                        if va < vb:
+                            uu, vv = grid_u, grid_v
+                        else:
+                            uu, vv = grid_v, grid_u
+                        pdf_grid = torch.exp(
+                            logpdf(uu.reshape(-1), vv.reshape(-1), theta, log_norm)
+                        ).reshape(num_step_grid, num_step_grid)
+                        if va > vb:
+                            pdf_grid = pdf_grid.T
+                        bcp._pdf_grid.copy_(pdf_grid)
+                        bcp._cdf_grid.copy_(
+                            (pdf_grid * step * step).cumsum(dim=0).cumsum(dim=1).clamp_(0.0, 1.0)
+                        )
+                        h_l = (pdf_grid * step).cumsum(dim=1)
+                        h_l = h_l / h_l[:, -1:].clamp_min(1e-12)
+                        h_r = (pdf_grid * step).cumsum(dim=0)
+                        h_r = h_r / h_r[-1:, :].clamp_min(1e-12)
+                        bcp._hfunc_l_grid.copy_(h_l.clamp_(0.0, 1.0))
+                        bcp._hfunc_r_grid.copy_(h_r.clamp_(0.0, 1.0))
+                        bcp.negloglik.fill_(0.0)
+
+                    vc.tree_bidep[level][(vl, vr, *s)] = torch.tensor(
+                        0.0, dtype=self._dtype, device=self._device
+                    )
+                    try:
+                        left_parent = curr_parents[(vl, *s)]
+                        right_parent = curr_parents[(vr, *s)]
+                    except KeyError as exc:
+                        raise RuntimeError(
+                            "could not map the atomvine tree sequence onto the "
+                            "torchvinecopulib vertex sets"
+                        ) from exc
+                    vc.struct_bcp[cond_ed].update(
+                        {
+                            "cond_ed": (vl, vr),
+                            "cond_ing": s,
+                            "is_indep": is_independent,
+                            "left": left_parent,
+                            "right": right_parent,
+                        }
+                    )
+                    next_parents[(vl, *sorted((*s, vr)))] = cond_ed
+                    next_parents[(vr, *sorted((*s, vl)))] = cond_ed
+
+            for level in range(d):
+                vc.struct_obs[level] = struct_obs[level]
+            vc._sample_order()
+        return vc
 
     # ---- export ------------------------------------------------------------------------
     def to_vinecop(self):
