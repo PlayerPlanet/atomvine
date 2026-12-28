@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Fixed
 
 - h-function accuracy near the edges of the unit square. The tables behind `hfunc1`, `hfunc2`,
@@ -78,5 +80,6 @@ First public release (alpha).
 - AVX2 kernels with runtime CPU dispatch and a portable fallback.
 - Multithreaded vine structure selection.
 
-[Unreleased]: https://github.com/PlayerPlanet/atomvine/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/PlayerPlanet/atomvine/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/PlayerPlanet/atomvine/releases/tag/v0.2.0
 [0.1.0]: https://github.com/PlayerPlanet/atomvine/releases/tag/v0.1.0

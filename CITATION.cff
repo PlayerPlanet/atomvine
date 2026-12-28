@@ -12,8 +12,8 @@ authors:
     given-names: Konsta
     affiliation: Aalto University
     email: konsta.kiirikki@aalto.fi
-version: 0.1.0
-date-released: 2026-12-05
+version: 0.2.0
+date-released: 2026-12-28
 license: MIT
 repository-code: "https://github.com/PlayerPlanet/atomvine"
 url: "https://github.com/PlayerPlanet/atomvine"
