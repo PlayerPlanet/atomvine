@@ -136,6 +136,8 @@ hinv1(u[:, 0], u[:, 1], theta)
 tv = Vinecop.from_vinecop(vine)            # structure and parameters of a fit
 tv.parameters.requires_grad_(True)
 tv.loglik(u).backward()                    # gradient in data and edge parameters
+w = tv.rosenblatt(u)                       # independent uniforms, differentiable
+u_back = tv.inverse_rosenblatt(w)          # differentiable in w and the parameters
 vine2 = tv.to_vinecop()                    # hand current parameters to CPU path
 ```
 
@@ -143,9 +145,9 @@ The h-functions integrate the running normal score with composite Gauss–Legend
 quadrature and closed-form clipped tails, agreeing with the CPU exact path to
 about 1e-13 on fitted copulas. The inverses use bracketed Newton with the
 implicit-function-theorem gradient. `Vinecop` composes the pair primitives into
-the vine recursion, with optional per-edge gradient checkpointing and
-`to_vinecop()` export. Differentiable Rosenblatt transforms and
-torchvinecopulib interop are still future work. See
+the vine recursion, with optional per-edge gradient checkpointing, differentiable
+Rosenblatt and inverse Rosenblatt transforms, and `to_vinecop()` export.
+torchvinecopulib interop is still future work. See
 [`docs/design/torch-autograd.md`](docs/design/torch-autograd.md).
 
 ### Coming from pyvinecopulib

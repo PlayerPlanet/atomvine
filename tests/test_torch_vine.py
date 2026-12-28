@@ -41,6 +41,12 @@ def truncated():
     return u, av.Vinecop.from_data(u, controls=controls)
 
 
+@pytest.fixture(scope="module")
+def small_fitted():
+    u = ar1(800, 3, seed=3)
+    return u, av.Vinecop.from_data(u)
+
+
 def test_logpdf_matches_cpu_with_stored_normalizers(fitted, single_thread):
     """Reusing the fit's normalisers reproduces the fitted CPU object."""
     u, vine = fitted
@@ -164,6 +170,131 @@ def test_to_vinecop_roundtrip(fitted, single_thread):
     assert back.dim == vine.dim
     assert back.npars == vine.npars
     np.testing.assert_allclose(back.logpdf(u[:32]), vine.logpdf(u[:32]), atol=1e-6, rtol=0)
+
+
+@pytest.mark.parametrize("fixture", ["fitted", "truncated"])
+def test_rosenblatt_matches_cpu(fixture, request, single_thread):
+    """Forward and inverse Rosenblatt transforms match the CPU sampling order."""
+    u, vine = request.getfixturevalue(fixture)
+    tv = Vinecop.from_vinecop(vine)
+    rows = torch.tensor(u[:32], dtype=torch.float64)
+    w = tv.rosenblatt(rows)
+    assert bool(((w >= 0) & (w <= 1)).all())
+    np.testing.assert_allclose(w.detach().numpy(), vine.rosenblatt(u[:32]), atol=1e-8, rtol=0)
+    back = tv.inverse_rosenblatt(w.detach())
+    np.testing.assert_allclose(
+        back.numpy(), vine.inverse_rosenblatt(vine.rosenblatt(u[:32])), atol=1e-8, rtol=0
+    )
+    np.testing.assert_allclose(back.numpy(), u[:32], atol=1e-10, rtol=0)
+
+    w2 = vine.rosenblatt(u[:32])
+    np.testing.assert_allclose(
+        tv.inverse_rosenblatt(torch.tensor(w2)).numpy(),
+        vine.inverse_rosenblatt(w2),
+        atol=1e-8,
+        rtol=0,
+    )
+
+
+def test_rosenblatt_all_independent_is_identity(single_thread):
+    rng = np.random.default_rng(0)
+    u = av.to_pseudo_obs(rng.standard_normal((1000, 4)))
+    vine = av.Vinecop.from_data(u)
+    tv = Vinecop.from_vinecop(vine)
+    assert tv.n_edges == 0
+    rows = torch.tensor(u[:16], dtype=torch.float64)
+    np.testing.assert_allclose(tv.rosenblatt(rows).numpy(), u[:16], atol=0, rtol=0)
+    w = torch.rand(16, 4, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    np.testing.assert_allclose(tv.inverse_rosenblatt(w).numpy(), w.numpy(), atol=0, rtol=0)
+
+
+def test_rosenblatt_gradients(small_fitted, single_thread):
+    """Autograd through the forward and inverse transforms versus finite differences."""
+    u, vine = small_fitted
+    tv = Vinecop.from_vinecop(vine, recompute_normalizer=False)
+    assert tv.n_edges > 0
+    data = torch.tensor(u[:3], dtype=torch.float64)
+    weight = torch.tensor([[0.7, 1.3, 0.4], [0.2, 0.9, 1.1], [0.5, 0.3, 1.7]], dtype=torch.float64)
+    base = tv.parameters.detach().clone()
+    cheap = {"n_nodes": 8}
+    eps = 1e-6
+
+    # Forward transform: autograd in u and theta.
+    rows = data.clone().requires_grad_(True)
+    tv.parameters = base.clone().requires_grad_(True)
+    loss = (tv.rosenblatt(rows, **cheap) * weight).sum()
+    loss.backward()
+    grad_u = rows.grad.clone()
+    grad_theta = tv.parameters.grad.clone()
+
+    def forward_loss(rows_in=None, params=None):
+        if params is not None:
+            tv.parameters = params
+        with torch.no_grad():
+            out = tv.rosenblatt(rows_in if rows_in is not None else data, **cheap)
+        return float((out * weight).sum())
+
+    for i, j in [(0, 0), (1, 2)]:
+        num = (
+            forward_loss(rows_in=_shift(data, (i, j), eps))
+            - forward_loss(rows_in=_shift(data, (i, j), -eps))
+        ) / (2 * eps)
+        assert float(grad_u[i, j]) == pytest.approx(num, rel=1e-5, abs=1e-8)
+    for edge in (0, tv.n_edges - 1):
+        j = int(grad_theta[edge].abs().argmax())
+        idx = (edge, j)
+        num = (
+            forward_loss(params=_shift(base, idx, eps))
+            - forward_loss(params=_shift(base, idx, -eps))
+        ) / (2 * eps)
+        assert float(grad_theta[idx]) == pytest.approx(num, rel=1e-5, abs=1e-8)
+
+    tv.parameters = base
+    assert torch.autograd.gradcheck(
+        lambda rows_in: (tv.rosenblatt(rows_in, **cheap) * weight[:2]).sum(),
+        (data[:2].clone().requires_grad_(True),),
+        eps=eps,
+        atol=1e-6,
+        rtol=1e-4,
+    )
+
+    # Inverse transform: implicit-function gradients in w and theta.
+    w = tv.rosenblatt(data[:2], **cheap).detach()
+    tv.parameters = base.clone().requires_grad_(True)
+    w_in = w.clone().requires_grad_(True)
+    (tv.inverse_rosenblatt(w_in, **cheap) * weight[:2]).sum().backward()
+    grad_w = w_in.grad.clone()
+    grad_inv_theta = tv.parameters.grad.clone()
+
+    def inverse_loss(w_in=None, params=None):
+        if params is not None:
+            tv.parameters = params
+        with torch.no_grad():
+            out = tv.inverse_rosenblatt(w if w_in is None else w_in, **cheap)
+        return float((out * weight[:2]).sum())
+
+    for i, j in [(0, 0), (1, 2)]:
+        num = (
+            inverse_loss(w_in=_shift(w, (i, j), eps)) - inverse_loss(w_in=_shift(w, (i, j), -eps))
+        ) / (2 * eps)
+        assert float(grad_w[i, j]) == pytest.approx(num, rel=1e-5, abs=1e-8)
+    for edge in (0, tv.n_edges - 1):
+        j = int(grad_inv_theta[edge].abs().argmax())
+        idx = (edge, j)
+        num = (
+            inverse_loss(params=_shift(base, idx, eps))
+            - inverse_loss(params=_shift(base, idx, -eps))
+        ) / (2 * eps)
+        assert float(grad_inv_theta[idx]) == pytest.approx(num, rel=1e-5, abs=1e-8)
+
+    tv.parameters = base
+    assert torch.autograd.gradcheck(
+        lambda ww: (tv.inverse_rosenblatt(ww, **cheap) * weight[:2]).sum(),
+        (w.clone().requires_grad_(True),),
+        eps=eps,
+        atol=1e-6,
+        rtol=1e-4,
+    )
 
 
 def _shift(tensor, idx, delta):

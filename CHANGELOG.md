@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `logpdf` and `loglik` differentiable in the data and in every free edge parameter, optional
   per-edge checkpointing to bound memory, and `to_vinecop()` to hand the current parameters
   back to the CPU path.
+- Differentiable `Vinecop.rosenblatt` and `Vinecop.inverse_rosenblatt` in `atomvine.torch`,
+  following the CPU sampling order and supporting full and truncated vines; the inverse uses
+  the implicit-function gradient of the h-function inverses (first derivatives only).
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.

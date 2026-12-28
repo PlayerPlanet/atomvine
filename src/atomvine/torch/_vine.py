@@ -21,7 +21,7 @@ except ImportError as exc:  # pragma: no cover - depends on the environment
         "atomvine.torch requires PyTorch. Install it with: pip install 'atomvine[torch]'"
     ) from exc
 
-from ._pair import hfunc1, hfunc2, log_partition, logpdf
+from ._pair import hfunc1, hfunc2, hinv1, hinv2, log_partition, logpdf
 
 
 def _use_side1(ends: tuple[int, int], s: int) -> bool:
@@ -41,6 +41,56 @@ class _Edge:
     b: int
     s: int
     index: int  # row of the parameter tensor, or -1 for an independence edge
+
+
+def _sampling_order(dim: int, trees: list[list[dict]]) -> list[tuple[int, list[int]]]:
+    """Variable order and partners for Rosenblatt traversals, from the R-vine matrix.
+
+    This mirrors ``_build_matrix`` / ``_Sampler.order`` in :mod:`atomvine._vinecop`, but
+    works on the serialized edge dictionaries stored by :class:`Vinecop`.
+    """
+    if len(trees) < dim - 1:
+        raise ValueError("Rosenblatt transforms need the full sequence of trees")
+    remaining = [
+        [
+            {
+                "var_a": int(e["var_a"]),
+                "var_b": int(e["var_b"]),
+                "conditioning": tuple(int(x) for x in e["conditioning"]),
+            }
+            for e in tree
+        ]
+        for tree in trees
+    ]
+    matrix = np.zeros((dim, dim), dtype=np.int64)
+    for col in range(dim - 1):
+        top = dim - 2 - col
+        x = remaining[top][0]["var_a"]
+        partners: list[int] = []
+        for t in range(top + 1):
+            cond = set(partners)
+            match = None
+            for k, e in enumerate(remaining[t]):
+                if x in (e["var_a"], e["var_b"]) and set(e["conditioning"]) == cond:
+                    match = k
+                    break
+            if match is None:
+                raise RuntimeError("could not build the R-vine matrix (inconsistent edge sets)")
+            e = remaining[t].pop(match)
+            a, b = e["var_a"], e["var_b"]
+            y = b if a == x else a
+            partners.append(y)
+            matrix[t, col] = y + 1
+        matrix[dim - 1 - col, col] = x + 1
+    used = {int(matrix[dim - 1 - c, c]) - 1 for c in range(dim - 1)}
+    (last,) = set(range(dim)) - used
+    matrix[0, dim - 1] = last + 1
+    order = [(int(matrix[0, dim - 1]) - 1, [])]
+    for col in range(dim - 2, -1, -1):
+        x = int(matrix[dim - 1 - col, col]) - 1
+        partners = [int(matrix[t, col]) - 1 for t in range(dim - 1 - col)]
+        order.append((x, partners))
+    return order
 
 
 class Vinecop:
@@ -101,6 +151,19 @@ class Vinecop:
             params, dtype=dtype, device=self._device, requires_grad=requires_grad
         ).reshape(len(params), width)
         self._log_normalizers = torch.tensor(normalizers, dtype=dtype, device=self._device)
+
+        # (conditioned variable, conditioning set) -> edge giving F(var | D).
+        self._by_nodeset: dict[
+            tuple[int, frozenset[int]], tuple[_Edge, int, int, frozenset[int]]
+        ] = {}
+        for t, tree in enumerate(self._trees):
+            for position, edge in enumerate(tree):
+                e = self._source_trees[t][position]
+                a, b = int(e["var_a"]), int(e["var_b"])
+                Dlow = frozenset(int(x) for x in e["conditioning"])
+                self._by_nodeset[(a, Dlow | {b})] = (edge, a, b, Dlow)
+                self._by_nodeset[(b, Dlow | {a})] = (edge, a, b, Dlow)
+        self._order: list[tuple[int, list[int]]] | None = None
 
     # ---- construction ------------------------------------------------------------------
     @classmethod
@@ -197,6 +260,140 @@ class Vinecop:
     def loglik(self, u: torch.Tensor, **kwargs) -> torch.Tensor:
         """Total log-likelihood of ``u``, differentiable in ``u`` and the parameters."""
         return self.logpdf(u, **kwargs).sum()
+
+    # ---- Rosenblatt transform ----------------------------------------------------------
+    def _rosenblatt_order(self) -> list[tuple[int, list[int]]]:
+        if self._order is None:
+            self._order = _sampling_order(self.dim, self._source_trees)
+        return self._order
+
+    def _conditional(
+        self,
+        var: int,
+        D: frozenset[int],
+        U: dict[int, torch.Tensor],
+        memo: dict[tuple[int, frozenset[int]], torch.Tensor],
+        *,
+        n_panels: int,
+        n_nodes: int,
+        chunk: int,
+    ) -> torch.Tensor:
+        """``F(var | D)`` at the data, via the recursive pair-copula decomposition."""
+        if not D:
+            return U[var]
+        key = (var, D)
+        if key in memo:
+            return memo[key]
+        edge, a, b, Dlow = self._by_nodeset[key]
+        ua = self._conditional(a, Dlow, U, memo, n_panels=n_panels, n_nodes=n_nodes, chunk=chunk)
+        ub = self._conditional(b, Dlow, U, memo, n_panels=n_panels, n_nodes=n_nodes, chunk=chunk)
+        if edge.index < 0:  # independence: h(a | b) = a and h(b | a) = b
+            out = ua if var == a else ub
+        else:
+            theta = self.parameters[edge.index]
+            log_norm = self._normalizer(edge.index)
+            hfunc = hfunc2 if var == a else hfunc1
+            out = hfunc(ua, ub, theta, log_norm, n_panels=n_panels, n_nodes=n_nodes, chunk=chunk)
+        memo[key] = out
+        return out
+
+    def rosenblatt(
+        self,
+        u: torch.Tensor,
+        *,
+        n_panels: int = 8,
+        n_nodes: int = 24,
+        chunk: int = 8192,
+    ) -> torch.Tensor:
+        """Rosenblatt transform: map copula samples to independent uniforms.
+
+        Differentiable in ``u`` and in every free edge parameter. Follows the sampling order
+        and recursion of :meth:`atomvine.Vinecop.rosenblatt`, using the differentiable torch
+        h-functions.
+        """
+        u = torch.as_tensor(u, dtype=self._dtype, device=self._device)
+        if u.ndim == 1:
+            u = u.unsqueeze(0)
+        if u.ndim != 2 or u.shape[1] != self.dim:
+            raise ValueError(f"expected {self.dim} columns, got {u.shape[1]}")
+        U = {j: u[:, j] for j in range(self.dim)}
+        memo: dict[tuple[int, frozenset[int]], torch.Tensor] = {}
+        W: list[torch.Tensor] = [u[:, j] for j in range(self.dim)]
+        for x, partners in self._rosenblatt_order():
+            depth = min(len(partners), self.trunc_lvl)
+            D = frozenset(partners[:depth])
+            if D:
+                W[x] = self._conditional(
+                    x, D, U, memo, n_panels=n_panels, n_nodes=n_nodes, chunk=chunk
+                )
+        return torch.stack(W, dim=1)
+
+    def inverse_rosenblatt(
+        self,
+        w: torch.Tensor,
+        *,
+        n_panels: int = 8,
+        n_nodes: int = 24,
+        chunk: int = 8192,
+        max_iter: int = 100,
+        tol: float = 1e-12,
+        coarse_iters: int = 6,
+    ) -> torch.Tensor:
+        """Inverse Rosenblatt transform: independent uniforms to copula samples.
+
+        Composes the differentiable :func:`hinv1` / :func:`hinv2` along the sampling order.
+        Differentiable in ``w`` and in every free edge parameter (first derivatives, through
+        the implicit-function gradient of the h-function inverses).
+        """
+        w = torch.as_tensor(w, dtype=self._dtype, device=self._device)
+        if w.ndim == 1:
+            w = w.unsqueeze(0)
+        if w.ndim != 2 or w.shape[1] != self.dim:
+            raise ValueError(f"expected {self.dim} columns, got {w.shape[1]}")
+        U: dict[int, torch.Tensor] = {}
+        memo: dict[tuple[int, frozenset[int]], torch.Tensor] = {}
+        for x, partners in self._rosenblatt_order():
+            p = w[:, x]
+            depth = min(len(partners), self.trunc_lvl)
+            for t in range(depth - 1, -1, -1):
+                y = partners[t]
+                D = frozenset(partners[:t])
+                edge, a, b, _ = self._by_nodeset[(x, D | {y})]
+                q = self._conditional(
+                    y, D, U, memo, n_panels=n_panels, n_nodes=n_nodes, chunk=chunk
+                )
+                if edge.index < 0:  # independence leaves F(x | D) unchanged
+                    continue
+                theta = self.parameters[edge.index]
+                log_norm = self._normalizer(edge.index)
+                if x == a:
+                    p = hinv2(
+                        q,
+                        p,
+                        theta,
+                        log_norm,
+                        n_panels=n_panels,
+                        n_nodes=n_nodes,
+                        max_iter=max_iter,
+                        tol=tol,
+                        coarse_iters=coarse_iters,
+                        chunk=chunk,
+                    )
+                else:
+                    p = hinv1(
+                        q,
+                        p,
+                        theta,
+                        log_norm,
+                        n_panels=n_panels,
+                        n_nodes=n_nodes,
+                        max_iter=max_iter,
+                        tol=tol,
+                        coarse_iters=coarse_iters,
+                        chunk=chunk,
+                    )
+            U[x] = p.clamp(0.0, 1.0)
+        return torch.stack([U[j] for j in range(self.dim)], dim=1)
 
     # ---- export ------------------------------------------------------------------------
     def to_vinecop(self):

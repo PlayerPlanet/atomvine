@@ -84,6 +84,24 @@ about 4e-8 per edge, because the fit's stored normaliser is not exactly
 `A(theta_fitted)`; the torch `log_partition` itself matches the C++
 `PairCopula::log_partition` to 1e-14.
 
+### Rosenblatt transform and its inverse
+
+`Vinecop.rosenblatt(u)` and `Vinecop.inverse_rosenblatt(w)` follow the sampling
+order and recursion of `atomvine.Vinecop` (`_Sampler` in
+`src/atomvine/_vinecop.py`). The forward transform composes the differentiable
+h-functions along the R-vine matrix order, memoising conditional CDFs per
+conditioned set; the inverse peels conditioning variables from the highest tree
+down, composing `hinv1` and `hinv2` along the same order. Independent edges pass
+their conditional distribution through unchanged, and trees above the truncation
+level are skipped, so truncated vines use exactly the fitted trees.
+
+The forward transform is differentiable in `u` and in every free edge
+parameter. The inverse is differentiable in `w` and in the edge parameters
+through the implicit-function gradients of `hinv1` / `hinv2` (first
+derivatives). On fitted vines the forward transform matches
+`Vinecop.rosenblatt` to about `1e-10` (limited by the CPU table path) and the
+inverse round-trips to about `1e-15`.
+
 ## API
 
 ```python
@@ -105,6 +123,9 @@ tv = Vinecop.from_vinecop(vine)          # structure and parameters of the fit
 tv.parameters = tv.parameters.requires_grad_(True)
 tv.loglik(u).backward()                  # gradient in the data and in every edge
 tv.to_vinecop()                          # back to the CPU path, with these parameters
+
+w = tv.rosenblatt(u)                     # independent uniforms, differentiable
+u_back = tv.inverse_rosenblatt(w)        # differentiable in w and the parameters
 ```
 
 `theta` may be `[52]` or `[P, 52]` for `logpdf`; the h-functions and their
@@ -140,6 +161,12 @@ dimension 3 to 8 when the fit's normalisers are reused, and to about 1e-7 when
 they are recomputed. Its gradients agree with central finite differences to 1e-9
 relative, in the data and in the parameters.
 
+The forward Rosenblatt transform matches `Vinecop.rosenblatt` to about 1e-10,
+and the inverse matches `Vinecop.inverse_rosenblatt` to about 1e-12; the
+round-trip closes to 1e-15 in either direction. Gradients in `u` / `w` and in
+the edge parameters agree with central finite differences, and `gradcheck`
+passes for both transforms in their input argument.
+
 ## Cost
 
 The torch h-functions are for differentiability, not speed: the CPU table path
@@ -173,15 +200,18 @@ code batches over points and nodes; that path has not been measured here.
 - checkpointed and uncheckpointed evaluation agree in value and in gradient;
 - independent edges hold no parameters, and an all-independent fit has zero
   density;
-- `to_vinecop` keeps the parameters and the density.
+- `to_vinecop` keeps the parameters and the density;
+- `rosenblatt` and `inverse_rosenblatt` against the CPU transforms for full and
+  truncated vines, an all-independent identity check, and gradients against
+  finite differences plus `torch.autograd.gradcheck`.
 
 ## Limitations / next steps
 
-- No differentiable Rosenblatt transform yet: the forward transform reuses the
-  h-functions, but the inverse needs the inverses composed along the sampling
-  order, which is not implemented.
 - No torchvinecopulib interop yet.
-- The h-function inverses support first derivatives only.
+- Differentiable sampling is available through `inverse_rosenblatt`; there is
+  no fused sampler kernel yet.
+- The h-function inverses and `inverse_rosenblatt` support first derivatives
+  only.
 - The table-based reverse-mode design in `docs/design/differentiable-cpu.md`
   is the fast CPU path; it is not implemented, and on CPU the torch path is
   thousands of times slower than the tables.
