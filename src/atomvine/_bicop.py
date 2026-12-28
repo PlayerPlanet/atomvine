@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 
 from . import _core
+from . import _inference as _inf
 from ._controls import FitControlsBicop
+from ._inference import FitDiagnostics, MIBound, TestResult
 from ._util import as_unit_array
 
 #: Number of natural parameters of an ATOMS8 pair copula.
@@ -19,6 +23,22 @@ def _method(method: str) -> bool:
     if method not in ("table", "exact"):
         raise ValueError(f"method must be 'table' or 'exact', got {method!r}")
     return method == "exact"
+
+
+@dataclass
+class _FitState:
+    """What a fit keeps for inference: the data, the controls and the fit's sufficient
+    statistic (copied out of the C++ FitInfo)."""
+
+    data: np.ndarray
+    controls: FitControlsBicop
+    n: int
+    mhat: np.ndarray
+    ridge: np.ndarray
+    grad_tol: float
+    status: int
+    iterations: int
+    edf: float
 
 
 class Bicop:
@@ -44,6 +64,7 @@ class Bicop:
         nobs: int = 0,
         _core_obj: _core.PairCopula | None = None,
     ) -> None:
+        self._state: _FitState | None = None
         if _core_obj is not None:
             self._c = _core_obj
         else:
@@ -72,7 +93,20 @@ class Bicop:
         u = as_unit_array(data, 2)
         if u.shape[0] < 2:
             raise ValueError("need at least 2 observations")
-        self._c = _core.PairCopula.fit(u, (controls or FitControlsBicop())._to_core())
+        controls = controls or FitControlsBicop()
+        self._c = _core.PairCopula.fit(u, controls._to_core())
+        info = self._c.fit_info
+        self._state = _FitState(
+            data=np.array(u, copy=True),
+            controls=controls,
+            n=int(info.n),
+            mhat=np.asarray(info.mhat),
+            ridge=np.asarray(info.ridge),
+            grad_tol=float(info.grad_tol),
+            status=int(info.status),
+            iterations=int(self._c.iterations),
+            edf=float(self._c.edf),
+        )
 
     # ---- properties --------------------------------------------------------------------
     @property
@@ -90,8 +124,13 @@ class Bicop:
 
     @property
     def edf(self) -> float:
-        """Effective degrees of freedom of the penalised fit (0 before fitting)."""
-        return self._c.edf
+        """Effective degrees of freedom of the penalised fit, ``tr(H (H + 2R)^{-1})`` with ``H``
+        the Fisher information and ``R`` the ridge, both at the solution (0 before fitting).
+
+        It lies between 0 and 52 and is what :meth:`aic` and :meth:`bic` charge with
+        ``df="edf"``; see ``docs/theory.md`` for why it, not the nominal 52, is the right count.
+        """
+        return self._state.edf if self._state is not None else self._c.edf
 
     @property
     def is_independence(self) -> bool:
@@ -223,12 +262,305 @@ class Bicop:
         """Total log-likelihood of the data."""
         return float(np.sum(self.logpdf(u)))
 
-    def aic(self, u: np.ndarray) -> float:
-        return -2.0 * self.loglik(u) + 2.0 * NPARS
+    def _df(self, df: str) -> float:
+        if df == "nominal":
+            return float(NPARS)
+        if df == "edf":
+            if self._state is None:
+                raise ValueError("df='edf' needs a copula fitted with Bicop.fit / from_data")
+            return self._state.edf
+        raise ValueError(f"df must be 'nominal' or 'edf', got {df!r}")
 
-    def bic(self, u: np.ndarray) -> float:
+    def aic(self, u: np.ndarray, df: Literal["nominal", "edf"] = "nominal") -> float:
+        """Akaike criterion ``-2 loglik + 2 k``. ``df="nominal"`` (default) charges ``k = 52``;
+        ``df="edf"`` charges the effective degrees of freedom :attr:`edf` of the penalised fit.
+        """
+        return -2.0 * self.loglik(u) + 2.0 * self._df(df)
+
+    def bic(self, u: np.ndarray, df: Literal["nominal", "edf"] = "nominal") -> float:
+        """Bayesian criterion ``-2 loglik + log(n) k``, with ``k`` as in :meth:`aic`."""
         n = np.asarray(u).shape[0]
-        return -2.0 * self.loglik(u) + np.log(n) * NPARS
+        return -2.0 * self.loglik(u) + np.log(n) * self._df(df)
+
+    # ---- fit certificate -----------------------------------------------------------------
+    def _fitted(self) -> _FitState:
+        if self._state is None:
+            raise ValueError(
+                "this needs a copula fitted with Bicop.fit / Bicop.from_data "
+                "(copulas built from parameters, transformed or loaded carry no fit data)"
+            )
+        return self._state
+
+    def fit_diagnostics(self) -> FitDiagnostics:
+        """Convergence certificate of the fit.
+
+        The objective ``F(theta) = A(theta) - theta . mhat + sum_p r_p theta_p**2`` is strictly
+        convex (its Hessian ``Cov_theta(phi) + 2 diag(r)`` is positive definite for every theta,
+        exactly, with ``A`` the log-sum-exp over the fit's grid), so it has one minimiser
+        ``theta*``. The gradient at the returned parameters, recomputed in float64, bounds the
+        distance to it and the log-likelihood left on the table; see :class:`FitDiagnostics`.
+        """
+        st = self._fitted()
+        theta = self.parameters
+        _, mu, cov = _inf.model_moments(theta)
+        g = mu - st.mhat + 2.0 * st.ridge * theta
+        m = 2.0 * float(st.ridge.min())
+        gn = float(np.linalg.norm(g))
+        return FitDiagnostics(
+            converged=bool(np.abs(g).max() <= st.grad_tol),
+            grad_max=float(np.abs(g).max()),
+            grad_tol=st.grad_tol,
+            status=_inf.STATUS_NAMES.get(st.status, str(st.status)),
+            iterations=st.iterations,
+            min_hessian_eigenvalue=float(np.linalg.eigvalsh(cov + np.diag(2.0 * st.ridge))[0]),
+            min_fisher_eigenvalue=float(np.linalg.eigvalsh(cov)[0]),
+            strong_convexity=m,
+            theta_error_bound=gn / m,
+            loglik_gap_bound=st.n * gn * gn / (2.0 * m),
+            n=st.n,
+        )
+
+    def refine(self, max_iter: int = 50, tol: float = 1e-10) -> FitDiagnostics:
+        """Polish the fit in place with float64 Newton steps on the same objective.
+
+        The default fit evaluates the objective with float32 features and parameters, which
+        limits how far it can drive the gradient down (see :meth:`fit_diagnostics`). This
+        continues from its solution until the largest gradient entry is below ``tol`` (or no
+        step decreases the objective) and returns the new diagnostics. The result differs from
+        the default fit by at most the ``theta_error_bound`` reported before refining. Nothing
+        changes unless you call it.
+        """
+        st = self._fitted()
+        theta = self.parameters.copy()
+
+        def evaluate(t: np.ndarray) -> tuple[float, float, np.ndarray, np.ndarray]:
+            a, mu, cov = _inf.model_moments(t)
+            f = a - t @ st.mhat + float(np.sum(st.ridge * t * t))
+            return f, a, mu - st.mhat + 2.0 * st.ridge * t, cov + np.diag(2.0 * st.ridge)
+
+        f, a, g, h = evaluate(theta)
+        steps = 0
+        while steps < max_iter and np.abs(g).max() > tol:
+            step = np.linalg.solve(h, g)
+            t, accepted = 1.0, False
+            while t > 1e-12:
+                cand = evaluate(theta - t * step)
+                if cand[0] <= f or np.abs(cand[2]).max() < np.abs(g).max():
+                    accepted = True
+                    break
+                t *= 0.5
+            if not accepted:
+                break
+            theta = theta - t * step
+            f, a, g, h = cand
+            steps += 1
+        self._c = _core.PairCopula(theta.tolist(), float(a))
+        st.iterations += steps
+        st.status = 0 if np.abs(g).max() <= st.grad_tol else 1
+        cov = h - np.diag(2.0 * st.ridge)
+        st.edf = float(np.trace(np.linalg.solve(h, cov)))
+        return self.fit_diagnostics()
+
+    # ---- inference ----------------------------------------------------------------------
+    def covariance(
+        self,
+        margins: Literal["ranks", "known"] = "ranks",
+        estimator: Literal["sandwich", "hessian"] = "sandwich",
+    ) -> np.ndarray:
+        """Estimated covariance of the fitted parameters (52 x 52).
+
+        The fit solves ``mu(theta) + 2 R theta = mhat``, so to first order
+        ``theta_hat - theta* = H^{-1} (mhat - E mhat)`` with ``H = Cov_theta(phi) + 2R`` the
+        penalised Hessian, and
+
+            Cov(theta_hat) = H^{-1} J H^{-1} / n,
+
+        ``J`` the covariance of the per-observation scores. ``margins="ranks"`` (default) adds
+        the Genest-Ghoudi-Rivest correction for pseudo-observations to the scores;
+        ``margins="known"`` treats the data as exact uniforms. ``estimator="hessian"`` uses
+        ``H^{-1} Cov_theta(phi) H^{-1} / n``, which equals the sandwich only for a correctly
+        specified model with known margins. ``docs/theory.md`` compares their calibration.
+
+        ``theta*`` minimises the *penalised* population objective at this ``n``: the covariance
+        describes sampling noise around it, not the shrinkage bias towards 0.
+        """
+        st = self._fitted()
+        _, _, cov = _inf.model_moments(self.parameters)
+        H = cov + np.diag(2.0 * st.ridge)
+        if estimator == "hessian":
+            J = cov
+        elif estimator == "sandwich":
+            if margins == "ranks":
+                _, psi = _inf.rank_corrected_scores(st.data)
+            elif margins == "known":
+                psi = _core.features(st.data)
+            else:
+                raise ValueError(f"margins must be 'ranks' or 'known', got {margins!r}")
+            psi = psi - psi.mean(axis=0)
+            J = psi.T @ psi / st.n
+        else:
+            raise ValueError(f"estimator must be 'sandwich' or 'hessian', got {estimator!r}")
+        Hi = np.linalg.inv(H)
+        V = Hi @ J @ Hi / st.n
+        return 0.5 * (V + V.T)
+
+    def standard_errors(
+        self,
+        margins: Literal["ranks", "known"] = "ranks",
+        estimator: Literal["sandwich", "hessian"] = "sandwich",
+    ) -> np.ndarray:
+        """Square roots of the diagonal of :meth:`covariance`."""
+        return np.sqrt(np.diag(self.covariance(margins=margins, estimator=estimator)))
+
+    def wald_test(
+        self,
+        L: np.ndarray,
+        r: np.ndarray | None = None,
+        margins: Literal["ranks", "known"] = "ranks",
+        estimator: Literal["sandwich", "hessian"] = "sandwich",
+    ) -> TestResult:
+        """Wald test of the linear hypothesis ``L theta = r`` (default ``r = 0``).
+
+        ``W = (L theta_hat - r)' (L V L')^+ (L theta_hat - r)`` with ``V`` from
+        :meth:`covariance`, referred to chi-square with ``rank(L V L')`` degrees of freedom.
+        ``L`` has 52 columns (one row per constraint).
+
+        The standard errors are calibrated per coefficient, but joint tests of many constraints
+        are not: the covariance of ``L theta_hat`` is ill-conditioned and its estimate noisy, and
+        a 14-constraint test rejected 30-69% of null samples at the 5% level
+        (docs/theory.md, section 3). Use it for one or a few constraints; for symmetry use
+        :func:`atomvine.symmetry_test`.
+        """
+        L = np.atleast_2d(np.asarray(L, dtype=float))
+        if L.shape[1] != NPARS:
+            raise ValueError(f"L must have {NPARS} columns, got {L.shape[1]}")
+        r = np.zeros(L.shape[0]) if r is None else np.asarray(r, dtype=float).reshape(-1)
+        if r.shape != (L.shape[0],):
+            raise ValueError("r must have one entry per row of L")
+        V = self.covariance(margins=margins, estimator=estimator)
+        d = L @ self.parameters - r
+        stat, df = _inf._quadratic_form(d, L @ V @ L.T)
+        p = _inf.chi2_sf(stat, df) if df else 1.0
+        return TestResult(stat, df, p, f"Wald test ({estimator}, margins {margins})")
+
+    def test_exchangeability(
+        self, max_degree: int = 4, n_boot: int = 199, seed: int | None = 0
+    ) -> TestResult:
+        """Test ``c(u, v) = c(v, u)`` on the fitting data.
+
+        A score test of the symmetry constraint (``theta_jk = theta_kj`` for the dependence
+        terms, equal weights for the atoms that swap) with a parametric-bootstrap p-value from
+        the symmetry-constrained fit. See :func:`atomvine.symmetry_test` for the arguments.
+        """
+        st = self._fitted()
+        return _inf.symmetry_test(st.data, "exchangeability", max_degree, n_boot, seed)
+
+    def test_radial_symmetry(
+        self, max_degree: int = 4, n_boot: int = 199, seed: int | None = 0
+    ) -> TestResult:
+        """Test ``c(u, v) = c(1 - u, 1 - v)`` on the fitting data (odd-degree dependence terms
+        vanish, opposite atoms equal); see :meth:`test_exchangeability`."""
+        st = self._fitted()
+        return _inf.symmetry_test(st.data, "radial", max_degree, n_boot, seed)
+
+    # ---- symmetries of the square ---------------------------------------------------------
+    def _transformed(self, ops: tuple[str, ...]) -> Bicop:
+        return Bicop(_inf.apply_chain(self.parameters, ops), self.log_normalizer)
+
+    def rotated(self, degrees: int) -> Bicop:
+        """The copula rotated counter-clockwise by ``degrees`` (0, 90, 180 or 270), in
+        pyvinecopulib's convention: 90 gives density ``c(u2, 1 - u1)``, 180 ``c(1 - u1, 1 - u2)``
+        and 270 ``c(1 - u2, u1)``.
+
+        Exact and without refitting: the features obey ``phi(h(u)) = S phi(u)`` for a signed
+        permutation ``S`` (Hermite terms change sign with odd degree, atoms trade corners), so the
+        parameters are permuted and sign-flipped and the normaliser is kept. The result carries
+        no fit data.
+        """
+        ops = {
+            0: (),
+            90: ("reflect_v", "swap"),
+            180: ("reflect_u", "reflect_v"),
+            270: ("reflect_u", "swap"),
+        }
+        if degrees not in ops:
+            raise ValueError("degrees must be 0, 90, 180 or 270")
+        return self._transformed(ops[degrees])
+
+    def reflected(self, axis: Literal["u1", "u2"]) -> Bicop:
+        """The copula of ``(1 - U1, U2)`` (``axis="u1"``, density ``c(1 - u1, u2)``) or of
+        ``(U1, 1 - U2)`` (``axis="u2"``). Exact, no refit (see :meth:`rotated`)."""
+        if axis not in ("u1", "u2"):
+            raise ValueError("axis must be 'u1' or 'u2'")
+        return self._transformed(("reflect_u",) if axis == "u1" else ("reflect_v",))
+
+    def transposed(self) -> Bicop:
+        """The copula of ``(U2, U1)``: density ``c(u2, u1)``. Exact, no refit."""
+        return self._transformed(("swap",))
+
+    # ---- mutual information ---------------------------------------------------------------
+    def mi_lower_bound(
+        self,
+        data: np.ndarray | None = None,
+        level: float = 0.95,
+        folds: int = 2,
+        seed: int = 0,
+    ) -> MIBound:
+        """Lower bound on the mutual information ``I(U1; U2)`` in nats, with a confidence
+        interval.
+
+        For any parameters theta, the Donsker-Varadhan inequality gives
+
+            I(U1; U2) = KL(c || Pi) >= theta . E_c[phi] - log E_Pi[exp(theta . phi)],
+
+        with ``Pi`` the independence copula. ``E_c[phi]`` is estimated on data that did not
+        choose theta, so the estimate is unbiased for a quantity that is at most the mutual
+        information, and the normal interval covers that quantity. ``log E_Pi`` uses a
+        quadrature that is exact for the model's clamped features, not the fit's grid.
+
+        Parameters
+        ----------
+        data:
+            Held-out observations, independent of the fitting data, scored with this copula's
+            parameters. If ``None`` (default), the fitting data are split into ``folds`` folds
+            and each fold is scored with parameters fitted (same controls) on the others.
+        level:
+            Confidence level of the two-sided interval; its lower end is a one-sided lower
+            confidence bound at level ``(1 + level) / 2``.
+        folds:
+            Number of cross-fitting folds (at least 2).
+        seed:
+            Seed for the fold assignment.
+        """
+        if not 0.0 < level < 1.0:
+            raise ValueError("level must lie in (0, 1)")
+        if data is not None:
+            u = as_unit_array(data, 2)
+            if u.shape[0] < 2:
+                raise ValueError("need at least 2 held-out observations")
+            groups = [self._dv_terms(u)]
+            method = "holdout"
+        else:
+            st = self._fitted()
+            if folds < 2:
+                raise ValueError("folds must be at least 2")
+            fold = np.random.default_rng(seed).permutation(st.n) % folds
+            if np.bincount(fold, minlength=folds).min() < 2:
+                raise ValueError("too few observations for this many folds")
+            groups = []
+            for k in range(folds):
+                bk = Bicop.from_data(st.data[fold != k], st.controls)
+                groups.append(bk._dv_terms(st.data[fold == k]))
+            method = "crossfit"
+        n = sum(len(g) for g in groups)
+        est = float(sum(g.sum() for g in groups) / n)
+        se = float(np.sqrt(sum((len(g) / n) ** 2 * g.var(ddof=1) / len(g) for g in groups)))
+        z = _inf.norm_ppf(0.5 + 0.5 * level)
+        return MIBound(est, est - z * se, est + z * se, se, level, method)
+
+    def _dv_terms(self, u: np.ndarray) -> np.ndarray:
+        """Per-observation terms ``theta . phi(u_i) - log E_Pi[exp(theta . phi)]``."""
+        return self.logpdf(u) + self.log_normalizer - _inf.exact_log_partition(self.parameters)
 
     def simulate(self, n: int, seeds: Sequence[int] = ()) -> np.ndarray:
         """Draw ``n`` samples by inverting the conditional distribution."""

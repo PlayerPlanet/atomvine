@@ -96,6 +96,35 @@ struct FitOptions {
     bool uniform_marginal_targets = false;
 };
 
+/// How a fit's Newton loop ended. The certificate in FitInfo does not rely on this: it
+/// recomputes the gradient at the returned parameters.
+enum FitStatus : int {
+    FIT_GRAD_TOL = 0,       // largest gradient entry fell below grad_tol
+    FIT_STALLED = 1,        // a Newton step changed the objective by less than 1e-14 (relative)
+    FIT_LINE_SEARCH = 2,    // 30 step halvings found no decrease
+    FIT_MAX_ITER = 3,       // max_iter Newton steps taken
+    FIT_CHOLESKY = 4,       // the penalised Hessian failed to factor (not expected: it is SPD)
+};
+
+/// What a fit leaves behind for inference (docs/theory.md). The fit minimises the strictly
+/// convex objective  F(theta) = A(theta) - theta . mhat + sum_p ridge_p theta_p^2,  where A is
+/// the log-sum-exp over the model grid (Model::W, Model::PhiF).
+struct FitInfo {
+    std::size_t n = 0;
+    std::vector<double> mhat;   // data feature means (the sufficient statistic)
+    std::vector<double> ridge;  // ridge_p: RIDGE floor plus (penalty / n) w_p
+    std::vector<double> grad;   // gradient of F at the returned parameters
+    double grad_max = 0.0;      // max_p |grad_p|
+    double grad_tol = 0.0;      // FitOptions::grad_tol used
+    int status = FIT_MAX_ITER;  // FitStatus
+};
+
+/// The 52 features f(u, v) of the density, log c = theta . f - A: 44 Hermite products of the
+/// clamped normal scores, then the 8 standardised atoms.
+void features(double u, double v, double* out);
+/// features() with their partial derivatives in u and v (0 where a clamp is active).
+void features_grad(double u, double v, double* f, double* du, double* dv);
+
 class PairCopula {
 public:
     PairCopula() = default;
@@ -190,6 +219,8 @@ public:
         ll_ = mean_loglik;
         edf_ = edf;
     }
+    /// Fit diagnostics and the data's sufficient statistic (nullptr if not fitted here).
+    const FitInfo* fit_info() const { return info_.get(); }
     /// True for the independence copula (all parameters zero).
     bool is_independence() const { return indep_; }
     int npars() const { return indep_ ? 0 : static_cast<int>(theta_.size()); }
@@ -233,6 +264,7 @@ private:
     int nobs_ = 0;
     bool indep_ = false;
     std::vector<double> hessian_;  // PF x PF, penalised objective Hessian at the MAP
+    std::shared_ptr<const FitInfo> info_;
     // h-function tables, built once on first use and read-only afterwards. tables_ owns them;
     // tables_ptr_ is what readers load, because loading an atomic raw pointer is free, while
     // std::atomic_load on a shared_ptr takes a lock and contends across threads.

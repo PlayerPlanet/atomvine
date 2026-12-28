@@ -90,6 +90,62 @@ NB_MODULE(_core, m) {
     m.def("set_kernels", [](const std::string& name) { return set_kernels(name.c_str()); },
           "Select 'generic' or 'avx2' kernels; returns False if unavailable.");
 
+    m.def(
+        "features",
+        [](const CArray2& u) {
+            if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+            const std::size_t n = u.shape(0), pf = static_cast<std::size_t>(Model::get().PF);
+            const double* p = u.data();
+            check_unit(p, 2 * n);
+            std::vector<double> f(n * pf);
+            {
+                nb::gil_scoped_release release;
+                for (std::size_t i = 0; i < n; ++i) features(p[2 * i], p[2 * i + 1], &f[i * pf]);
+            }
+            return to_numpy2(std::move(f), n, pf);
+        },
+        nb::arg("u"), "The 52 features f(u, v) at each row (n x 52).");
+    m.def(
+        "features_grad",
+        [](const CArray2& u) {
+            if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+            const std::size_t n = u.shape(0), pf = static_cast<std::size_t>(Model::get().PF);
+            const double* p = u.data();
+            check_unit(p, 2 * n);
+            std::vector<double> f(n * pf), du(n * pf), dv(n * pf);
+            {
+                nb::gil_scoped_release release;
+                for (std::size_t i = 0; i < n; ++i)
+                    features_grad(p[2 * i], p[2 * i + 1], &f[i * pf], &du[i * pf], &dv[i * pf]);
+            }
+            return std::make_tuple(to_numpy2(std::move(f), n, pf), to_numpy2(std::move(du), n, pf),
+                                   to_numpy2(std::move(dv), n, pf));
+        },
+        nb::arg("u"), "Features and their partial derivatives in u and v: (f, df/du, df/dv).");
+    m.def(
+        "model_grid",
+        [] {
+            const Model& M = Model::get();
+            const std::size_t ng = static_cast<std::size_t>(M.NG), pf = static_cast<std::size_t>(M.PF);
+            std::vector<double> phid(M.PhiD), phif(ng * pf), w(M.W);
+            for (std::size_t i = 0; i < ng; ++i)
+                for (std::size_t p = 0; p < pf; ++p) phif[i * pf + p] = M.PhiF[i * PP + p];
+            std::vector<double> amu(M.amu, M.amu + NATOM), asd(M.asd, M.asd + NATOM);
+            return std::make_tuple(to_numpy2(std::move(phid), ng, pf), to_numpy2(std::move(phif), ng, pf),
+                                   to_numpy(std::move(w)), M.ij, M.ik, to_numpy(std::move(amu)),
+                                   to_numpy(std::move(asd)));
+        },
+        "The model grid: (PhiD, PhiF as float64, W, ij, ik, atom means, atom sds).");
+
+    nb::class_<FitInfo>(m, "FitInfo")
+        .def_ro("n", &FitInfo::n)
+        .def_prop_ro("mhat", [](const FitInfo& f) { return f.mhat; })
+        .def_prop_ro("ridge", [](const FitInfo& f) { return f.ridge; })
+        .def_prop_ro("grad", [](const FitInfo& f) { return f.grad; })
+        .def_ro("grad_max", &FitInfo::grad_max)
+        .def_ro("grad_tol", &FitInfo::grad_tol)
+        .def_ro("status", &FitInfo::status);
+
     nb::class_<FitOptions>(m, "FitOptions")
         .def(nb::init<>())
         .def_rw("max_iter", &FitOptions::max_iter)
@@ -189,6 +245,11 @@ NB_MODULE(_core, m) {
         .def_prop_ro("is_independence", &PairCopula::is_independence)
         .def("restore_fit_stats", &PairCopula::restore_fit_stats, nb::arg("mean_loglik"),
              nb::arg("edf"))
+        .def_prop_ro("fit_info",
+                     [](const PairCopula& c) -> nb::object {
+                         const FitInfo* f = c.fit_info();
+                         return f ? nb::cast(*f) : nb::none();
+                     })
         .def("density_grid", [](const PairCopula& c) { return to_numpy(c.density_grid()); });
 
     // ---- sink4 (experimental; Python API in atomvine/experimental) ----

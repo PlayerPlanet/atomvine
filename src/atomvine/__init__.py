@@ -11,6 +11,14 @@ The interface mirrors pyvinecopulib, so most code works by changing the import::
 from . import _core
 from ._bicop import NPARS, Bicop
 from ._controls import FitControlsBicop, FitControlsVinecop
+from ._inference import (
+    FitDiagnostics,
+    IndependenceTest,
+    MIBound,
+    TestResult,
+    independence_test,
+    symmetry_test,
+)
 from ._laplace import LaplacePosterior
 from ._search import StructureSearchResult, select_structure
 from ._structure import RVineStructure
@@ -24,10 +32,16 @@ __all__ = [
     "Bicop",
     "FitControlsBicop",
     "FitControlsVinecop",
+    "FitDiagnostics",
+    "IndependenceTest",
     "LaplacePosterior",
+    "MIBound",
     "RVineStructure",
     "StructureSearchResult",
+    "TestResult",
     "Vinecop",
+    "independence_test",
+    "symmetry_test",
     "kernel_name",
     "select_structure",
     "to_pseudo_obs",

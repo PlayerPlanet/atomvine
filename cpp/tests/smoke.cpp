@@ -1,5 +1,6 @@
 // Minimal C++ check: fit a pair copula and a small vine on dependent data.
 #include <atomvine/kernels.hpp>
+#include <atomvine/pair.hpp>
 #include <atomvine/vine.hpp>
 
 #include <algorithm>
@@ -127,6 +128,28 @@ int main() {
         auto valid = Vinecop(d, A.trees(), A.trunc_lvl());
         if (!(valid.logpdf(u.data(), n, 2) == la)) fail |= 1024;
     }
+    // Pair fit: the fit info (inference) and the point features agree with the density.
+    std::vector<double> a(n), b(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        a[i] = u[i * d];
+        b[i] = u[i * d + 1];
+    }
+    const PairCopula pc_fit = PairCopula::fit(a.data(), b.data(), n);
+    const FitInfo* fi = pc_fit.fit_info();
+    if (!fi || fi->n != n || fi->mhat.size() != 52 || fi->grad.size() != 52) {
+        fail |= 2048;
+    } else {
+        if (!(std::isfinite(fi->grad_max) && fi->grad_max < 1e-3)) fail |= 4096;
+        double f[52], du[52], dv[52];
+        features_grad(0.3, 0.8, f, du, dv);
+        double lpf = -pc_fit.log_normalizer();
+        for (int p = 0; p < 52; ++p) lpf += pc_fit.parameters()[p] * f[p];
+        const double err = std::fabs(lpf - pc_fit.logpdf(0.3, 0.8));
+        std::printf("pair: status=%d grad_max=%.2e logpdf check=%.2e\n", fi->status, fi->grad_max,
+                    err);
+        if (!(err < 1e-10)) fail |= 8192;
+    }
     if (fail) std::printf("FAIL code %d\n", fail);
     return fail;
+}
 }
