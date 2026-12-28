@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs, including an optional `--compare-cpu` check.
 - NumPy float64 reference implementation of the pair-copula data pass and Newton solver in
   `atomvine.gpu._reference`, used by tests and debugging.
+- Experimental `atomvine.torch`: differentiable pair-level ATOMS8 `logpdf`, `log_partition`,
+  `hfunc1` and `hfunc2`, plus a small `Bicop` wrapper. Inputs, parameters and a recomputed
+  log-partition all support autograd. The optional extra is `atomvine[torch]`.
+- Differentiable `hinv1` and `hinv2` in `atomvine.torch`, solved by bracketed Newton with the
+  gradient of the implicit function theorem (first derivatives only).
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
@@ -47,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `atomvine.torch` h-functions integrate the running normal score with a composite
+  Gauss-Legendre rule and closed-form clipped tails, replacing the fixed 256-point uniform grid.
+  They now agree with `Bicop.hfunc1(u, method="exact")` to 1e-13 for fitted copulas (was about
+  1e-2 near the corners) and are cheaper per point. The `n_grid` argument is replaced by
+  `n_panels` and `n_nodes`.
 - Vine results change: the more accurate, normalised h-functions give different
   pseudo-observations for trees 2 and beyond, so refitting can select slightly different
   parameters (or structures) there, and `loglik`, `simulate` and the Rosenblatt transforms of a

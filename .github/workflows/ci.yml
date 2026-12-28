@@ -61,7 +61,7 @@ jobs:
       - name: Test
         run: >
           python -m pytest
-          tests/test_gpu_model.py tests/test_gpu_selection.py
+          tests/test_gpu_model.py tests/test_gpu_selection.py tests/test_torch_pair.py
           -q
 
   cpp:
