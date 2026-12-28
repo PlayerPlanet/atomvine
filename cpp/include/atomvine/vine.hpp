@@ -62,6 +62,12 @@ public:
     VineGradResult logpdf_grad(const double* data, std::size_t m, int num_threads = 0,
                                bool wrt_data = false) const;
 
+    /// Fast path for the gradient with respect to the uniform inputs only: evaluates and
+    /// differentiates the tabulated h-functions (as Vinecop::logpdf does), so it is O(E n)
+    /// per evaluation once the tables are built. grad_theta is left empty.
+    VineGradResult logpdf_grad_table(const double* data, std::size_t m, int num_threads = 0,
+                                     bool wrt_data = true) const;
+
     int dim() const { return d_; }
     /// Number of fitted trees; the remaining trees hold independence copulas.
     int trunc_lvl() const { return trunc_lvl_; }

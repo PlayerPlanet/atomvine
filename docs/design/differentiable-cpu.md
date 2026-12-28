@@ -1,10 +1,13 @@
 # Differentiable vine log-likelihood on the CPU
 
-Status: the exact-path reference implementation exists (`Vinecop.loglik_grad`, C++
-`Vinecop::logpdf_grad`), matching the pair-level pieces (`Bicop.hfunc1_grad`, `hfunc2_grad`,
-`logpdf_grad`, C++ `PairCopula::hfunc{1,2}_exact`, `logpdf_grad`, `log_normalizer_grad`,
-`log_partition`). The table-based reverse pass below (path 1) is still to do for HMC at
-larger dimensions.
+Status: the exact-path reference implementation exists (`Vinecop.loglik_grad`,
+`Vinecop.logpdf_grad` exact path, C++ `Vinecop::logpdf_grad`), matching the pair-level pieces
+(`Bicop.hfunc1_grad`, `hfunc2_grad`, `logpdf_grad`, C++ `PairCopula::hfunc{1,2}_exact`,
+`logpdf_grad`, `log_normalizer_grad`, `log_partition`). The reverse pass through the tables
+(path 1) is implemented for gradients in the uniform inputs (`Vinecop.logpdf_grad(...,
+method="table", wrt_theta=False)` and C++ `Vinecop::logpdf_grad_table`), which is the fast
+HMC path used by the PyMC/JAX integrations; the table-based parameter gradient (scattering
+adjoints into the table build) is still to do.
 
 ## Goal
 
@@ -90,26 +93,32 @@ That is fine for checking gradients and small models, too slow for HMC beyond d 
 
 ## API
 
-Implemented (exact path only):
+Implemented:
 
     lp, grad = vine.loglik_grad(u, num_threads=0)          # grad: list per tree of (edges, 52)
     lp, grad, grad_u = vine.loglik_grad(u, wrt_data=True)
-    # method="exact" is the only implemented method
 
-`grad` is indexed like `vine.pair_copulas`: `grad[t][e]` differentiates with respect to
-`vine.get_pair_copula(t, e).parameters`, with `(d - 1 - t, 52)` rows per tree and zero rows for
-independent edges and trees above `trunc_lvl`. `lp` is the scalar total log-likelihood and
-`grad_u` is `(n, d)`. The forward pass uses exact h-functions and the backward pass the exact
-pair gradients, with O(E n) working memory; in the `d = 5, n = 1000` benchmark the reference
-path takes ~1.3 s on one thread (~0.4 s with parallel point blocks), versus 5–13 ms for
-`loglik`. A table-based backward pass (path 1 above) and `set_parameters(params)` for proposals
-remain future work.
+    lp_rows, grad_u, grad_theta = vine.logpdf_grad(u)      # exact reference path
+    lp_rows, grad_u = vine.logpdf_grad(u, method="table", wrt_theta=False)
+    # method="table" provides the fast uniform-input gradient; parameter gradients still use
+    # method="exact"
+
+`grad` and `grad_theta` are indexed like `vine.pair_copulas`: `grad[t][e]` differentiates
+with respect to `vine.get_pair_copula(t, e).parameters`, with `(d - 1 - t, 52)` rows per tree
+and zero rows for independent edges and trees above `trunc_lvl`. `grad_u` is `(n, d)`. The
+exact forward pass uses quadrature h-functions and the backward pass the exact pair gradients,
+with O(E n) working memory; in the `d = 5, n = 1000` benchmark the reference path takes ~1.3 s
+on one thread (~0.4 s with parallel point blocks), versus 5–13 ms for `loglik`. The table path
+evaluates and differentiates the tabulated h-functions (including the closed-form Lagrange
+stencil derivative in the conditioning score and the quintic derivative in the running score)
+and is the O(E n) path used for HMC; independent and truncated edges pass adjoints as
+described above. A table-based backward pass for parameter gradients and
+`set_parameters(params)` for proposals remain future work.
 
 Proposed but not implemented:
 
     vine.set_parameters(params)                             # same structure, new Θ; recomputes A(θ_e)
 
-The planned HMC path evaluates h by tables in the forward pass and uses the backward pass of
-path 1 above (`method="exact"` remains available for verification). `Bicop.log_partition`
-(exposed as `Bicop(parameters)` computing `log_normalizer`) is already there for proposals in
-θ.
+`Bicop.log_partition` (exposed as `Bicop(parameters)` computing `log_normalizer`) is already
+there for proposals in θ. The Laplace approximation uses the MAP Hessian retained by the fit
+(`Bicop.hessian`, `Bicop.laplace()`), not the gradient path.

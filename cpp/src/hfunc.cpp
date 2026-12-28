@@ -81,6 +81,12 @@ struct CondMap {
         const double c = std::cosh(-tm + a * dp);
         return A * dp / (c * c);
     }
+    double dposdz(double z) const {  // dp / dz, 0 outside the clip
+        if (!(z > -ZCLIP && z < ZCLIP)) return 0.0;
+        if (uniform) return 1.0 / dp;
+        const double c = std::cosh(std::atanh(z / A));
+        return 1.0 / (A * dp * c * c);
+    }
 };
 const CondMap& cmap() {
     static const CondMap m;
@@ -318,6 +324,7 @@ inline double col_eval(const double* T, int a, const RunPos& P, double tail, dou
 struct Stencil {
     int a0 = 0;
     double w[CO]{};
+    double dw[CO]{};  // d w / d p
 };
 struct InvDen {  // 1 / prod_{j != k} (k - j)
     double v[CO]{};
@@ -336,11 +343,21 @@ inline Stencil stencil(double zc) {
     const double p = cmap().pos(zc);
     S.a0 = std::clamp(static_cast<int>(std::floor(p)) - (CO / 2 - 1), 0, NC + 1 - CO);
     const double t = p - S.a0;
-    double pre[CO + 1], suf[CO + 1];
+    double pre[CO + 1], suf[CO + 1], dpre[CO + 1], dsuf[CO + 1];
     pre[0] = suf[CO] = 1.0;
-    for (int k = 0; k < CO; ++k) pre[k + 1] = pre[k] * (t - k);
-    for (int k = CO - 1; k >= 0; --k) suf[k] = suf[k + 1] * (t - k);
-    for (int k = 0; k < CO; ++k) S.w[k] = pre[k] * suf[k + 1] * INV_DEN.v[k];
+    dpre[0] = dsuf[CO] = 0.0;
+    for (int k = 0; k < CO; ++k) {
+        pre[k + 1] = pre[k] * (t - k);
+        dpre[k + 1] = dpre[k] * (t - k) + pre[k];
+    }
+    for (int k = CO - 1; k >= 0; --k) {
+        suf[k] = suf[k + 1] * (t - k);
+        dsuf[k] = dsuf[k + 1] * (t - k) + suf[k + 1];
+    }
+    for (int k = 0; k < CO; ++k) {
+        S.w[k] = pre[k] * suf[k + 1] * INV_DEN.v[k];
+        S.dw[k] = (dpre[k] * suf[k + 1] + pre[k] * dsuf[k + 1]) * INV_DEN.v[k];
+    }
     return S;
 }
 
@@ -434,6 +451,39 @@ void PairCopula::release_tables() const {
     cdf_.reset();
 }
 
+namespace {
+
+// Table h-function with its derivatives in the conditioning score (dzc) and running uniform
+// (dr). Derivatives here are for the unclamped interpolation value; callers clamp.
+double table_eval_grad_raw(const std::vector<double>& Tv, double zc, double x, double r,
+                           double* dh_dzc, double* dh_dr) {
+    const double tail = Grid::get().tail;
+    const double* T = Tv.data();
+    const Stencil S = stencil(zc);
+    const RunPos P = run_pos(x, r);
+    const double h = stencil_eval(T, S, P, tail);
+    if (dh_dr) {
+        if (P.kind < 0) {
+            *dh_dr = stencil_node(T, S, 0) / tail;
+        } else if (P.kind > 0) {
+            *dh_dr = (1.0 - stencil_node(T, S, NT)) / tail;
+        } else {
+            double ds = 0.0;
+            stencil_eval(T, S, P, tail, &ds);
+            *dh_dr = ds / norm_pdf(x);
+        }
+    }
+    if (dh_dzc) {
+        double dp = 0.0;
+        for (int k = 0; k < CO; ++k)
+            dp += S.dw[k] * col_eval(T, S.a0 + k, P, tail);
+        *dh_dzc = dp * cmap().dposdz(zc);
+    }
+    return h;
+}
+
+}  // namespace
+
 double table_eval(const std::vector<double>& T, double zc, double x, double r) {
     const double tail = Grid::get().tail;
     const double h = stencil_eval(T.data(), stencil(zc), run_pos(x, r), tail);
@@ -482,6 +532,46 @@ double PairCopula::hfunc1_z(double u, double v, double zu, double zv) const {
 double PairCopula::hfunc2_z(double u, double v, double zu, double zv) const {
     if (indep_) return std::clamp(u, 0.0, 1.0);
     return table_eval(tables().h2, zv, zu, u);
+}
+double PairCopula::hfunc1_z_grad(double u, double v, double zu, double zv, double* du,
+                                 double* dv) const {
+    if (indep_) {
+        if (du) *du = 0.0;
+        if (dv) *dv = 1.0;
+        return std::clamp(v, 0.0, 1.0);
+    }
+    double dzc = 0.0, dr = 0.0;
+    const double h = table_eval_grad_raw(tables().h1, zu, zv, v, &dzc, &dr);
+    const double hc = std::clamp(h, 1e-10, 1.0 - 1e-10);
+    if (hc != h) {
+        if (du) *du = 0.0;
+        if (dv) *dv = 0.0;
+        return hc;
+    }
+    const double dzdu = (zu > -ZCLIP && zu < ZCLIP) ? 1.0 / norm_pdf(zu) : 0.0;
+    if (du) *du = dzc * dzdu;
+    if (dv) *dv = dr;
+    return hc;
+}
+double PairCopula::hfunc2_z_grad(double u, double v, double zu, double zv, double* du,
+                                 double* dv) const {
+    if (indep_) {
+        if (du) *du = 1.0;
+        if (dv) *dv = 0.0;
+        return std::clamp(u, 0.0, 1.0);
+    }
+    double dzc = 0.0, dr = 0.0;
+    const double h = table_eval_grad_raw(tables().h2, zv, zu, u, &dzc, &dr);
+    const double hc = std::clamp(h, 1e-10, 1.0 - 1e-10);
+    if (hc != h) {
+        if (du) *du = 0.0;
+        if (dv) *dv = 0.0;
+        return hc;
+    }
+    const double dzdv = (zv > -ZCLIP && zv < ZCLIP) ? 1.0 / norm_pdf(zv) : 0.0;
+    if (du) *du = dr;
+    if (dv) *dv = dzc * dzdv;
+    return hc;
 }
 double PairCopula::hfunc1(double u, double v) const {
     if (indep_) return std::clamp(v, 0.0, 1.0);
@@ -820,6 +910,27 @@ std::vector<double> PairCopula::log_normalizer_grad() const {
     for (int i = 0; i < NG; ++i)
         for (int p = 0; p < PF; ++p) mu[p] += e[i] * M.PhiD[static_cast<std::size_t>(i) * PF + p];
     return mu;
+}
+
+std::vector<double> PairCopula::log_normalizer_hessian() const {
+    const Model& M = Model::get();
+    const int PF = M.PF, NG = M.NG;
+    std::vector<double> e, mu(PF, 0.0), H(static_cast<std::size_t>(PF) * PF, 0.0);
+    partition_weights(theta_, e);
+    for (int i = 0; i < NG; ++i) {
+        const double ei = e[i];
+        const double* row = &M.PhiD[static_cast<std::size_t>(i) * PF];
+        for (int p = 0; p < PF; ++p) {
+            const double eip = ei * row[p];
+            mu[p] += eip;
+            double* Hrow = &H[static_cast<std::size_t>(p) * PF];
+            for (int q = 0; q < PF; ++q) Hrow[q] += eip * row[q];
+        }
+    }
+    for (int p = 0; p < PF; ++p)
+        for (int q = 0; q < PF; ++q)
+            H[static_cast<std::size_t>(p) * PF + q] -= mu[p] * mu[q];
+    return H;
 }
 
 double PairCopula::logpdf_grad(double u, double v, const double* dA, double* dth, double* du,

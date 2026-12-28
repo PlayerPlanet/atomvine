@@ -54,5 +54,22 @@ int main() {
         max_err = std::max(max_err, std::fabs(fd - gr.grad_u[j]));
     }
     std::printf("vine gradient data fd error=%.2e\n", max_err);
-    return (ok && max_err < 1e-4) ? 0 : 1;
+
+    // The tabulated path differentiates the same forward pass and must agree on fitted data.
+    auto gr_table = V.logpdf_grad_table(x.data(), m, 1, true);
+    double table_err = 0.0;
+    for (std::size_t i = 0; i < gr_table.grad_u.size(); ++i)
+        table_err = std::max(table_err, std::fabs(gr_table.grad_u[i] - gr.grad_u[i]));
+    std::printf("vine table-gradient difference=%.2e\n", table_err);
+
+    // The fit retains the MAP Hessian for the Laplace approximation.
+    const PairCopula& pc = V.trees()[0][0].pc;
+    const std::vector<double> H = pc.log_normalizer_hessian();
+    bool hess_ok = H.size() == 52u * 52u && pc.nobs() == static_cast<int>(n);
+    if (pc.has_hessian()) {
+        const auto& Hmap = pc.hessian();
+        hess_ok = hess_ok && Hmap.size() == 52u * 52u;
+    }
+    std::printf("pair Hessian hooks ok=%d\n", hess_ok ? 1 : 0);
+    return (ok && max_err < 1e-4 && table_err < 1e-4 && hess_ok) ? 0 : 1;
 }

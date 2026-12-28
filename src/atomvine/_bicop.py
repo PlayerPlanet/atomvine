@@ -40,6 +40,8 @@ class Bicop:
         parameters: Sequence[float] | np.ndarray | None = None,
         log_normalizer: float | None = None,
         *,
+        hessian: Sequence[Sequence[float]] | np.ndarray | None = None,
+        nobs: int = 0,
         _core_obj: _core.PairCopula | None = None,
     ) -> None:
         if _core_obj is not None:
@@ -52,7 +54,10 @@ class Bicop:
                 # All-zero parameters are the independence copula, whose normaliser is 0.
                 zero = not np.any(theta)
                 log_normalizer = 0.0 if zero else _core.PairCopula.log_partition(theta.tolist())
-            self._c = _core.PairCopula(theta.tolist(), float(log_normalizer))
+            h = [] if hessian is None else np.asarray(hessian, dtype=float).ravel().tolist()
+            if h and len(h) != NPARS * NPARS:
+                raise ValueError(f"hessian must have shape ({NPARS}, {NPARS})")
+            self._c = _core.PairCopula(theta.tolist(), float(log_normalizer), h, int(nobs))
 
     # ---- construction ----------------------------------------------------------------
     @classmethod
@@ -102,6 +107,56 @@ class Bicop:
     def fit_iterations(self) -> int:
         """Newton iterations used by the last fit."""
         return self._c.iterations
+
+    @property
+    def nobs(self) -> int:
+        """Number of observations used by the last fit (0 if not fitted here)."""
+        return self._c.nobs
+
+    @property
+    def hessian(self) -> np.ndarray:
+        """MAP Hessian of the penalised mean negative log-likelihood, shape ``(52, 52)``.
+
+        The Hessian is of ``A(theta) - theta . mhat + sum_p ridge_p theta_p**2`` at the
+        fitted parameters (the Newton Hessian retained by the fit, including the Gaussian
+        prior term). Multiply by :attr:`nobs` for the precision of the Laplace posterior.
+        """
+        if not self._c.has_hessian:
+            raise ValueError("hessian is available only for a fitted Bicop")
+        return np.asarray(self._c.hessian)
+
+    def log_normalizer_grad(self) -> np.ndarray:
+        """Gradient of the log-partition ``A(theta)`` at these parameters, shape ``(52,)``.
+
+        This is the model's feature mean vector under its quadrature grid.
+        """
+        return np.asarray(self._c.log_normalizer_grad())
+
+    def log_normalizer_hessian(self) -> np.ndarray:
+        """Hessian of the log-partition ``A(theta)`` at these parameters, shape ``(52, 52)``.
+
+        This is the feature covariance under the model's quadrature grid.
+        """
+        return np.asarray(self._c.log_normalizer_hessian())
+
+    def laplace(self):
+        """Laplace approximation of the parameter posterior at the fitted MAP.
+
+        Returns a :class:`LaplacePosterior` whose covariance is the inverse of the total
+        negative log-posterior Hessian ``nobs * hessian``. Available for a fitted copula.
+        """
+        from ._laplace import LaplacePosterior
+
+        return LaplacePosterior._from_bicop(self)
+
+    @property
+    def posterior_covariance(self) -> np.ndarray:
+        """Laplace posterior covariance of the 52 parameters (requires a fitted copula)."""
+        return self.laplace().covariance
+
+    def credible_interval(self, level: float = 0.95) -> tuple[np.ndarray, np.ndarray]:
+        """Marginal Laplace credible intervals for the 52 parameters."""
+        return self.laplace().credible_interval(level)
 
     # ---- evaluation (all take an n x 2 array) ------------------------------------------
     def pdf(self, u: np.ndarray) -> np.ndarray:
@@ -192,17 +247,26 @@ class Bicop:
 
     # ---- (de)serialisation -------------------------------------------------------------
     def to_dict(self) -> dict:
-        return {
+        out = {
             "family": self.family,
             "parameters": self.parameters.tolist(),
             "log_normalizer": self.log_normalizer,
         }
+        if self._c.has_hessian:
+            out["hessian"] = self.hessian.tolist()
+            out["nobs"] = int(self.nobs)
+        return out
 
     @classmethod
     def from_dict(cls, d: dict) -> Bicop:
         if d.get("family", "atoms8") != "atoms8":
             raise ValueError(f"unsupported family {d.get('family')!r}")
-        return cls(d["parameters"], d["log_normalizer"])
+        return cls(
+            d["parameters"],
+            d["log_normalizer"],
+            hessian=d.get("hessian"),
+            nobs=int(d.get("nobs", 0)),
+        )
 
     def __repr__(self) -> str:
         return f"<atomvine.Bicop atoms8, {NPARS} parameters>"
