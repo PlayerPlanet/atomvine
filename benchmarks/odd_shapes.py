@@ -74,7 +74,10 @@ class Mixture2:
 
     def joint_logpdf(self, xy: np.ndarray) -> np.ndarray:
         lp = np.stack(
-            [stats.multivariate_normal(self.mu[k], self.cov[k]).logpdf(xy) for k in range(len(self.w))],
+            [
+                stats.multivariate_normal(self.mu[k], self.cov[k]).logpdf(xy)
+                for k in range(len(self.w))
+            ],
             axis=1,
         )
         return logsumexp(lp + np.log(self.w)[None, :], axis=1)
@@ -103,18 +106,40 @@ def _mix(name, note, comps):
 
 
 SHAPES = [
-    _mix("x-shape", "0.5 N(0, rho=.8) + 0.5 N(0, rho=-.8): tau = 0, strong non-monotone dependence",
-         [(0.5, (0, 0), (1, 1, 0.8)), (0.5, (0, 0), (1, 1, -0.8))]),
-    _mix("bimodal-diag", "two clusters on the diagonal, opposite local dependence",
-         [(0.5, (-1.5, -1.5), (1, 1, 0.3)), (0.5, (1.5, 1.5), (1, 1, -0.3))]),
-    _mix("anti-clusters", "two clusters on the anti-diagonal, positive local dependence",
-         [(0.5, (-2, 2), (1, 1, 0.6)), (0.5, (2, -2), (1, 1, 0.6))]),
-    _mix("three-cluster", "three well-separated clusters in a triangle",
-         [(1 / 3, (-2.5, -1.5), (1, 1, 0.0)), (1 / 3, (2.5, -1.5), (1, 1, 0.0)), (1 / 3, (0, 2.5), (1, 1, 0.0))]),
-    _mix("scale-mix", "0.7 N(0, rho=.7) + 0.3 wide N(0, sd=3, rho=-.5): tails disagree with the bulk",
-         [(0.7, (0, 0), (1, 1, 0.7)), (0.3, (0, 0), (3, 3, -0.5))]),
-    _mix("unequal-blobs", "big weak cluster plus a small tight off-centre cluster",
-         [(0.85, (0, 0), (1, 1, 0.2)), (0.15, (2.2, 2.2), (0.3, 0.3, 0.9))]),
+    _mix(
+        "x-shape",
+        "0.5 N(0, rho=.8) + 0.5 N(0, rho=-.8): tau = 0, strong non-monotone dependence",
+        [(0.5, (0, 0), (1, 1, 0.8)), (0.5, (0, 0), (1, 1, -0.8))],
+    ),
+    _mix(
+        "bimodal-diag",
+        "two clusters on the diagonal, opposite local dependence",
+        [(0.5, (-1.5, -1.5), (1, 1, 0.3)), (0.5, (1.5, 1.5), (1, 1, -0.3))],
+    ),
+    _mix(
+        "anti-clusters",
+        "two clusters on the anti-diagonal, positive local dependence",
+        [(0.5, (-2, 2), (1, 1, 0.6)), (0.5, (2, -2), (1, 1, 0.6))],
+    ),
+    _mix(
+        "three-cluster",
+        "three well-separated clusters in a triangle",
+        [
+            (1 / 3, (-2.5, -1.5), (1, 1, 0.0)),
+            (1 / 3, (2.5, -1.5), (1, 1, 0.0)),
+            (1 / 3, (0, 2.5), (1, 1, 0.0)),
+        ],
+    ),
+    _mix(
+        "scale-mix",
+        "0.7 N(0, rho=.7) + 0.3 wide N(0, sd=3, rho=-.5): tails disagree with the bulk",
+        [(0.7, (0, 0), (1, 1, 0.7)), (0.3, (0, 0), (3, 3, -0.5))],
+    ),
+    _mix(
+        "unequal-blobs",
+        "big weak cluster plus a small tight off-centre cluster",
+        [(0.85, (0, 0), (1, 1, 0.2)), (0.15, (2.2, 2.2), (0.3, 0.3, 0.9))],
+    ),
 ]
 
 
@@ -227,7 +252,9 @@ def report(path: str) -> None:
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--out", default="benchmarks/results/odd_shapes.jsonl")
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--report", metavar="JSONL")
