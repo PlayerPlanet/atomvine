@@ -27,6 +27,14 @@
   in `results.jsonl` remains from the Core Ultra 5 225 machine described in
   `results.machine.json`. The GPU `VineSampler` timings are not included because GPU sampling
   is not part of the CPU branch.
+- `sampling_gpu.jsonl` and `sampling_gpu.md` are the CUDA/Triton `VineSampler` benchmark
+  (`benchmarks/sampling_gpu.py`): CPU 4-thread vs GPU fp64/fp32 for d ∈ {2, 5, 10, 20},
+  n ∈ {1e4, 1e5, 1e6}, device and host paths, accuracy (50 000 rows), fresh-model setup and
+  a 16-model same-structure batch at d = 10, n = 1e5. Measured on an RTX 3080 10 GB / i5-12600K
+  host (16 logical CPUs) with torch 2.14.1+cu130, CUDA 13.0, Triton 3.8.0, driver 580.196.11,
+  Python 3.12.3 and AVX2 kernels. The host was shared with other CPU work (load average ~10)
+  during the run, so CPU timings are noisy/inflated; GPU device times are unaffected. Rebuild
+  the report with `python benchmarks/sampling_gpu.py report benchmarks/results/sampling_gpu.jsonl`.
 - `odd_shapes.jsonl` and `odd_shapes_sink4.jsonl` have one JSON line per fit for the odd-shapes
   benchmark (`benchmarks/odd_shapes.py`): the ATOMS8, TLL and parametric rows were run on a
   16-core host, the sink4 rows on an i5-12600K. `odd_shapes_sink4_report.txt` is the combined

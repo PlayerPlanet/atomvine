@@ -18,6 +18,7 @@ Everything the white paper reports comes from the scripts in this folder.
 | `sampling.py` | CPU sampling timings (`simulate`, `inverse_rosenblatt`, `rosenblatt`, `Bicop.simulate`, h-table build; `--threads` for scaling), accuracy against pyvinecopulib and the Python reference, round trips, thread determinism and AVX2/portable-kernel agreement; writes JSON lines and renders markdown. |
 | `tll_variants.py` | Fit/evaluate every pyvinecopulib TLL variant (constant/linear/quadratic; grid 15/30/60), recording timing, KL, `npars` and finiteness checks; used to verify and time a patched pyvinecopulib build. |
 | `pr816_report.py` | Summarizes the on-machine paper rerun against vinecopulib PR #816 (and stock 1.0.1 controls) from the result files under `results/`, writing `results/paper_pr816_report.txt`. |
+| `sampling_gpu.py` | Batched CUDA/Triton `VineSampler` timings and accuracy against the CPU core for d ∈ {2, 5, 10, 20}, n up to 1e6, float64 and float32, device vs host paths, setup, and a 16-model same-structure batch; writes JSON lines and renders markdown. |
 | `hfunc_accuracy.py`, `hfunc_vine_impact.py`, `sink4_rank_step.py` | Supporting studies for the h-function tables and the sink4 rank step. |
 
 ```bash
@@ -138,6 +139,8 @@ python benchmarks/gpu_backend.py --out benchmarks/results/gpu_backend.jsonl
 python benchmarks/gpu_backend.py --report benchmarks/results/gpu_backend.jsonl
 python benchmarks/sampling.py run --label new --out benchmarks/results/sampling.jsonl
 python benchmarks/sampling.py report benchmarks/results/sampling.jsonl > benchmarks/results/sampling.md
+python benchmarks/sampling_gpu.py run --out benchmarks/results/sampling_gpu.jsonl --threads 4 --budget 20
+python benchmarks/sampling_gpu.py report benchmarks/results/sampling_gpu.jsonl > benchmarks/results/sampling_gpu.md
 ```
 
 `odd_shapes.py --shape-set` selects `core` (the original six Gaussian mixtures), `paper`

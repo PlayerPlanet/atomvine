@@ -345,12 +345,18 @@ class Vinecop:
         return -2.0 * self.loglik(u) + np.log(np.asarray(u).shape[0]) * self.npars
 
     @cached_property
-    def _plans(self) -> dict:
+    def _plans(self) -> dict | None:
+        if self._has_sink4:
+            return None  # the C++ plan evaluates ATOMS8 tables; sink4 uses the reference walk
         sampler = _Sampler(self)
         return {"forward": sampler.plan(inverse=False), "inverse": sampler.plan(inverse=True)}
 
     def _run_plan(self, which: str, u: np.ndarray, num_threads: int) -> np.ndarray:
-        ops, nslots, in_z, out_slots = self._plans[which]
+        plans = self._plans
+        if plans is None:
+            sampler = _Sampler(self)
+            return sampler.forward(u) if which == "forward" else sampler.inverse(u)
+        ops, nslots, in_z, out_slots = plans[which]
         return np.asarray(self._v.run_plan(ops, nslots, in_z, out_slots, u, num_threads))
 
     def rosenblatt(self, u: np.ndarray, num_threads: int = 0) -> np.ndarray:
@@ -613,15 +619,24 @@ def _swapped_sink4(inner):
                 self._info = inner._info
                 self._inner = inner
 
-            def hfunc1(self, u, method="table"):
+            def hfunc1(self, u, method="table", num_threads=1):
                 if method not in ("table", None):
                     raise ValueError("sink4 h-functions are closed-form; method must be 'table'")
                 return self._inner.hfunc2(self._sw(u))
 
-            def hfunc2(self, u, method="table"):
+            def hfunc2(self, u, method="table", num_threads=1):
                 if method not in ("table", None):
                     raise ValueError("sink4 h-functions are closed-form; method must be 'table'")
                 return self._inner.hfunc1(self._sw(u))
+
+            def hinv1(self, u, num_threads=1):
+                return self._inner.hinv2(self._sw(u))
+
+            def hinv2(self, u, num_threads=1):
+                return self._inner.hinv1(self._sw(u))
+
+            def simulate(self, n, seeds=(), num_threads=1):
+                return self._inner.simulate(n, seeds)[:, ::-1]
 
             def __repr__(self) -> str:
                 return repr(self._inner)[:-1] + " (arguments swapped)>"
@@ -754,7 +769,7 @@ class _Sampler:
                 D = frozenset(e["conditioning"])
                 self.by_nodeset[(a, D | {b})] = (e["core"], a, b, D)
                 self.by_nodeset[(b, D | {a})] = (e["core"], a, b, D)
-                self.index[id(e["core"])] = e["index"]
+                self.index[id(e["core"])] = e["key"]
 
     def _cond(self, var: int, D: frozenset, U: dict, memo: dict) -> np.ndarray:
         """F(var | D) at the data, computed from lower trees."""
@@ -807,6 +822,8 @@ class _Sampler:
         memo: dict = {}
 
         def emit(kind: int, core_edge, a: int, b: int) -> int:
+            if core_edge.family != 0:
+                raise ValueError("compiled sampling plans support ATOMS8 edges only")
             steps.append([kind, *self.index[id(core_edge)], a, b])
             return d + len(steps) - 1
 

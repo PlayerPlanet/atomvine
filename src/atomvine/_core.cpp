@@ -1,6 +1,7 @@
 // nanobind bindings for the atomvine C++ core. The public Python API lives in atomvine/*.py.
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
@@ -167,6 +168,21 @@ std::tuple<Arr1, Arr2, Arr2> map_pairs_grad(const CArray2& u, F f) {
 
 NB_MODULE(_core, m) {
     m.doc() = "atomvine C++ core";
+    m.def(
+        "table_layout",
+        [] {
+            nb::dict d;
+            d["cond"] = HT_COND;
+            d["run"] = HT_RUN;
+            d["corder"] = HT_CORDER;
+            d["stride"] = HT_MS;
+            d["cratio"] = HT_CRATIO;
+            d["quintic"] = ATOMVINE_HT_QUINTIC;
+            d["guide"] = HT_GUIDE;
+            d["zclip"] = ZCLIP;
+            return d;
+        },
+        "Constants of the h-table layout (see cpp/src/hfunc.cpp).");
     m.def("kernel_name", [] { return std::string(kernels().name); }, "Name of the active SIMD kernels.");
     m.def(
         "set_kernels", [](const std::string& name) { return set_kernels(name.c_str()); },
@@ -570,7 +586,41 @@ NB_MODULE(_core, m) {
                 return to_numpy2(std::move(out), n, static_cast<std::size_t>(v.dim()));
             },
             nb::arg("ops"), nb::arg("nslots"), nb::arg("in_z"), nb::arg("out_slots"), nb::arg("u"),
-            nb::arg("num_threads") = 0)        .def_prop_ro("dim", &Vinecop::dim)
+            nb::arg("num_threads") = 0)
+        .def(
+            "export_tables",
+            [](const Vinecop& v, const std::vector<std::pair<int, int>>& edges, int num_threads) {
+                // h-tables h1, h2 (float64) of the given (tree, edge) pair copulas, built
+                // together first. Layout: see cpp/src/hfunc.cpp.
+                std::vector<const PairCopula*> pcs;
+                pcs.reserve(edges.size());
+                for (const auto& [t, e] : edges) {
+                    if (t < 0 || t >= static_cast<int>(v.trees().size()) || e < 0 ||
+                        e >= static_cast<int>(v.trees()[t].size()))
+                        throw std::invalid_argument("edge out of range");
+                    if (v.trees()[t][e].family != FAMILY_ATOMS8)
+                        throw std::invalid_argument("export_tables supports ATOMS8 edges only");
+                    pcs.push_back(&v.trees()[t][e].pc);
+                }
+                {
+                    nb::gil_scoped_release release;
+                    PairCopula::prepare_many(pcs.data(), pcs.size(), num_threads);
+                }
+                nb::list out;
+                for (const PairCopula* pc : pcs) {
+                    if (pc->is_independence()) {
+                        out.append(nb::none());
+                        continue;
+                    }
+                    const auto& T = pc->table_data();
+                    out.append(nb::make_tuple(
+                        to_numpy(std::vector<double>(T.h1.begin(), T.h1.end())),
+                        to_numpy(std::vector<double>(T.h2.begin(), T.h2.end()))));
+                }
+                return out;
+            },
+            nb::arg("edges"), nb::arg("num_threads") = 0)
+        .def_prop_ro("dim", &Vinecop::dim)
         .def_prop_ro("trunc_lvl", &Vinecop::trunc_lvl)
         .def_prop_ro("trees", &Vinecop::trees)
         .def_prop_ro("train_loglik", &Vinecop::train_loglik)

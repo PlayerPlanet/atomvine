@@ -303,6 +303,9 @@ class PairCopula {
         AlignedVector<double, 64> c;
     };
 
+    /// The h-tables, built on first use (layout in hfunc.cpp); for exporting them, e.g. to a GPU.
+    const Tables& table_data() const { return tables(); }
+
    private:
     const Tables& tables() const;
     const Tables& install_tables(std::shared_ptr<Tables> T) const;

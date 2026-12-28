@@ -104,6 +104,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `Bicop.simulate` through n = 1e6, accepts `--threads` for thread scaling, and records
   accuracy against the NumPy reference, round trips, thread-count determinism and AVX2 vs the
   portable kernels.
+- `atomvine.torch.VineSampler`: batched (inverse) Rosenblatt transforms and simulation on a
+  torch device, for one fitted ATOMS8 vine or a batch of same-structure vines, from the
+  core-exported h-tables; fused Triton kernels on CUDA (one launch per dependency level and
+  step type) and a pure-torch fallback, with float64 (matching the CPU core to ~1e-12) and
+  float32 (moderate Monte Carlo accuracy, documented tail cost) evaluation. The C++ core adds
+  `table_layout` and `Vinecop.export_tables` for the device tables; sink4 vines are rejected
+  because they have no table export.
+- `benchmarks/sampling_gpu.py`: reproducible CPU-vs-GPU (float64/float32) sampling benchmark
+  with accuracy, device/host paths, setup and same-structure batch timings; results in
+  `benchmarks/results/sampling_gpu.{jsonl,md}`. Design notes and measured numbers are in
+  `docs/design/fast-sampling.md`.
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - sink4 edges in vines (experimental): `FitControlsVinecop(family_set=...)` chooses each edge's
   family from ATOMS8 only (the default, unchanged), sink4 only, or both by `selection_criterion`

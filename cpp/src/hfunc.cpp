@@ -589,7 +589,8 @@ double table_eval_grad_raw(const AlignedVector<double, 64>& Tv, double zc, doubl
 
 }  // namespace
 
-double table_eval_z(const double* T, double zc, double x, double r) {    const double tail = Grid::get().tail;
+double table_eval_z(const double* T, double zc, double x, double r) {
+    const double tail = Grid::get().tail;
     const double h = stencil_eval(T, stencil(zc), run_pos(x, r), tail);
     return std::clamp(h, 1e-10, 1.0 - 1e-10);
 }
