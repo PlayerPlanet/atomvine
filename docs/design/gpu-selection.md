@@ -1,14 +1,14 @@
 # GPU-assisted structure selection
 
-Status: experimental, shipped as the optional `atomvine[gpu]` extra.
+Status: experimental, shipped as the optional `atomvine[gpu]` extra. CUDA is
+validated against the C++ reference on the benchmark grid below; the CPU core
+remains the reference implementation and the default.
 
 ## Scope
 
 `atomvine.gpu` moves the expensive part of Dissmann selection to batched
-PyTorch kernels, all the way to the last tree by default. The CPU core remains
-the reference implementation and the default.
-
-For each level the selector:
+PyTorch kernels, all the way to the last tree by default. For each level the
+selector:
 
 1. ranks each column with the same 32-bit quantised key as `cpp/src/vine.cpp`;
 2. evaluates the 44 Hermite sufficient statistics as one GEMM over
@@ -28,6 +28,14 @@ re-ranks the two outputs. That keeps memory at two rank columns per node instead
 of storing the full data through the sequence. Trees above an explicit
 `max_trees` truncation are completed with independence edges so the result is a
 valid `atomvine.Vinecop`.
+
+The fixed ATOMS8 model constants, the h-function grid constants and the
+rank-indexed sufficient-statistics tables depend only on the model and `n`.
+They are cached per device (and `n`/dtype) instead of being copied from NumPy
+at every level or every selection. Eager atom chunks evaluate their actual
+length; only the compiled path pads a tail chunk to a fixed shape. This removed
+roughly sevenfold redundant atom work at `d=20` (where trees above the first
+have far fewer candidate pairs than the default `chunk_pairs=128`).
 
 ## API
 
@@ -67,7 +75,7 @@ The command line wrapper is `atomvine-gpu` or `python -m atomvine.gpu`:
 atomvine-gpu --d 100 --n 100000 --compare-cpu
 ```
 
-## Precision policy
+## Precision and tolerance policy
 
 The Newton objective and gradient are float64. The sufficient-statistics
 gathers default to float32, the Hessian Gram matrix is evaluated in float32, and
@@ -77,65 +85,106 @@ float32 feature grid and accumulates pair statistics in double. A float32
 default `grad_tol`, so Newton stalls. The `--stat-dtype fp64` switch is useful
 for checking the effect of the data-pass precision.
 
+The v0.2.0 bitwise-reproducibility guarantee remains CPU-only: CUDA reductions,
+the float32 data pass and GPU ordering can differ from the C++ core and between
+GPU architectures. On the RTX 3080 benchmark (d=5, 10, 20; n=10³, 10⁴, 10⁵)
+the GPU selector matched the CPU edge sets and independence decisions in every
+case. Observed differences against `Vinecop.from_data` with the default float32
+data pass are bounded by the following tolerances (tests use the looser
+bounds):
+
+| quantity | observed maximum | documented tolerance |
+|---|---:|---:|
+| per-edge parameters, max abs | 1.6e-4 | 5e-4 |
+| per-edge log-normalizer | 5.1e-6 | 1e-4 |
+| per-edge mean log-likelihood | 4.2e-7 | 1e-5 |
+| per-row vine `logpdf`, max abs | 1.8e-4 (benchmark), 1.1e-3 (corner-heavy probe at n=1000) | 5e-3 |
+| per-row vine `logpdf`, mean abs | 1.2e-5 | 2e-5 |
+
+`stat_dtype="float64"` reduces the parameter drift by roughly 2–3× and the
+mean log-density drift by roughly 3–4× at about 2–2.5× the atom-pass cost; it
+does not change the Hessian Gram precision and is not bitwise identical either.
+Treat these bounds as GPU/version-specific measurements rather than a
+cross-hardware guarantee.
+
 ## Compile policy
 
-`torch.compile` is opt-in (`compile=True` / `--compile`). On the torch
-2.11.0+cu128 and 2.14.1+cu130 installations used here, the first compiled call
-in a fresh process costs about 3–6 s: roughly 2–3 s to create the
-`torch.compile` wrapper and initialise Dynamo/Inductor, then a few seconds for
-the first graph, even with a warm Inductor/Triton disk cache. The eager atom
-pass at d=100, n=100 000 is only about 1.0 s, so compile is a net loss for a
-single selection. Once warm, the compiled atom pass is about 64 ms.
+`torch.compile` is opt-in (`compile=True` / `--compile`). The atom kernel
+gathers its pair columns outside the compiled function, so its input shape is
+fixed by `(chunk, n)` and does not specialise on each tree's node count; with
+`compile=True` the tail chunk is padded so a selection compiles once rather
+than once per tail length.
 
-The original prototype reported a 0.59 s compile stage on torch 2.15+cu132,
-but it created the `torch.compile` wrapper at module import, outside the timed
-stage, and used a different Triton version. That number is not comparable.
-For repeated selection (bootstraps, model search), `compile=True` pays off
-after a handful of calls.
+Measured on the RTX 3080 with torch 2.14.1+cu130:
+- A cold Triton/Inductor cache compiles the atom kernel in about 14.6–17.1 s at
+  `d=20, n=100 000`.
+- With a warm disk cache a fresh process still spends about 2.3–3.5 s in the
+  compile stage before the first selection.
+- Once warm, the compiled atom pass takes about 0.057 s versus 0.085 s eager at
+  `d=20, n=100 000`, but the complete selection is 0.409 s versus 0.386 s eager:
+  the atom pass is not yet the dominant cost at this size, so compile is a net
+  loss for a single selection. It pays off for large `d`/large `n` repeated runs
+  (bootstraps, model search), where the atom pass dominates.
+- `dynamic=False` remains the default and fastest first-call choice;
+  `dynamic=True` and `mode="reduce-overhead"` were slower in earlier sweeps.
 
-`dynamic=False` is the best first-call configuration in the sweep;
-`dynamic=True` was 2–4× slower, and `mode="reduce-overhead"` was slower still.
-Keep the atom columns contiguous: the original strided column slices cost
-8.5 s to compile on torch 2.11 and 21 s on 2.14, versus 4.0 s and 2.1 s for
-contiguous chunks.
+Compiled and eager selections produced identical edge sets on the test and
+benchmark data; the compiled atom kernel differs by round-off (`max |dtheta|`
+about 6.5e-5 at `d=20, n=100 000`), inside the tolerance above.
 
 ## Speed
 
-Measured on the RTX 3080 / 10-core workstation, torch 2.11+cu128, `compile=False`
-(the default), against `Vinecop.from_data(..., num_threads=8)`. Full-depth
-selection, after a warm CUDA context:
+Reproduce with:
 
-| d | n | GPU | CPU | speedup |
-|---:|---:|---:|---:|---:|
-| 10 | 1 000 | 0.13 s | 0.10 s | 0.8× |
-| 10 | 10 000 | 0.15 s | 0.09 s | 0.6× |
-| 20 | 1 000 | 0.25 s | 0.28 s | 1.1× |
-| 20 | 10 000 | 0.28 s | 0.37 s | 1.3× |
-| 50 | 10 000 | 0.83 s | 2.34 s | 2.8× |
-| 100 | 10 000 | 2.32 s | 9.28 s | 4.0× |
-| 50 | 100 000 | 3.26 s | 5.07 s | 1.6× |
-| 100 | 100 000 | 10.4 s | 20.4 s | 2.0× |
+```bash
+python benchmarks/gpu_backend.py --out benchmarks/results/gpu_backend.jsonl
+python benchmarks/gpu_backend.py --report benchmarks/results/gpu_backend.jsonl
+```
 
-At `d=100, n=100 000` the full-depth stage split is atom stats 4.3 s, Hermite
-stats 1.9 s, h interpolation 1.4 s, re-rank 1.4 s, Newton 1.3 s, with 9801
-candidate fits. Truncating to two trees at the same size is 1.8 s GPU versus
-8.6 s CPU, so the shallow-tree case benefits far more; deep levels have small
-candidate batches and are dominated by per-level Python/kernel-launch overhead.
-The GPU is not a win at small `d` (`d ≲ 20` at these sizes).
+The table below is from `benchmarks/results/gpu_backend.jsonl` (3 repetitions
+for CUDA and C++ on each case, median seconds): RTX 3080 / i5-12600K,
+torch 2.14.1+cu130, CUDA 13.0, driver 580.196.11, 8 CPU threads for
+`Vinecop.from_data`, 4 torch CPU threads. `torch CPU` is the same
+`GpuSelector` code running on `device="cpu"`, timed with one repetition (the
+CPU fallback is for correctness/debugging, not speed). The host was shared with
+other jobs during the run; absolute CPU numbers vary slightly with load.
+
+| d | n | CUDA | C++ CPU | CUDA speedup | torch CPU fallback |
+|---:|---:|---:|---:|---:|---:|
+| 5 | 1 000 | 0.032 s | 0.044 s | 1.35× | 0.091 s |
+| 5 | 10 000 | 0.039 s | 0.042 s | 1.09× | 0.102 s |
+| 5 | 100 000 | 0.039 s | 0.116 s | 2.98× | 0.421 s |
+| 10 | 1 000 | 0.086 s | 0.107 s | 1.24× | 0.222 s |
+| 10 | 10 000 | 0.088 s | 0.126 s | 1.43× | 0.341 s |
+| 10 | 100 000 | 0.120 s | 0.404 s | 3.37× | 2.198 s |
+| 20 | 1 000 | 0.212 s | 0.396 s | 1.87× | 0.819 s |
+| 20 | 10 000 | 0.226 s | 0.525 s | 2.32× | 1.455 s |
+| 20 | 100 000 | 0.382 s | 1.523 s | 3.99× | 11.253 s |
+
+At `d=20, n=100 000` the CUDA stage split is: atom stats 0.085 s, Newton
+0.129 s, h interpolation 0.061 s, re-rank 0.039 s, Hermite stats 0.030 s,
+h tables 0.013 s, rank columns 0.005 s, host sync/MST 0.003 s. The GPU is not a
+win at very small `d` or `n`; the crossover here is around `d=10–20` depending
+on `n`. Before the padding and constant-copy fixes, a local probe of the same
+`d=20, n=100 000` case took about 0.92 s (atom stats 0.53 s, h tables 0.037 s);
+the optimized path is about 2.4× faster. The CPU torch fallback is most
+sensitive to torch's CPU thread setting: too many intra-op threads can
+oversubscribe a shared machine and make it much slower, so use about 4–8
+threads (the benchmark script defaults to 4).
 
 ## Validation
 
 The test suite compares the GPU selector with full-depth
-`Vinecop.from_data(...)` on Gaussian AR(1) samples: the selected edge sets must
-match at every tree and the `logpdf` of the converted vine must agree with the
-CPU vine to a small tolerance. The prototype's full-size two-tree run at
-d=100, n=100 000 produced identical edge sets and `max |dtheta| = 2.1e-4`,
-`max |dA| = 2.1e-5`, `max |dll| = 1.0e-7` against the C++ core. The cleaned-up
-module reproduces the same two-tree edge sets; against
-`Vinecop.from_data(trunc_lvl=2)` the per-row `logpdf` difference is at most
-1.9e-4. Do not expect bitwise identity: CUDA reductions and the fp32 data pass
-are allowed to differ. The v0.2.0 bitwise-reproducibility guarantee remains
-CPU-only.
+`Vinecop.from_data(...)` on Gaussian AR(1) samples on both CPU-torch and CUDA:
+selected edge sets and independence decisions must match at every tree and the
+`logpdf` of the converted vine must agree with the CPU reference within the
+tolerances above. `tests/test_gpu_selection.py` covers full-depth and truncated
+selection, mixed independent/dependent data, the CPU fallback on numerically
+tied structures, validation of unsupported devices/dtypes, float32/float64
+stat-dtype tolerance on CUDA, and an optional compiled-kernel check
+(`ATOMVINE_TEST_COMPILE=1`). The benchmark script additionally checks parity on
+the full 3×3 grid of `d` and `n` above and records the raw differences in
+`benchmarks/results/gpu_backend.jsonl`.
 
 ## Limitations
 
@@ -145,19 +194,21 @@ CPU-only.
 - Numerically tied candidate weights can lead to an incomplete structure; the
   default CPU fallback handles that case, at CPU cost.
 - The selector needs at least 10 observations, like `Vinecop.from_data`.
-- CUDA is recommended. The CPU fallback works and is useful for tests, but it
-  is not faster than the C++ core.
-- `torch.compile` is optional and lazily initialised. The atom kernel pads its
-  last chunk to a fixed shape so a run compiles once, not once per tail size.
+- CUDA is recommended. The CPU fallback through the same code works and is
+  useful for tests and machines without a GPU, but it is not faster than the
+  C++ core and is sensitive to torch intra-op thread count.
+- `torch.compile` is optional and lazily initialised; its first-call cost is
+  measured above. Eager execution does not pad atom chunks (the compiled path
+  pads to keep one graph per selection).
 - `SelectionResult.to_vinecop` uses the whole selected structure, including
   any independence completion. `Vinecop.matrix` is therefore valid for the
   result.
-- This is still a batched ATOMS8 selection backend, not the differentiable
-  `atomvine.torch` logpdf/h-function API from issue #4.
+- This package is the batched selection backend; the differentiable
+  `atomvine.torch` logpdf/h-function API lives in its own module.
 
 ## Provenance
 
 This package started as the levels 0→1 prototype recovered from the session log
-in commit `2337da7`; it is now generalized to the full tree sequence. The raw
-recovered files remain in that commit's history. The prototype itself was never
-committed at the time.
+in commit `2337da7`; it is now generalized to the full tree sequence and
+validated on CUDA. The raw recovered files remain in that commit's history. The
+prototype itself was never committed at the time.

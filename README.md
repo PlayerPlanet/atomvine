@@ -105,11 +105,17 @@ the per-edge fit/independence decision. If numerically tied weights produce an
 incomplete GPU structure, the default `fallback="cpu"` reruns the C++ selector
 and sets `SelectionResult.fallback`; use `fallback="raise"` to fail instead.
 The CPU core remains the reference implementation; GPU results are numerically
-close, not bitwise identical. On an RTX 3080, full-depth selection at
-`d=100, n=100 000` takes about 10.4 s versus 20.4 s on 8 CPU threads; truncating
-to two trees takes 1.8 s versus 8.6 s. The GPU is slower below roughly `d=20`.
+close, not bitwise identical. On an RTX 3080 with torch 2.14.1+cu130, full-depth
+selection at `d=20, n=100 000` takes 0.38 s versus 1.52 s on 8 CPU threads
+(4.0×), and at `d=10, n=100 000` 0.12 s versus 0.40 s (3.3×); the CUDA path is
+within about 1.1–1.4× of the C++ core at `d=5–10, n=10³–10⁴` and the CPU torch
+fallback is much slower than either. Selected edge sets and independence
+decisions match the CPU reference across the benchmark grid; per-edge
+parameters agree to ~2e-4 and per-row log-density to ~1e-3 (see the documented
+tolerance and `stat_dtype="float64"` option in the design note). Reproduce the
+numbers with `python benchmarks/gpu_backend.py --out benchmarks/out/gpu.jsonl`.
 See [`docs/design/gpu-selection.md`](docs/design/gpu-selection.md) for the full
-table and stage breakdown.
+table, tolerance and stage breakdown.
 
 ### Differentiable torch primitives (experimental)
 
@@ -147,8 +153,18 @@ about 1e-13 on fitted copulas. The inverses use bracketed Newton with the
 implicit-function-theorem gradient. `Vinecop` composes the pair primitives into
 the vine recursion, with optional per-edge gradient checkpointing, differentiable
 Rosenblatt and inverse Rosenblatt transforms, and `to_vinecop()` export.
-torchvinecopulib interop is still future work. See
-[`docs/design/torch-autograd.md`](docs/design/torch-autograd.md).
+Everything runs on CPU or CUDA (float64 default, float32 supported); CUDA and
+CPU torch values agree to round-off (~1e-14, gradients ~1e-11) and the CUDA
+h-functions are an order of magnitude faster in batch. A fitted vine can also
+be exported to an optional `torchvinecopulib` object:
+
+```python
+vc = tv.to_torchvinecopulib(num_step_grid=128, n_obs=len(u))  # pip install "atomvine[interop]"
+lp = vc.log_pdf(torch.tensor(u[:64]))
+```
+See [`docs/design/torch-autograd.md`](docs/design/torch-autograd.md) for
+measured accuracy, CUDA timings and the interop limitations (export is
+grid-approximate and one-way).
 
 ### Coming from pyvinecopulib
 

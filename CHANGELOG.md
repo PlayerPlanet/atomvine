@@ -45,6 +45,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Differentiable `Vinecop.rosenblatt` and `Vinecop.inverse_rosenblatt` in `atomvine.torch`,
   following the CPU sampling order and supporting full and truncated vines; the inverse uses
   the implicit-function gradient of the h-function inverses (first derivatives only).
+- One-way `torchvinecopulib` interoperability: `atomvine.torch.Vinecop.to_torchvinecopulib()`
+  exports the fitted R-vine structure and ATOMS8 density/h-function grids as a
+  `torchvinecopulib.VineCop`, with an optional `atomvine[interop]` extra and optional interop
+  tests. The reverse conversion remains future work (documented in `docs/design/torch-autograd.md`).
+- Reproducible GPU benchmark script `benchmarks/gpu_backend.py` covering selection against the
+  C++ and torch-CPU paths, edge/parameter/log-density parity, and differentiable torch
+  operations on CPU and CUDA, with results in `benchmarks/results/gpu_backend.jsonl`.
+- CUDA validation and documented tolerances for both `atomvine.gpu` selection and
+  `atomvine.torch`: CUDA runs match the CPU torch path to floating-point round-off (~1e-14;
+  gradients ~1e-11) and match the CPU selector's edge sets and independence decisions across
+  d ∈ {5, 10, 20}, n ∈ {10³, 10⁴, 10⁵}, with per-edge parameter differences ≤ ~2e-4 and
+  per-row log-density differences ≤ ~1e-3 in the tested range. `atomvine.torch` also supports
+  float32 parameters (with a dtype-aware h-function inverse tolerance) and rejects other dtypes.
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
@@ -59,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- GPU selector speed: eager atom-statistics chunks now evaluate their actual length instead of
+  padding every tree to `chunk_pairs` (about sevenfold redundant atom work at d=20), the fixed
+  model constants and rank-indexed tables are cached per device/n instead of being copied from
+  NumPy at every level, per-level host transfers are batched, and the Newton line-search common
+  path avoids per-row selects. On an RTX 3080 with torch 2.14.1+cu130, full-depth selection at
+  d=20, n=100 000 takes about 0.38 s versus 1.52 s for `Vinecop.from_data` on 8 CPU threads
+  (4.0×), and the torch CPU fallback takes about 11.3 s (29× slower than CUDA). `torch.compile`
+  remains opt-in; compiled and eager selections agree within the documented tolerance.
 - The `atomvine.torch` h-functions integrate the running normal score with a composite
   Gauss-Legendre rule and closed-form clipped tails, replacing the fixed 256-point uniform grid.
   They now agree with `Bicop.hfunc1(u, method="exact")` to 1e-13 for fitted copulas (was about
