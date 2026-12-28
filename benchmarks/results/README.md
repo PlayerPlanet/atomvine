@@ -82,6 +82,13 @@
   DGPs, d = 5 and 10, n = 1000/10 000 and n = 100 000 at d = 5, mixed AIC/BIC vs ATOMS8-only,
   TLL and parametric-itau). Run on the same i5-12600K (Linux, AVX2, 6 one-thread workers,
   shared machine; 150 data rows + metadata).
+- `opt_sink4_current.jsonl`, `opt_sink4_baseline.jsonl` and `opt_sink4_report.txt` are the
+  before/after measurements for the v0.3 sink4 performance pass (`benchmarks/sink4_perf.py`,
+  i5-12600K, AVX2, one thread per fit, start load average 4.3 for both runs): sink4 fixed and
+  automatic pair fits, point evaluation, mixed-family selection at d = 5/8/10 and thread
+  scaling at d = 8. `opt_sink4_accuracy_{baseline,current}.jsonl` and
+  `opt_sink4_accuracy_report.txt` are the quick `vine_standard.py` ATOMS8/mixed-AIC/sink4 rows
+  from the same two builds; KL and chosen families agree to round-off.
 - `vine_mixed_threads.jsonl` and `vine_mixed_threads_report.txt` are the mixed-family thread
   scaling measurements (`benchmarks/vine_mixed_threads.py`: selection and fixed-structure fits
   at d = 8, n = 5000, and mixed `logpdf` at n = 100 000, median of 3 replicates, 1–16 threads).

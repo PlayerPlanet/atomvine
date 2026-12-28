@@ -216,6 +216,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   8–16x versus the earlier committed report); MCS/best-candidate decisions match and
   held-out NLLs agree to 4e-5. Results and details are in
   `benchmarks/results/structure_search_optimization.md`.
+- sink4 fitting is much faster (about 5× for automatic pair fits and 3.5–4× for single-thread
+  mixed-family vine selection in `benchmarks/results/opt_sink4_*`): automatic fits now fit
+  the smooth default penalty with the exact Newton path, warm-start the remaining penalties in
+  a deterministic chain with lagged-Hessian (chord) steps, screen their effective df from the
+  cached factor, and verify the winner (plus any near-tie within a 2 AIC margin) with an exact
+  fit, so stored parameters/edf match the fixed-penalty path bit for bit. The variance and small
+  dense kernels used by the fit (`dgemm`, Cholesky/TRSM, symmetric Gram, atom margin sums,
+  AVX2/FMA and portable paths) were added to `Kernels`, the Hessian/training step no longer
+  recomputes dense 61×61 products with scalar loops, and the grid-locate hot path was
+  simplified. Sink4 vine `logpdf` and selection transforms share one grid locate for density
+  and both h-functions per point (`Sink4 Copula::eval_batch`), about 1.4× faster mixed
+  evaluation. `FitControlsSink4.num_threads` is kept for compatibility; automatic fits are
+  deterministic and sequential on the calling thread, with parallelism across vine edges.
 - sink4 stays an experimental research preview; its stability policy, what may change and the
   planned graduation/deprecation path are now documented in `atomvine.experimental` and the
   README. sink4 vines also serialise ATOMS8 fit summaries in format 2, as noted under Fixed.

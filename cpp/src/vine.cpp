@@ -824,11 +824,13 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
                 const auto& rb = ranks(nodes[cd.b], cd.s);
                 std::vector<double> h1(n), h2(n);
                 if (E.family == FAMILY_SINK4) {
+                    // h1 = h(a | b) = hfunc2, h2 = h(b | a) = hfunc1
+                    std::vector<double> u(n), v(n);
                     for (std::size_t i = 0; i < n; ++i) {
-                        const double u = u_of[ra[i]], v = u_of[rb[i]];
-                        h1[i] = E.s4.hfunc2(u, v);  // h(a | b)
-                        h2[i] = E.s4.hfunc1(u, v);  // h(b | a)
+                        u[i] = u_of[ra[i]];
+                        v[i] = u_of[rb[i]];
                     }
+                    E.s4.eval_batch(u.data(), v.data(), nullptr, h2.data(), h1.data(), n);
                 } else if (E.pc.is_independence()) {
                     for (std::size_t i = 0; i < n; ++i) {
                         h1[i] = u_of[ra[i]];  // h(a | b) = u_a
@@ -1279,14 +1281,9 @@ std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_t
                     C.v2.resize(k);
                 }
                 if (E.family == FAMILY_SINK4) {
-                    for (std::size_t i = 0; i < k; ++i) {
-                        const double u = ua[i], v = vb[i];
-                        out[lo + i] += E.s4.logpdf(u, v);
-                        if (!last) {
-                            C.v1[i] = E.s4.hfunc1(u, v);  // h(b | a)
-                            C.v2[i] = E.s4.hfunc2(u, v);  // h(a | b)
-                        }
-                    }
+                    E.s4.eval_batch(ua.data(), vb.data(), out.data() + lo,
+                                    last ? nullptr : C.v1.data(),
+                                    last ? nullptr : C.v2.data(), k, true);
                 } else if (E.pc.is_independence()) {
                     if (!last) {
                         for (std::size_t i = 0; i < k; ++i) {
