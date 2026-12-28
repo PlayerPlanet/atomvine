@@ -156,6 +156,10 @@ FixedPlan build_fixed_plan(const VineStructure& structure, int d) {
         std::vector<PlanNode> next;
         next.reserve(m - 1);
         auto& out = plan.trees[lvl];
+        out.reserve(m - 1);
+        std::vector<PlanEdge> matched(m - 1);
+        std::vector<PlanNode> matched_nodes(m - 1);
+        std::vector<bool> matched_ok(m - 1, false);
         for (int a = 0; a < m; ++a)
             for (int b = a + 1; b < m; ++b) {
                 int s = -1;
@@ -186,8 +190,16 @@ FixedPlan build_fixed_plan(const VineStructure& structure, int d) {
                 }
                 if (match < 0) continue;
                 lab[match].used = true;
-                out.push_back({a, b, s, da[0], db[0], cond});
-                next.push_back({{a, b}, set_union(A, B)});
+                matched[match] = {a, b, s, da[0], db[0], cond};
+                matched_nodes[match] = {{a, b}, set_union(A, B)};
+                matched_ok[match] = true;
+            }
+        // Keep the edges in the requested structure order, and keep the next-tree nodes in
+        // the same order so later levels refer to the same edge indices.
+        for (int k = 0; k < m - 1; ++k)
+            if (matched_ok[k]) {
+                out.push_back(std::move(matched[k]));
+                next.push_back(std::move(matched_nodes[k]));
             }
         if (static_cast<int>(out.size()) != m - 1)
             throw std::invalid_argument("structure is not a valid R-vine (tree " + std::to_string(lvl + 1) +
