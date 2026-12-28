@@ -109,11 +109,12 @@ def test_hinv_against_exact_hfunc(bicop):
 
 
 def test_bicop_threads(bicop):
-    w = np.random.default_rng(8).random((50_000, 2))
-    np.testing.assert_array_equal(bicop.hinv1(w, num_threads=1), bicop.hinv1(w, num_threads=4))
-    np.testing.assert_array_equal(bicop.hfunc2(w, num_threads=1), bicop.hfunc2(w, num_threads=4))
+    w = np.random.default_rng(8).random((50_003, 2))  # odd n: a scalar tail row
+    for f in (bicop.hfunc1, bicop.hfunc2, bicop.hinv1, bicop.hinv2):
+        np.testing.assert_array_equal(f(w, num_threads=1), f(w, num_threads=4))
     s1 = bicop.simulate(10_000, seeds=[1], num_threads=1)
     np.testing.assert_array_equal(s1, bicop.simulate(10_000, seeds=[1], num_threads=3))
+    np.testing.assert_array_equal(s1, bicop.sample(10_000, seeds=[1], num_threads=3))
     tau = stats.kendalltau(s1[:, 0], s1[:, 1])[0]
     assert tau > 0.45  # t(3) copula with rho = 0.8: tau = 2 asin(0.8) / pi = 0.59
 
@@ -166,4 +167,13 @@ def test_avx2_kernels_match_scalar(vine, generic_and_avx2):
     a, b = generic_and_avx2(lambda: vine.inverse_rosenblatt(w, num_threads=2))
     np.testing.assert_allclose(a, b, rtol=0, atol=1e-11)
     a, b = generic_and_avx2(lambda: vine.rosenblatt(w, num_threads=2))
+    np.testing.assert_allclose(a, b, rtol=0, atol=1e-11)
+
+
+def test_bicop_avx2_kernels_match_scalar(bicop, generic_and_avx2):
+    w = np.random.default_rng(13).random((20_003, 2))  # odd n: scalar tail row too
+    for f in (bicop.hfunc1, bicop.hfunc2, bicop.hinv1, bicop.hinv2):
+        a, b = generic_and_avx2(lambda f=f: f(w, num_threads=2))
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-11)
+    a, b = generic_and_avx2(lambda: bicop.simulate(5001, seeds=[5], num_threads=2))
     np.testing.assert_allclose(a, b, rtol=0, atol=1e-11)
