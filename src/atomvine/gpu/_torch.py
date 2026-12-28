@@ -23,7 +23,19 @@ except ImportError as exc:  # pragma: no cover
         "atomvine.gpu requires PyTorch. Install it with: pip install 'atomvine[gpu]'"
     ) from exc
 
-from ._model import MH, NATOM, NH, P0, PF, REFL, RIDGE, ZCLIP, hermite, norm_quantile
+from ._model import (
+    MH,
+    NATOM,
+    NH,
+    P0,
+    PF,
+    REFL,
+    RIDGE,
+    ZCLIP,
+    default_model,
+    hermite,
+    norm_quantile,
+)
 from ._types import PairFitOptions
 
 
@@ -51,6 +63,63 @@ def _tensor(
     if isinstance(array, torch.Tensor):
         return array.to(device=device, dtype=dtype)
     return torch.as_tensor(np.array(array, copy=True), device=device, dtype=dtype)
+
+
+@dataclass(frozen=True, eq=False)
+class _ModelTensors:
+    """Fixed model constants resident on one device, shared across selections."""
+
+    ij: torch.Tensor
+    ik: torch.Tensor
+    ijik: torch.Tensor
+    phi: torch.Tensor
+    phi32: torch.Tensor
+    w: torch.Tensor
+    log_w: torch.Tensor
+    w32: torch.Tensor
+    psi: torch.Tensor
+    amu: torch.Tensor
+    asd: torch.Tensor
+    g_hg: torch.Tensor
+    g_atom: torch.Tensor
+
+
+@functools.lru_cache(maxsize=4)
+def _model_tensors(model, device: torch.device) -> _ModelTensors:
+    """Copy the NumPy model once per device instead of once per candidate level."""
+    m = model
+
+    def copy(array: np.ndarray, dtype: torch.dtype) -> torch.Tensor:
+        return torch.as_tensor(np.array(array, copy=True), device=device, dtype=dtype)
+
+    psi = (m.Phi[:, :, None] * m.Phi[:, None, :]).reshape(m.Phi.shape[0], PF * PF)
+    return _ModelTensors(
+        ij=copy(m.ij, torch.int64),
+        ik=copy(m.ik, torch.int64),
+        ijik=copy((m.ij + m.ik).astype(np.float64), torch.float64),
+        phi=copy(m.Phi, torch.float64),
+        phi32=copy(m.Phi, torch.float32),
+        w=copy(m.W, torch.float64),
+        log_w=copy(np.log(m.W), torch.float64),
+        w32=copy(m.W, torch.float32),
+        psi=copy(psi, torch.float32),
+        amu=copy(m.amu, torch.float64),
+        asd=copy(m.asd, torch.float64),
+        g_hg=copy(m.gHg, torch.float64),
+        g_atom=copy(m.gAtom.reshape(MH * MH, NATOM), torch.float64),
+    )
+
+
+@functools.lru_cache(maxsize=4)
+def _ridge(model, device: torch.device, options: PairFitOptions, n: int) -> torch.Tensor:
+    """Penalty diagonal shared by every pair fit of one selection."""
+    constants = _model_tensors(model, device)
+    ridge = torch.full((PF,), float(RIDGE), dtype=torch.float64, device=device)
+    if options.penalty > 0.0:
+        scale = options.penalty / n
+        ridge[:P0] += scale * constants.ijik.pow(options.penalty_power)
+        ridge[P0:] += scale * options.atom_weight
+    return ridge
 
 
 class Stopwatch:
@@ -92,19 +161,34 @@ def rank_columns(u: np.ndarray | torch.Tensor, device: torch.device) -> torch.Te
     return ranks.T.contiguous()
 
 
+@functools.lru_cache(maxsize=4)
+def _stat_table_tensors(
+    n: int, model, device: torch.device, dtype: torch.dtype
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Rank-indexed tables depending only on ``n``, the model, device and dtype."""
+    u_of = (np.arange(n) + 1.0) / (n + 1.0)
+    z_of = np.clip(norm_quantile(u_of), -ZCLIP, ZCLIP)
+    cu0 = np.clip(u_of, model.ulo, model.uhi)
+    cu1 = np.clip(1.0 - u_of, model.ulo, model.uhi)
+    lu0, lu1 = np.log(cu0), np.log(cu1)
+    t = np.stack([cu0, cu1, lu0, lu1, np.log(-lu0), np.log(-lu1)])
+    return (
+        torch.as_tensor(u_of, device=device, dtype=torch.float64),
+        torch.as_tensor(hermite(z_of).T.copy(), device=device, dtype=dtype),
+        torch.as_tensor(t, device=device, dtype=dtype),
+    )
+
+
 class StatTables:
-    """Per-rank tables shared by every candidate at a level."""
+    """Per-rank tables shared by every candidate at a level.
+
+    The tables depend only on ``n``, the device and the fixed ATOMS8 model, so
+    repeated selections on the same machine reuse them instead of rebuilding
+    and re-uploading them.
+    """
 
     def __init__(self, n: int, model, device: torch.device, dtype: torch.dtype) -> None:
-        u_of = (np.arange(n) + 1.0) / (n + 1.0)
-        z_of = np.clip(norm_quantile(u_of), -ZCLIP, ZCLIP)
-        self.u_of = torch.as_tensor(u_of, device=device, dtype=torch.float64)
-        self.G = torch.as_tensor(hermite(z_of).T.copy(), device=device, dtype=dtype)
-        cu0 = np.clip(u_of, model.ulo, model.uhi)
-        cu1 = np.clip(1.0 - u_of, model.ulo, model.uhi)
-        lu0, lu1 = np.log(cu0), np.log(cu1)
-        t = np.stack([cu0, cu1, lu0, lu1, np.log(-lu0), np.log(-lu1)])
-        self.T = torch.as_tensor(t, device=device, dtype=dtype)
+        self.u_of, self.G, self.T = _stat_table_tensors(n, model, device, dtype)
 
 
 def hermite_stats(
@@ -121,22 +205,25 @@ def hermite_stats(
     pg = pg.permute(1, 0, 2).reshape(nc * NH, n)
     gram = (pg @ pg.T).to(torch.float64)
     dev = gram.device
-    ij_t = _tensor(ij, dev, torch.int64)
-    ik_t = _tensor(ik, dev, torch.int64)
+    constants = _model_tensors(default_model(), dev)
+    ij_t, ik_t = constants.ij, constants.ik
     flat = (pairs[:, 0].unsqueeze(1) * NH + ij_t.unsqueeze(0)) * (nc * NH) + (
         pairs[:, 1].unsqueeze(1) * NH + ik_t.unsqueeze(0)
     )
     return gram.reshape(-1)[flat] / n
 
 
-def _atom_chunk_impl(
-    tv: torch.Tensor, ia: torch.Tensor, ib: torch.Tensor, log3: float
-) -> torch.Tensor:
-    """All eight atom sums for one chunk of candidate pairs."""
-    ta, tb = tv[:, ia], tv[:, ib]
+def _atom_chunk_impl(ta: torch.Tensor, tb: torch.Tensor, log3: float) -> torch.Tensor:
+    """All eight atom sums for one chunk of candidate pairs.
+
+    ``ta`` and ``tb`` hold the six rank-indexed transforms for the two sides of
+    each pair, shaped ``[6, chunk, n]``.  Keeping the gathers outside this
+    function keeps its input shape independent of the number of tree nodes,
+    so ``torch.compile`` does not specialise on the tree level.
+    """
     ca0, ca1, la0, la1, lla0, lla1 = (ta[i] for i in range(6))
     cb0, cb1, lb0, lb1, llb0, llb1 = (tb[i] for i in range(6))
-    acc = torch.zeros(ia.shape[0], NATOM, dtype=torch.float64, device=tv.device)
+    acc = torch.zeros(ta.shape[1], NATOM, dtype=torch.float64, device=ta.device)
     for a8 in range(NATOM):
         rr, rc = REFL[a8 % 4]
         lu_ = la1 if rr else la0
@@ -188,8 +275,11 @@ def atom_stats(
 ) -> torch.Tensor:
     """``mhat[:, P0:]`` for candidate pairs: 12 joint logs per observation.
 
-    Chunks are padded to a fixed size so ``torch.compile`` recompiles once, not
-    once per distinct tail length.
+    Eager chunks use their actual length; a padded zero pair used to be evaluated
+    for every short higher tree, which at d = 20 roughly multiplied the atom work
+    by seven.  With ``compile=True`` chunks are still padded to a fixed size so
+    ``torch.compile`` recompiles once per selection rather than once per tail
+    length.
     """
     global _COMPILE_FAILED
     p = pairs.shape[0]
@@ -205,12 +295,13 @@ def atom_stats(
         hi = min(lo + chunk, p)
         ia = pairs_a[lo:hi]
         ib = pairs_b[lo:hi]
-        pad = chunk - (hi - lo)
-        if pad:
-            ia = torch.cat((ia, ia.new_zeros(pad)))
-            ib = torch.cat((ib, ib.new_zeros(pad)))
+        if compile:
+            pad = chunk - (hi - lo)
+            if pad:
+                ia = torch.cat((ia, ia.new_zeros(pad)))
+                ib = torch.cat((ib, ib.new_zeros(pad)))
         try:
-            vals = fn(tv, ia, ib, log3)
+            vals = fn(tv[:, ia], tv[:, ib], log3)
         except Exception as exc:  # pragma: no cover - backend/version dependent
             if fn is _atom_chunk_impl:
                 raise
@@ -221,11 +312,10 @@ def atom_stats(
             )
             _COMPILE_FAILED = True
             fn = _atom_chunk_impl
-            vals = fn(tv, ia, ib, log3)
+            vals = fn(tv[:, ia], tv[:, ib], log3)
         out[lo:hi] = vals[: hi - lo]
-    amu = _tensor(model.amu, device, torch.float64)
-    asd = _tensor(model.asd, device, torch.float64)
-    return (out / n - amu) / asd
+    constants = _model_tensors(model, device)
+    return (out / n - constants.amu) / constants.asd
 
 
 @dataclass(frozen=True)
@@ -251,21 +341,16 @@ class Newton:
         self.device = device
         self.options = options
         self.n = n
-        self.Phi = _tensor(model.Phi, device, torch.float64)
-        self.Phi32 = _tensor(model.Phi, device, torch.float32)
-        self.W = _tensor(model.W, device, torch.float64)
-        self.W32 = _tensor(model.W, device, torch.float32)
-        self.Psi = _tensor(
-            (model.Phi[:, :, None] * model.Phi[:, None, :]).reshape(model.Phi.shape[0], PF * PF),
-            device,
-            torch.float32,
-        )
-        ridge = np.full(PF, RIDGE)
-        if options.penalty > 0.0:
-            scale = options.penalty / n
-            ridge[:P0] += scale * (model.ij + model.ik).astype(np.float64) ** options.penalty_power
-            ridge[P0:] += scale * options.atom_weight
-        self.ridge = torch.as_tensor(ridge, device=device, dtype=torch.float64)
+        constants = _model_tensors(model, device)
+        self.Phi = constants.phi
+        self.Phi32 = constants.phi32
+        self.W = constants.w
+        self.log_w = constants.log_w
+        self.W32 = constants.w32
+        self.Psi = constants.psi
+        self.ridge = _ridge(model, device, options, n)
+        self.ridge2 = 2.0 * self.ridge
+        self.hess_diag = torch.diag(self.ridge2 + 1e-10)
 
     def objective(
         self, theta: torch.Tensor, mhat: torch.Tensor, *, fast: bool = False
@@ -278,19 +363,15 @@ class Newton:
             a = torch.log(z) + mx.squeeze(1).to(torch.float64)
             e = e / z.to(torch.float32).unsqueeze(1)
         else:
-            s = theta @ self.Phi.T
-            mx = s.max(dim=1, keepdim=True).values
-            e = torch.exp(s - mx) * self.W
-            z = e.sum(dim=1)
-            a = torch.log(z) + mx.squeeze(1)
-            e = e / z.unsqueeze(1)
-        f = a - (theta * mhat).sum(dim=1) + (self.ridge * theta * theta).sum(dim=1)
+            t = theta @ self.Phi.T + self.log_w
+            a = torch.logsumexp(t, dim=1)
+            e = torch.softmax(t, dim=1)
+        f = a - (theta * (mhat - self.ridge * theta)).sum(dim=1)
         return f, a, e
 
     def hessian(self, e: torch.Tensor, mu: torch.Tensor) -> torch.Tensor:
         gram = (e.to(torch.float32) @ self.Psi).to(torch.float64).reshape(-1, PF, PF)
-        hess = gram - mu.unsqueeze(2) * mu.unsqueeze(1)
-        return hess + torch.diag(2.0 * self.ridge + 1e-10)
+        return gram - mu.unsqueeze(2) * mu.unsqueeze(1) + self.hess_diag
 
     def fit(self, mhat: torch.Tensor, *, fast_ls: bool = False) -> NewtonResult:
         p = mhat.shape[0]
@@ -305,7 +386,8 @@ class Newton:
 
             for _ in range(opts.max_iter):
                 mu = e.to(torch.float64) @ self.Phi
-                grad = mu - mhat + 2.0 * self.ridge * theta
+                grad = mu - mhat
+                grad.addcmul_(self.ridge2, theta)
                 gmax = grad.abs().max(dim=1).values
                 active &= ~(gmax < opts.grad_tol)
                 if not bool(active.any()):
@@ -321,21 +403,37 @@ class Newton:
                 )
                 failed |= active & (info != 0)
                 active &= ok
+                inactive = ~active
 
-                tls = torch.ones(p, dtype=torch.float64, device=dev)
-                improved = ~active
-                for _ in range(8):
-                    theta_new = theta - tls.unsqueeze(1) * step
-                    f1, a1, e1 = self.objective(theta_new, mhat, fast=fast_ls)
-                    take = (f1 <= f0) & ~improved
+                # Full Newton step first; converged or failed rows have step 0,
+                # so accepting all rows needs no per-row selects on the common path.
+                theta_new = theta - step
+                f1, a1, e1 = self.objective(theta_new, mhat, fast=fast_ls)
+                accept = (f1 <= f0) | inactive
+                if bool(accept.all()):
+                    theta, f0, a, e = theta_new, f1, a1, e1
+                else:
+                    tls = torch.ones(p, dtype=torch.float64, device=dev)
+                    improved = inactive.clone()
+                    take = accept & ~improved
                     theta = torch.where(take.unsqueeze(1), theta_new, theta)
                     f0 = torch.where(take, f1, f0)
                     a = torch.where(take, a1, a)
                     e = torch.where(take.unsqueeze(1), e1, e)
                     improved |= take
                     tls = torch.where(improved, tls, tls * 0.5)
-                    if bool(improved.all()):
-                        break
+                    for _ in range(7):
+                        if bool(improved.all()):
+                            break
+                        theta_new = theta - tls.unsqueeze(1) * step
+                        f1, a1, e1 = self.objective(theta_new, mhat, fast=fast_ls)
+                        take = (f1 <= f0) & ~improved
+                        theta = torch.where(take.unsqueeze(1), theta_new, theta)
+                        f0 = torch.where(take, f1, f0)
+                        a = torch.where(take, a1, a)
+                        e = torch.where(take.unsqueeze(1), e1, e)
+                        improved |= take
+                        tls = torch.where(improved, tls, tls * 0.5)
                 if fast_ls:
                     f0, a, e = self.objective(theta, mhat)
                 iterations += active.to(torch.int32)
@@ -359,13 +457,12 @@ def h_tables(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Density and the two conditional-CDF tables on the ``MH x MH`` grid."""
     e = theta.shape[0]
+    constants = _model_tensors(model, device)
     th = torch.zeros(e, NH, NH, dtype=torch.float64, device=device)
-    ij = _tensor(model.ij, device, torch.int64)
-    ik = _tensor(model.ik, device, torch.int64)
-    th[:, ij, ik] = theta[:, :P0]
+    th[:, constants.ij, constants.ik] = theta[:, :P0]
 
-    g_hg = _tensor(model.gHg, device, torch.float64)
-    g_atom = _tensor(model.gAtom.reshape(MH * MH, NATOM), device, torch.float64)
+    g_hg = constants.g_hg
+    g_atom = constants.g_atom
     t1 = g_hg.unsqueeze(0) @ th
     dens = t1 @ g_hg.T.unsqueeze(0)
     dens = dens + (theta[:, P0:] @ g_atom.T).reshape(e, MH, MH) - log_normalizer.reshape(e, 1, 1)
@@ -390,9 +487,13 @@ def table_eval(
     bl = b0.long().clamp(0, MH - 1)
     bh = (b0 + 1).long().clamp(0, MH - 1)
 
+    flat = table.reshape(-1)
+    edge_base = edge_index * (MH * MH)
+
     def col(b: torch.Tensor) -> torch.Tensor:
-        hi = table[edge_index, b, k]
-        lo = torch.where(k == 0, torch.zeros_like(hi), table[edge_index, b, (k - 1).clamp_min(0)])
+        base = edge_base + b * MH
+        hi = flat[base + k]
+        lo = torch.where(k == 0, torch.zeros_like(hi), flat[base + (k - 1).clamp_min(0)])
         return (1.0 - fr) * lo + fr * hi
 
     out = (1.0 - fb) * col(bl) + fb * col(bh)

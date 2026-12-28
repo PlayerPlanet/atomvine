@@ -407,17 +407,45 @@ class GpuSelector:
                 with watch.stage("host sync + mst"):
                     node_pairs = np.asarray([(a, b) for a, b, _ in candidates], dtype=np.int64)
                     labels = [frozenset(nodes[a].vars | nodes[b].vars) for a, b, _ in candidates]
-                    chosen = mst_kruskal(
-                        fit.mean_loglik.cpu().numpy(), node_pairs, m, labels=labels
+                    p = len(candidates)
+                    host_fit = (
+                        torch.cat(
+                            (
+                                fit.mean_loglik,
+                                fit.iterations.to(torch.float64),
+                                fit.failed.to(torch.float64),
+                            )
+                        )
+                        .cpu()
+                        .numpy()
                     )
+                    chosen = mst_kruskal(host_fit[:p], node_pairs, m, labels=labels)
+                    newton_iterations += int(host_fit[p : 2 * p].sum())
+                    cholesky_failures += int(host_fit[2 * p :].sum())
 
                 chosen_t = torch.as_tensor(chosen, device=device)
-                fit_params = fit.parameters[chosen_t].cpu().numpy()
-                fit_norms = fit.log_normalizer[chosen_t].cpu().numpy()
-                fit_lls = fit.mean_loglik[chosen_t].cpu().numpy()
-                fit_edfs = fit.edf[chosen_t].cpu().numpy()
-                fit_iters = fit.iterations[chosen_t].cpu().numpy()
-                fit_failed = fit.failed[chosen_t].cpu().numpy()
+                n_chosen = len(chosen)
+                host_chosen = (
+                    torch.cat(
+                        (
+                            fit.parameters[chosen_t].reshape(-1),
+                            fit.log_normalizer[chosen_t],
+                            fit.mean_loglik[chosen_t],
+                            fit.edf[chosen_t],
+                            fit.iterations[chosen_t].to(torch.float64),
+                            fit.failed[chosen_t].to(torch.float64),
+                        )
+                    )
+                    .cpu()
+                    .numpy()
+                )
+                fit_params = host_chosen[: n_chosen * PF].reshape(n_chosen, PF)
+                offset = n_chosen * PF
+                fit_norms = host_chosen[offset : offset + n_chosen]
+                fit_lls = host_chosen[offset + n_chosen : offset + 2 * n_chosen]
+                fit_edfs = host_chosen[offset + 2 * n_chosen : offset + 3 * n_chosen]
+                fit_iters = host_chosen[offset + 3 * n_chosen : offset + 4 * n_chosen]
+                fit_failed = host_chosen[offset + 4 * n_chosen :] > 0.5
 
                 tree = []
                 for index, ci in enumerate(chosen):
@@ -441,8 +469,6 @@ class GpuSelector:
                     )
                 trees.append(tuple(tree))
                 candidate_fits += len(candidates)
-                newton_iterations += int(fit.iterations.sum().item())
-                cholesky_failures += int(fit.failed.sum().item())
                 nodes = [_Node((e.a, e.b), _node_vars(e)) for e in tree]
 
                 if level + 1 == max_trees:
