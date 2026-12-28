@@ -16,15 +16,18 @@ void vexp_generic(const double* x, double* out, int n) {
     for (int i = 0; i < n; ++i) out[i] = std::exp(std::clamp(x[i], -700.0, 700.0));
 }
 
-void syrk_generic(const float* A, int nrows, float* C) {
+void syrk_generic(const float* A, int nrows, int nvalid, float* C) {
     std::memset(C, 0, sizeof(float) * PP * PP);
-    for (int k = 0; k < nrows; ++k) {
-        const float* row = A + static_cast<std::size_t>(k) * PP;
-        for (int i = 0; i < PP; ++i) {
-            const float ai = row[i];
-            if (ai == 0.0f) continue;
-            float* Ci = C + static_cast<std::size_t>(i) * PP;
-            for (int j = 0; j < PP; ++j) Ci[j] += ai * row[j];
+    const int nv = std::min(nvalid, PP);
+    for (int i = 0; i < nv; ++i) {
+        for (int j = i; j < nv; ++j) {
+            float acc = 0.0f;
+            for (int k = 0; k < nrows; ++k) {
+                const float* row = A + static_cast<std::size_t>(k) * PP;
+                acc += row[i] * row[j];
+            }
+            C[static_cast<std::size_t>(i) * PP + j] = acc;
+            C[static_cast<std::size_t>(j) * PP + i] = acc;
         }
     }
 }
@@ -79,11 +82,77 @@ void lincomb_generic(const double* const* rows, const double* c, int m, double* 
     }
 }
 
+void fit_mu_generic(const float* PhiF, int ng, int pf, const double* e, double* mu) {
+    for (int p = 0; p < pf; ++p) mu[p] = 0.0;
+    for (int i = 0; i < ng; ++i) {
+        const double ei = e[i];
+        const float* row = PhiF + static_cast<std::size_t>(i) * PP;
+        for (int p = 0; p < pf; ++p) mu[p] += ei * static_cast<double>(row[p]);
+    }
+}
+
+void fit_as_generic(const float* PhiF, int ng, int pf, const double* e, float* As) {
+    for (int i = 0; i < ng; ++i) {
+        const float se = static_cast<float>(std::sqrt(std::max(e[i], 0.0)));
+        const float* src = PhiF + static_cast<std::size_t>(i) * PP;
+        float* dst = As + static_cast<std::size_t>(i) * PP;
+        for (int p = 0; p < pf; ++p) dst[p] = se * src[p];
+    }
+}
+
+double fit_softmax_generic(const double* s, const double* w, int n, double* e) {
+    double mx = -1e300;
+    for (int i = 0; i < n; ++i) mx = std::max(mx, s[i]);
+    double Z = 0.0;
+    for (int i = 0; i < n; ++i) {
+        e[i] = std::exp(s[i] - mx) * w[i];
+        Z += e[i];
+    }
+    for (int i = 0; i < n; ++i) e[i] /= Z;
+    return std::log(Z) + mx;
+}
+
+void lincomb_rows_generic(const double* const* rows, const double* coef, int nrows, int ntasks,
+                          double* out, int out_stride, int n) {
+    for (int t = 0; t < ntasks; ++t) {
+        double* o = out + static_cast<std::size_t>(t) * out_stride;
+        for (int i = 0; i < n; ++i) o[i] = 0.0;
+        for (int k = 0; k < nrows; ++k) {
+            const double ck = coef[t * nrows + k];
+            const double* r = rows[k];
+            for (int i = 0; i < n; ++i) o[i] += ck * r[i];
+        }
+    }
+}
+
+void fit_eta_generic(const double* Th, const double* HqT, const float* AtomT, const double* beta,
+                     int nq, int nh, int natom, double* s) {
+    double Ca[16];
+    const int NG = nq * nq;
+    for (int a = 0; a < nq; ++a) {
+        for (int k = 0; k < nh; ++k) {
+            double acc = 0.0;
+            for (int j = 0; j < nh; ++j) acc += HqT[j * nq + a] * Th[j * nh + k];
+            Ca[k] = acc;
+        }
+        for (int b = 0; b < nq; ++b) {
+            const int i = a * nq + b;
+            double eta = 0.0;
+            for (int k = 0; k < nh; ++k) eta += Ca[k] * HqT[k * nq + b];
+            for (int q = 0; q < natom; ++q)
+                eta += beta[q] * static_cast<double>(AtomT[q * NG + i]);
+            s[i] = eta;
+        }
+    }
+}
+
 }  // namespace
 
 const Kernels& generic_kernels() {
     static const Kernels k{vlog_generic, vexp_generic, syrk_generic, rowdot_generic,
-                           ddot_generic, ddot4_generic, lincomb_generic, "generic"};
+                           ddot_generic, ddot4_generic, lincomb_generic, fit_mu_generic,
+                           fit_as_generic, fit_softmax_generic, lincomb_rows_generic,
+                           fit_eta_generic, "generic"};
     return k;
 }
 

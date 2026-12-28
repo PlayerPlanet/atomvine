@@ -131,6 +131,9 @@ python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes.jsonl \
 python benchmarks/structure_search.py --threads 4 \
     --out benchmarks/results/structure_search.jsonl
 python benchmarks/structure_search.py --report benchmarks/results/structure_search.jsonl
+python benchmarks/structure_search.py --threads 4 --seeds 1 \
+    --out benchmarks/results/structure_search_opt.jsonl
+python benchmarks/structure_search.py --report benchmarks/results/structure_search_opt.jsonl
 python benchmarks/vine_standard.py --out benchmarks/results/vine_standard_mixed.jsonl --workers 6
 python benchmarks/vine_standard.py --report benchmarks/results/vine_standard_mixed.jsonl
 python benchmarks/vine_mixed_threads.py --out benchmarks/results/vine_mixed_threads.jsonl

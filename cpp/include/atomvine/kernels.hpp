@@ -16,7 +16,9 @@ struct Kernels {
     /// out[i] = exp(x[i]), argument clamped to [-700, 700]. In-place allowed.
     void (*vexp)(const double* x, double* out, int n);
     /// C (PP x PP, row-major) = A^T A for A with rows of PP floats; rows in [0, nrows).
-    void (*syrk)(const float* A, int nrows, float* C);
+    /// Only the leading nvalid x nvalid block is computed (the rest is left zero); the
+    /// block is symmetric, so kernels may compute one triangle and mirror it.
+    void (*syrk)(const float* A, int nrows, int nvalid, float* C);
     /// s[i] = dot(A row i, th) over PP floats, for i in [0, nrows).
     void (*rowdot)(const float* A, int nrows, const float* th, double* s);
     /// Double-precision dot product of a and b (length n); used by the sink4 fit.
@@ -26,6 +28,26 @@ struct Kernels {
                   int n, double* out);
     /// out[i] = sum_{k < m} c[k] * rows[k][i] for i in [0, n) (h-table rows).
     void (*lincomb)(const double* const* rows, const double* c, int m, double* out, int n);
+    // ---- ATOMS8 fit helpers (PhiF has rows of PP floats, pf <= PP used entries) ----
+    /// mu[p] = sum_i e[i] * PhiF[i][p] for p in [0, pf).
+    void (*fit_mu)(const float* PhiF, int ng, int pf, const double* e, double* mu);
+    /// As[i][p] = sqrt(max(e[i], 0)) * PhiF[i][p] for p in [0, pf); the rest of each row is
+    /// left untouched (callers keep the padding zero).
+    void (*fit_as)(const float* PhiF, int ng, int pf, const double* e, float* As);
+    /// Weighted softmax of s: e[i] = exp(s[i] - mx) * w[i] / Z, returns log(Z) + mx.
+    double (*fit_softmax)(const double* s, const double* w, int n, double* e);
+    /// out[t * out_stride + i] = sum_{k < nrows} coef[t * nrows + k] * rows[k][i] for i < n
+    /// and t < ntasks. Batched over tasks so each grid row is loaded once for several tasks
+    /// (h-table row construction); results are exact for every task.
+    void (*lincomb_rows)(const double* const* rows, const double* coef, int nrows, int ntasks,
+                         double* out, int out_stride, int n);
+    /// Evaluate eta = theta . Phi on the nq x nq model quadrature grid exploiting the
+    /// separability of the Hermite part:
+    ///   Th[nh x nh]: Hermite coefficient matrix; HqT[j * nq + a]: He_j at node a;
+    ///   AtomT[q * (nq*nq) + a*nq + b]: standardised atom q at grid point (a,b);
+    ///   beta[natom]: atom coefficients. Writes s[a*nq + b].
+    void (*fit_eta)(const double* Th, const double* HqT, const float* AtomT, const double* beta,
+                    int nq, int nh, int natom, double* s);
     const char* name;
 };
 
