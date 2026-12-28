@@ -4,8 +4,9 @@ Every method is fitted on the same data, a random parametric R-vine (``dgp.param
 with 2000 draws; pyvinecopulib is fitted twice, with ``tll`` and with its parametric
 families. Timed per (d, n, threads): ``Bicop.simulate`` (d = 2), ``Vinecop.simulate``,
 ``inverse_rosenblatt``, ``rosenblatt`` and, for atomvine, the h-table build that the first
-transform of a fitted model pays. Accuracy rows compare against the Python reference and the
-exact (quadrature) h-functions.
+transform of a fitted model pays. Accuracy rows compare against the Python reference, check
+round trips, thread-count determinism and the AVX2/portable kernels, and check the exact
+(quadrature) h-functions.
 
     python benchmarks/sampling.py run --label new --out benchmarks/results/sampling.jsonl
     python benchmarks/sampling.py run --label baseline ...   # in an env with the old code
@@ -90,7 +91,7 @@ def run(args):
 
     R = Runner(args)
     nthreads = os.cpu_count() or 1
-    threads = sorted({1, nthreads})
+    threads = sorted(set(args.threads)) if args.threads else sorted({1, nthreads})
     info = dict(
         impl="machine",
         method="info",
@@ -165,7 +166,6 @@ def run(args):
         for n in args.ns:
             w = np.random.default_rng(n + d).random((n, d))
             wf = np.asfortranarray(w)
-            x = None
             for th in threads if new_api else [1]:
                 kw = {"num_threads": th} if new_api else {}
                 R.timed(
@@ -184,17 +184,14 @@ def run(args):
                     th,
                     lambda w=w, kw=kw, v=v: v.inverse_rosenblatt(w, **kw),
                 )
-                if x is None and n <= 100_000:
-                    x = v.inverse_rosenblatt(w, **kw)
-                if x is not None:
-                    R.timed(
-                        "atomvine",
-                        "rosenblatt",
-                        d,
-                        n,
-                        th,
-                        lambda x=x, kw=kw, v=v: v.rosenblatt(x, **kw),
-                    )
+                R.timed(
+                    "atomvine",
+                    "rosenblatt",
+                    d,
+                    n,
+                    th,
+                    lambda w=w, kw=kw, v=v: v.rosenblatt(w, **kw),
+                )
             if pv is not None:
                 for name in ("pv-tll", "pv-parametric"):
                     pvv = fits[name]
@@ -235,30 +232,61 @@ def run(args):
                 dict=json.dumps(v.to_dict()),
             )
         if new_api:
-            accuracy(R, v, d)
+            accuracy(R, v, d, threads)
 
 
-def accuracy(R, v, d):
-    """Errors against the Python reference, the round trip and the exact h-functions."""
+def accuracy(R, v, d, threads):
+    """Errors against the reference, round trips, determinism and the exact h-functions."""
+    from atomvine._core import kernel_name, set_kernels
+
     from atomvine._vinecop import _Sampler
 
+    def record(what, err):
+        R.record(impl="atomvine", method="accuracy", d=d, what=what, max_abs=float(err))
+
     w = np.random.default_rng(7).random((20_000, d))
-    x = v.inverse_rosenblatt(w)
+    x = v.inverse_rosenblatt(w, num_threads=1)
+    fwd = v.rosenblatt(w, num_threads=1)
     ref = _Sampler(v)
-    R.record(
-        impl="atomvine",
-        method="accuracy",
-        d=d,
-        what="core vs python reference (inverse)",
-        max_abs=float(np.abs(x - ref.inverse(w)).max()),
+    record("core vs python reference (inverse)", np.abs(x - ref.inverse(w)).max())
+    record("core vs python reference (rosenblatt)", np.abs(fwd - ref.forward(w)).max())
+    record("rosenblatt(inverse(w)) - w", np.abs(v.rosenblatt(x, num_threads=1) - w).max())
+    # The reverse round trip is checked on model samples (x from simulate): an arbitrary
+    # independent w can map to a clamped conditional CDF of 1e-10 in the forward pass, which
+    # loses information by construction.
+    xs = v.simulate(20_000, seeds=[3], num_threads=1)
+    record(
+        "inverse(rosenblatt(x)) - x (sample)",
+        np.abs(v.inverse_rosenblatt(v.rosenblatt(xs, num_threads=1), num_threads=1) - xs).max(),
     )
-    R.record(
-        impl="atomvine",
-        method="accuracy",
-        d=d,
-        what="rosenblatt(inverse(w)) - w",
-        max_abs=float(np.abs(v.rosenblatt(x) - w).max()),
-    )
+    # Results must not depend on the number of threads.
+    if len(threads) > 1:
+        t1, t2 = threads[0], threads[-1]
+        record(
+            f"threads {t1}T vs {t2}T (inverse)",
+            np.abs(v.inverse_rosenblatt(w, num_threads=t2) - x).max(),
+        )
+        record(
+            f"threads {t1}T vs {t2}T (rosenblatt)",
+            np.abs(v.rosenblatt(w, num_threads=t2) - fwd).max(),
+        )
+        nsim = 20_000
+        s1 = v.simulate(nsim, seeds=[11], num_threads=t1)
+        s2 = v.simulate(nsim, seeds=[11], num_threads=t2)
+        record(f"threads {t1}T vs {t2}T (simulate)", np.abs(s2 - s1).max())
+        a1 = v.sample(nsim, seeds=[12], num_threads=t1)
+        a2 = v.sample(nsim, seeds=[12], num_threads=t2)
+        record(f"threads {t1}T vs {t2}T (sample)", np.abs(a2 - a1).max())
+    # AVX2 and portable kernels agree to rounding.
+    default = kernel_name()
+    if default == "avx2" and set_kernels("generic"):
+        try:
+            xg = v.inverse_rosenblatt(w, num_threads=1)
+            fg = v.rosenblatt(w, num_threads=1)
+        finally:
+            set_kernels(default)
+        record("avx2 vs generic (inverse)", np.abs(xg - x).max())
+        record("avx2 vs generic (rosenblatt)", np.abs(fg - fwd).max())
     if d == 2:
         b = v.get_pair_copula(0, 0)._inner if hasattr(v.get_pair_copula(0, 0), "_inner") else None
         b = b or v.get_pair_copula(0, 0)
@@ -266,13 +294,7 @@ def accuracy(R, v, d):
         c, p = rng.random(4000), rng.random(4000)
         y = b.hinv1(np.column_stack([c, p]))
         h = b.hfunc1(np.column_stack([c, y]), method="exact")
-        R.record(
-            impl="atomvine",
-            method="accuracy",
-            d=d,
-            what="hfunc1_exact(hinv1(p)) - p",
-            max_abs=float(np.abs(h - p).max()),
-        )
+        record("hfunc1_exact(hinv1(p)) - p", np.abs(h - p).max())
 
 
 def report(args):
@@ -296,7 +318,7 @@ def report(args):
     labels.sort(key=lambda lab: (lab != "baseline", lab))
     print("## Table build (first transform of a loaded model), seconds\n")
     print("The old code has no thread option and builds with all cores; its column is under 1T.")
-    print("The CPU `rosenblatt` rows stop at n = 1e5 (input = the n <= 1e5 inverse output).\n")
+    print("Calls predicted to exceed the budget are skipped (shown as `-`).\n")
     tb_cols = []
     for lab in labels:
         ths = sorted({k[5] for k in key if k[0] == lab and k[2] == "table_build"})
@@ -369,6 +391,13 @@ def main():
         "--budget", type=float, default=60.0, help="skip calls predicted to take longer (s)"
     )
     r.add_argument("--no-pv", action="store_true", help="skip the pyvinecopulib comparison")
+    r.add_argument(
+        "--threads",
+        type=int,
+        nargs="+",
+        default=None,
+        help="thread counts for atomvine and pyvinecopulib (default: 1 and all CPUs)",
+    )
     r.add_argument("--save-outputs", default=None)
     p = sub.add_parser("report")
     p.add_argument("files", nargs="+")

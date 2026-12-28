@@ -1,278 +1,322 @@
-{"impl": "machine", "method": "info", "cpu": "x86_64", "cpus": 10, "python": "3.12.3", "pyvinecopulib": "1.0.1", "kernels": "avx2", "label": "baseline"}
-{"impl": "atomvine", "method": "table_build", "d": 2, "n": 0, "threads": 1, "seconds": 0.002930863993242383, "label": "baseline"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.005744024878367782, "label": "baseline"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.057221508119255304, "label": "baseline"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.5759269499685615, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.005674642976373434, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.005658748093992472, "label": "baseline"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0009892771486192942, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.0570740660186857, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.05650481395423412, "label": "baseline"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.00989909004420042, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.5838055820204318, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.580264647025615, "label": "baseline"}
-{"impl": "atomvine", "method": "table_build", "d": 5, "n": 0, "threads": 1, "seconds": 0.013095013797283173, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 10000, "threads": 1, "seconds": 0.06795512395910919, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.0675424428191036, "label": "baseline"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.014603873016312718, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 100000, "threads": 1, "seconds": 0.6609925699885935, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.6590751758776605, "label": "baseline"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.14084174786694348, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 1000000, "threads": 1, "seconds": 6.616979039972648, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 6.603006352903321, "label": "baseline"}
-{"impl": "atomvine", "method": "table_build", "d": 10, "n": 0, "threads": 1, "seconds": 0.12072430015541613, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 10000, "threads": 1, "seconds": 0.3014648670796305, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.29910522792488337, "label": "baseline"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.0711262640543282, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 100000, "threads": 1, "seconds": 2.8948389580473304, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 2.8891340880654752, "label": "baseline"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.6567687920760363, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 1000000, "threads": 1, "seconds": 28.821455632103607, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 28.815595219144598, "label": "baseline"}
-{"impl": "atomvine", "method": "table_build", "d": 20, "n": 0, "threads": 1, "seconds": 0.4210386041086167, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 10000, "threads": 1, "seconds": 1.1728416201658547, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 1.207831734791398, "label": "baseline"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.30049009597860277, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 100000, "threads": 1, "seconds": 11.34066118998453, "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 11.33352985791862, "label": "baseline"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 2.7177396139595658, "label": "baseline"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 113 s", "label": "baseline"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 113 s", "label": "baseline"}
-{"impl": "machine", "method": "info", "cpu": "x86_64", "cpus": 10, "python": "3.12.3", "pyvinecopulib": "1.0.1", "kernels": "avx2", "label": "new"}
-{"impl": "atomvine", "method": "table_build", "d": 2, "n": 0, "threads": 1, "seconds": 0.0067908549681305885, "label": "new"}
-{"impl": "atomvine", "method": "table_build", "d": 2, "n": 0, "threads": 10, "seconds": 0.0038626010064035654, "label": "new"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0013973780442029238, "label": "new"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 10, "seconds": 0.0007436410523951054, "label": "new"}
-{"impl": "pv-tll", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0005120218265801668, "label": "new"}
-{"impl": "pv-parametric", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.004830060992389917, "label": "new"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.013908601133152843, "label": "new"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 10, "seconds": 0.003941497066989541, "label": "new"}
-{"impl": "pv-tll", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.0060041898395866156, "label": "new"}
-{"impl": "pv-parametric", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.05025086598470807, "label": "new"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.14515759400092065, "label": "new"}
-{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.031588740879669785, "label": "new"}
-{"impl": "pv-tll", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.06921280408278108, "label": "new"}
-{"impl": "pv-parametric", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.5144059429876506, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.00062790815718472, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0005801341030746698, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.00022499519400298595, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 10000, "threads": 10, "seconds": 0.0005397510249167681, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 10, "seconds": 0.00041529303416609764, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 10, "seconds": 0.00020841113291680813, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0005241117905825377, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0004756948910653591, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0005745990201830864, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 10000, "threads": 10, "seconds": 0.000528672942891717, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 10, "seconds": 0.00046017603017389774, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 10, "seconds": 0.00048458692617714405, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.004888420924544334, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.004840712063014507, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.004918189020827413, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 10000, "threads": 10, "seconds": 0.0014923280104994774, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 10, "seconds": 0.0013744200114160776, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 10, "seconds": 0.001437008148059249, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.006219696952030063, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.005928074941039085, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.00228538503870368, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 100000, "threads": 10, "seconds": 0.0020432360470294952, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 10, "seconds": 0.001678945031017065, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 10, "seconds": 0.00091011100448668, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.00518971192650497, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.004760553129017353, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.005607436178252101, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 100000, "threads": 10, "seconds": 0.0025258150417357683, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 10, "seconds": 0.0020085261203348637, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 10, "seconds": 0.002326108980923891, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.04871123796328902, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.04836609400808811, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.04925096686929464, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 100000, "threads": 10, "seconds": 0.011995890876278281, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 10, "seconds": 0.011018873890861869, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 10, "seconds": 0.011425709817558527, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.07533664186485112, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.06367927393876016, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.028943148907274008, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.016974335070699453, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.06474999221973121, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.062406272161751986, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.08563276403583586, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.02106027491390705, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.019448508974164724, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.047491153003647923, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.4928137809038162, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.4880555390845984, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.521163297817111, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.11890944791957736, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.11714770807884634, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 10, "seconds": 0.13644604105502367, "label": "new"}
-{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "core vs python reference (inverse)", "max_abs": 2.3314683517128287e-15, "label": "new"}
+{"impl": "machine", "method": "info", "cpu": "x86_64", "cpus": 16, "python": "3.12.3", "kernels": "avx2", "pyvinecopulib": "1.0.1", "label": "baseline"}
+{"impl": "atomvine", "method": "table_build", "d": 2, "n": 0, "threads": 1, "seconds": 0.003045476973056793, "label": "baseline"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.008317472005728632, "label": "baseline"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.07992507901508361, "label": "baseline"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.8018098499742337, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.007778888975735754, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0077347049955278635, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0013258209801279008, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.07976976002100855, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.07899465900845826, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.013739661022555083, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.8017135330010206, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.7961633240338415, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.14783593296306208, "label": "baseline"}
+{"impl": "atomvine", "method": "table_build", "d": 5, "n": 0, "threads": 1, "seconds": 0.017640276986639947, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 10000, "threads": 1, "seconds": 0.09545248601352796, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.09554282698081806, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.02239239204209298, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 100000, "threads": 1, "seconds": 0.903320139972493, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.9052446609712206, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.20835401897784323, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 1000000, "threads": 1, "seconds": 9.076281572983135, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 9.069044667005073, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 2.1989971470320597, "label": "baseline"}
+{"impl": "atomvine", "method": "table_build", "d": 10, "n": 0, "threads": 1, "seconds": 0.11033036204753444, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 10000, "threads": 1, "seconds": 0.4161233739578165, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.42921285302145407, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.10989263700321317, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 100000, "threads": 1, "seconds": 3.9058875030023046, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 3.8234967030002736, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.9482883539749309, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 39 s", "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 38 s", "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 10.39707622100832, "label": "baseline"}
+{"impl": "atomvine", "method": "table_build", "d": 20, "n": 0, "threads": 1, "seconds": 0.3866373599739745, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 10000, "threads": 1, "seconds": 1.5368865719647147, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 1.5310021719778888, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.42815547896316275, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 100000, "threads": 1, "seconds": 14.84974598599365, "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 14.955644550966099, "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 4.108403022983111, "label": "baseline"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 148 s", "label": "baseline"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 150 s", "label": "baseline"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 41 s", "label": "baseline"}
+{"impl": "machine", "method": "info", "cpu": "x86_64", "cpus": 16, "python": "3.12.3", "kernels": "avx2", "pyvinecopulib": "1.0.1", "label": "new"}
+{"impl": "atomvine", "method": "table_build", "d": 2, "n": 0, "threads": 1, "seconds": 0.007021180004812777, "label": "new"}
+{"impl": "atomvine", "method": "table_build", "d": 2, "n": 0, "threads": 16, "seconds": 0.004023676970973611, "label": "new"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0007884849910624325, "label": "new"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 16, "seconds": 0.0007201699772849679, "label": "new"}
+{"impl": "pv-tll", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0010442609782330692, "label": "new"}
+{"impl": "pv-parametric", "method": "bicop_simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.00684087403351441, "label": "new"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.006226282974239439, "label": "new"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 16, "seconds": 0.002084802952595055, "label": "new"}
+{"impl": "pv-tll", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.008440288016572595, "label": "new"}
+{"impl": "pv-parametric", "method": "bicop_simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.06819315697066486, "label": "new"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.06875568098621443, "label": "new"}
+{"impl": "atomvine", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.015433140972163528, "label": "new"}
+{"impl": "pv-tll", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.08324061002349481, "label": "new"}
+{"impl": "pv-parametric", "method": "bicop_simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.6922424440272152, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0006492139655165374, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0005880449898540974, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.00024835194926708937, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 10000, "threads": 16, "seconds": 0.0004465910024009645, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 16, "seconds": 0.0003481759922578931, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 16, "seconds": 0.0003361199633218348, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0015654740273021162, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0014017049688845873, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.0013550290022976696, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 10000, "threads": 16, "seconds": 0.001237201038748026, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 16, "seconds": 0.001230259018484503, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 16, "seconds": 0.0012151290429756045, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 10000, "threads": 1, "seconds": 0.006788928003516048, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.006649145972914994, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 1, "seconds": 0.006826707976870239, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 10000, "threads": 16, "seconds": 0.0016427809605374932, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 10000, "threads": 16, "seconds": 0.0016928989789448678, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 10000, "threads": 16, "seconds": 0.001561905024573207, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.006539782043546438, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.006225547986105084, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.0027441789861768484, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 100000, "threads": 16, "seconds": 0.0024741009692661464, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 16, "seconds": 0.0014162329607643187, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 16, "seconds": 0.0010656699887476861, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.00711865397170186, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.00646021100692451, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.007879799988586456, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 100000, "threads": 16, "seconds": 0.004442416015081108, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 16, "seconds": 0.002535527979489416, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 16, "seconds": 0.0032092800247482955, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 100000, "threads": 1, "seconds": 0.06626477604731917, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.06572673399932683, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 1, "seconds": 0.06679232703754678, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 100000, "threads": 16, "seconds": 0.012144409993197769, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 100000, "threads": 16, "seconds": 0.010857270972337574, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 100000, "threads": 16, "seconds": 0.011459746048785746, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.07739181799115613, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.06882487295661122, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.03308967099292204, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.02613127900986001, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.01817203895188868, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.010164607025217265, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.08265174302505329, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.07646843802649528, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.10084024100797251, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.02194474497810006, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.016053450002800673, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.04352153203217313, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.7051195059902966, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.6549303659703583, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 1, "seconds": 0.6891784769832157, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.26401265896856785, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.20932189997984096, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 2, "n": 1000000, "threads": 16, "seconds": 0.2701418549986556, "label": "new"}
+{"impl": "atomvine", "method": "table_build", "d": 5, "n": 0, "threads": 1, "seconds": 0.06353192497044802, "label": "new"}
+{"impl": "atomvine", "method": "table_build", "d": 5, "n": 0, "threads": 16, "seconds": 0.025339943007566035, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 10000, "threads": 1, "seconds": 0.010106459958478808, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.009884406055789441, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.005143404006958008, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 10000, "threads": 16, "seconds": 0.0024809300084598362, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 16, "seconds": 0.0023462920216843486, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 16, "seconds": 0.0014688210212625563, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 10000, "threads": 1, "seconds": 0.009044448030181229, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.008844826952554286, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.010356938000768423, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 10000, "threads": 16, "seconds": 0.0028532349970191717, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 16, "seconds": 0.002061782986856997, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 16, "seconds": 0.0021237750188447535, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 10000, "threads": 1, "seconds": 0.35572257702006027, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.35626165702706203, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.050462410028558224, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 10000, "threads": 16, "seconds": 0.10246649500913918, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 16, "seconds": 0.10099039098713547, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 16, "seconds": 0.008363177999854088, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 100000, "threads": 1, "seconds": 0.07475733599858359, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.07307087699882686, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.03423063596710563, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 100000, "threads": 16, "seconds": 0.01622103003319353, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 16, "seconds": 0.015580690989736468, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 16, "seconds": 0.009378539980389178, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 100000, "threads": 1, "seconds": 0.08785571600310504, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.0869065240258351, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.0983203899813816, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 100000, "threads": 16, "seconds": 0.013328198983799666, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 16, "seconds": 0.014796282979659736, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 16, "seconds": 0.01903407898498699, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 100000, "threads": 1, "seconds": 3.549836178019177, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 3.544698273006361, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.49972697300836444, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 100000, "threads": 16, "seconds": 1.0892040010076016, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 16, "seconds": 1.027733329043258, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 16, "seconds": 0.12646470702020451, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.7821832360350527, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.7356994609581307, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.3587212570128031, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 5, "n": 1000000, "threads": 16, "seconds": 0.2762032669852488, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 16, "seconds": 0.25152626098133624, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 16, "seconds": 0.1896869740448892, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.8852405659854412, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.9300256739952601, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 1.1040831729769707, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 1000000, "threads": 16, "seconds": 0.2997488229884766, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 16, "seconds": 0.29760794300818816, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 16, "seconds": 0.31491529097547755, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 1000000, "threads": 1, "seconds": 36.00103746895911, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 35.788176306989044, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 5.035958613967523, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 1000000, "threads": 16, "seconds": 10.813861520029604, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 16, "seconds": 10.894202750001568, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 16, "seconds": 1.6020480450242758, "label": "new"}
+{"impl": "atomvine", "method": "table_build", "d": 10, "n": 0, "threads": 1, "seconds": 0.24180091702146456, "label": "new"}
+{"impl": "atomvine", "method": "table_build", "d": 10, "n": 0, "threads": 16, "seconds": 0.10175484698265791, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 10000, "threads": 1, "seconds": 0.04714134702226147, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.047465607000049204, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.02631466102320701, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 10000, "threads": 16, "seconds": 0.011356343980878592, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 16, "seconds": 0.010727363987825811, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 16, "seconds": 0.007119585992768407, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 10000, "threads": 1, "seconds": 0.04600789799587801, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.04632246203254908, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.05326674599200487, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 10000, "threads": 16, "seconds": 0.00825221004197374, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 16, "seconds": 0.00794712599599734, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 16, "seconds": 0.012071794015355408, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 10000, "threads": 1, "seconds": 1.1885204160353169, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 1.18700583698228, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.2535209699999541, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 10000, "threads": 16, "seconds": 0.3234738089959137, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 16, "seconds": 0.3289227089844644, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 16, "seconds": 0.0918450360186398, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 100000, "threads": 1, "seconds": 0.3426542960223742, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.34002146701095626, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.17115062096854672, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 100000, "threads": 16, "seconds": 0.11975028400775045, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 16, "seconds": 0.1143985049566254, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 16, "seconds": 0.08439723297487944, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 100000, "threads": 1, "seconds": 0.44781603501178324, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.437864879029803, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.4978756600175984, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 100000, "threads": 16, "seconds": 0.12394436297472566, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 16, "seconds": 0.12255431100493297, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 16, "seconds": 0.13329380797222257, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 100000, "threads": 1, "seconds": 11.799944125988986, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 11.90813784103375, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 2.5011920299730264, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 100000, "threads": 16, "seconds": 3.613031098037027, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 16, "seconds": 3.6172890560119413, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 16, "seconds": 0.8005764639819972, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 1000000, "threads": 1, "seconds": 3.4631317980238236, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 3.4617508749943227, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 1.7574854080448858, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 10, "n": 1000000, "threads": 16, "seconds": 1.2984586450038478, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 16, "seconds": 1.2792451469576918, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 16, "seconds": 0.7306405859999359, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 1000000, "threads": 1, "seconds": 4.635697498044465, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 4.566334723029286, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 4.865750448021572, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 1000000, "threads": 16, "seconds": 1.5080577249755152, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 16, "seconds": 1.4911556800361723, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 16, "seconds": 1.7085485789575614, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 118 s", "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 119 s", "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 25.077827367000282, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 1000000, "threads": 16, "seconds": 36.91567815898452, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 16, "seconds": 36.58220850897487, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 16, "seconds": 8.005464298999868, "label": "new"}
+{"impl": "atomvine", "method": "table_build", "d": 20, "n": 0, "threads": 1, "seconds": 0.8313249700004235, "label": "new"}
+{"impl": "atomvine", "method": "table_build", "d": 20, "n": 0, "threads": 16, "seconds": 0.3111361469491385, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 10000, "threads": 1, "seconds": 0.1784386200015433, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.17677922901930287, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.10253485396970063, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 10000, "threads": 16, "seconds": 0.048813918023370206, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 16, "seconds": 0.07233145600184798, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 16, "seconds": 0.029183575010392815, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 10000, "threads": 1, "seconds": 0.20670139702269807, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.20703431696165353, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.23664629401173443, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 10000, "threads": 16, "seconds": 0.026789726980496198, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 16, "seconds": 0.02642494603060186, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 16, "seconds": 0.09417739498894662, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 10000, "threads": 1, "seconds": 4.682447366998531, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 4.6813016689848155, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.9953981399885379, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 10000, "threads": 16, "seconds": 1.4952326950151473, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 16, "seconds": 1.4291899090167135, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 16, "seconds": 0.30070505797630176, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 100000, "threads": 1, "seconds": 1.3956737889675424, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 1.3760439390316606, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 0.7605371850077063, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 100000, "threads": 16, "seconds": 0.6370806790073402, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 16, "seconds": 0.6287699839449488, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 16, "seconds": 0.40350252902135253, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 100000, "threads": 1, "seconds": 2.194320589012932, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 2.1875267879804596, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 2.433894229005091, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 100000, "threads": 16, "seconds": 0.6277258840273134, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 16, "seconds": 0.6310057879891247, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 16, "seconds": 0.7969858879805543, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 100000, "threads": 1, "seconds": 47.40423228801228, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 47.47700956999324, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 10.192175500968006, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 100000, "threads": 16, "seconds": 14.55871005001245, "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 16, "seconds": 14.641317618021276, "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 16, "seconds": 3.1285826740204357, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 1000000, "threads": 1, "seconds": 13.335672096000053, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": 13.807039082981646, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": 7.466182535979897, "label": "new"}
+{"impl": "atomvine", "method": "simulate", "d": 20, "n": 1000000, "threads": 16, "seconds": 5.21925459097838, "label": "new"}
+{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 16, "seconds": 5.270855523995124, "label": "new"}
+{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 16, "seconds": 3.474535426008515, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 1000000, "threads": 1, "seconds": 22.41210656199837, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": 22.590943013026845, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": 21.997199488978367, "label": "new"}
+{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 1000000, "threads": 16, "seconds": 7.109195374010596, "label": "new"}
+{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 16, "seconds": 6.972751401015557, "label": "new"}
+{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 16, "seconds": 7.686560983012896, "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 474 s", "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 475 s", "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 102 s", "label": "new"}
+{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 1000000, "threads": 16, "seconds": null, "skipped": "predicted 146 s", "label": "new"}
+{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 16, "seconds": null, "skipped": "predicted 146 s", "label": "new"}
+{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 16, "seconds": 31.786014356999658, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "core vs python reference (inverse)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "core vs python reference (rosenblatt)", "max_abs": 0.0, "label": "new"}
 {"impl": "atomvine", "method": "accuracy", "d": 2, "what": "rosenblatt(inverse(w)) - w", "max_abs": 1.6431300764452317e-14, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "inverse(rosenblatt(x)) - x (sample)", "max_abs": 1.741011848577223e-15, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "threads 1T vs 16T (inverse)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "threads 1T vs 16T (rosenblatt)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "threads 1T vs 16T (simulate)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "threads 1T vs 16T (sample)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "avx2 vs generic (inverse)", "max_abs": 2.3314683517128287e-15, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 2, "what": "avx2 vs generic (rosenblatt)", "max_abs": 8.881784197001252e-16, "label": "new"}
 {"impl": "atomvine", "method": "accuracy", "d": 2, "what": "hfunc1_exact(hinv1(p)) - p", "max_abs": 5.133460323492045e-11, "label": "new"}
-{"impl": "atomvine", "method": "table_build", "d": 5, "n": 0, "threads": 1, "seconds": 0.05350290099158883, "label": "new"}
-{"impl": "atomvine", "method": "table_build", "d": 5, "n": 0, "threads": 10, "seconds": 0.029879596084356308, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 10000, "threads": 1, "seconds": 0.009559790138155222, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.009227965958416462, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.003456957172602415, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 10000, "threads": 10, "seconds": 0.003981652902439237, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 10, "seconds": 0.0036716479808092117, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 10, "seconds": 0.0018291720189154148, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 10000, "threads": 1, "seconds": 0.006767038954421878, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.006606891984120011, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.007623319048434496, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 10000, "threads": 10, "seconds": 0.0020248000510036945, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 10, "seconds": 0.0018745081033557653, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 10, "seconds": 0.002248824108392, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 10000, "threads": 1, "seconds": 0.25413363007828593, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.25401555513963103, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 1, "seconds": 0.03670059097930789, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 10000, "threads": 10, "seconds": 0.05015027918852866, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 10000, "threads": 10, "seconds": 0.05036681401543319, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 10000, "threads": 10, "seconds": 0.007929005892947316, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 100000, "threads": 1, "seconds": 0.08808182016946375, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.0867565160151571, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.04582367488183081, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 100000, "threads": 10, "seconds": 0.023444032995030284, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 10, "seconds": 0.023580565117299557, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 10, "seconds": 0.010828108992427588, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 100000, "threads": 1, "seconds": 0.06638230103999376, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.06523950397968292, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.07406632113270462, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 100000, "threads": 10, "seconds": 0.017112097004428506, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 10, "seconds": 0.01673809695057571, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 10, "seconds": 0.019690495915710926, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 100000, "threads": 1, "seconds": 2.5386507071089, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 2.537416107021272, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 1, "seconds": 0.36682007391937077, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 100000, "threads": 10, "seconds": 0.5863229800015688, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 100000, "threads": 10, "seconds": 0.5688245589844882, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 100000, "threads": 10, "seconds": 0.08969493699260056, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.9126372970640659, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.8949483181349933, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 5, "n": 1000000, "threads": 10, "seconds": 0.2684532499406487, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 10, "seconds": 0.24080356094054878, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.6903755438979715, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.6791918578092009, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 0.7909351289272308, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 5, "n": 1000000, "threads": 10, "seconds": 0.20275950711220503, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 10, "seconds": 0.20021806913428009, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 10, "seconds": 0.23724141321144998, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 1000000, "threads": 1, "seconds": 25.145575982984155, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 25.140152567997575, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 1, "seconds": 3.715821879915893, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 5, "n": 1000000, "threads": 10, "seconds": 5.870887662051246, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 5, "n": 1000000, "threads": 10, "seconds": 5.848062392091379, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 5, "n": 1000000, "threads": 10, "seconds": 0.9292947449721396, "label": "new"}
-{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "core vs python reference (inverse)", "max_abs": 3.193556530334263e-13, "label": "new"}
-{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "rosenblatt(inverse(w)) - w", "max_abs": 6.087352844019733e-13, "label": "new"}
-{"impl": "atomvine", "method": "table_build", "d": 10, "n": 0, "threads": 1, "seconds": 0.21558879408985376, "label": "new"}
-{"impl": "atomvine", "method": "table_build", "d": 10, "n": 0, "threads": 10, "seconds": 0.12594132404774427, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 10000, "threads": 1, "seconds": 0.053852817974984646, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.054054166888818145, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.024912331020459533, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 10000, "threads": 10, "seconds": 0.020033516921103, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 10, "seconds": 0.022120547015219927, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 10, "seconds": 0.010569686070084572, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 10000, "threads": 1, "seconds": 0.034064686857163906, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.0337713819462806, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.03882945189252496, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 10000, "threads": 10, "seconds": 0.008253651903942227, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 10, "seconds": 0.007993639912456274, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 10, "seconds": 0.009913777001202106, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 10000, "threads": 1, "seconds": 0.8425000130664557, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.8434602771885693, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 1, "seconds": 0.1852465970441699, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 10000, "threads": 10, "seconds": 0.19677561591379344, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 10000, "threads": 10, "seconds": 0.19615351711399853, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 10000, "threads": 10, "seconds": 0.0385684110224247, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 100000, "threads": 1, "seconds": 0.41911442717537284, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.41798790683969855, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.18144497298635542, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 100000, "threads": 10, "seconds": 0.11975586507469416, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 10, "seconds": 0.12744333292357624, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 10, "seconds": 0.06071750121191144, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 100000, "threads": 1, "seconds": 0.3316065310500562, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.33023965801112354, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 0.3699035011231899, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 100000, "threads": 10, "seconds": 0.07798977103084326, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 10, "seconds": 0.07662801095284522, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 10, "seconds": 0.09718108992092311, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 100000, "threads": 1, "seconds": 8.401896839030087, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 8.388601777143776, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 1, "seconds": 1.8411706208717078, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 100000, "threads": 10, "seconds": 1.9517094129696488, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 100000, "threads": 10, "seconds": 1.937747186049819, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 100000, "threads": 10, "seconds": 0.4328835771884769, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 1000000, "threads": 1, "seconds": 4.192989786854014, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 4.148330610012636, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 10, "n": 1000000, "threads": 10, "seconds": 1.215259439079091, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 10, "seconds": 1.2035415170248598, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 1000000, "threads": 1, "seconds": 3.3794720789883286, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 3.359859624877572, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 3.70401619002223, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 10, "n": 1000000, "threads": 10, "seconds": 0.955784825142473, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 10, "seconds": 0.9137396379373968, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 10, "seconds": 1.0092168529517949, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 84 s", "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 84 s", "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 1, "seconds": 18.393523790873587, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 10, "n": 1000000, "threads": 10, "seconds": 19.538714844034985, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 10, "n": 1000000, "threads": 10, "seconds": 19.637826235964894, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 10, "n": 1000000, "threads": 10, "seconds": 4.534255767939612, "label": "new"}
-{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "core vs python reference (inverse)", "max_abs": 9.668932321460488e-13, "label": "new"}
-{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "rosenblatt(inverse(w)) - w", "max_abs": 1.825095630181295e-12, "label": "new"}
-{"impl": "atomvine", "method": "table_build", "d": 20, "n": 0, "threads": 1, "seconds": 1.0136370048858225, "label": "new"}
-{"impl": "atomvine", "method": "table_build", "d": 20, "n": 0, "threads": 10, "seconds": 0.5889719049446285, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 10000, "threads": 1, "seconds": 0.2118375061545521, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.21054157009348273, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.09674984007142484, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 10000, "threads": 10, "seconds": 0.07907506311312318, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 10, "seconds": 0.08237978490069509, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 10, "seconds": 0.0497048778925091, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 10000, "threads": 1, "seconds": 0.16730917990207672, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.157254870980978, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.17967411200515926, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 10000, "threads": 10, "seconds": 0.03845381806604564, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 10, "seconds": 0.04210928804241121, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 10, "seconds": 0.04355632793158293, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 10000, "threads": 1, "seconds": 3.333259329898283, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 3.3351448220200837, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 1, "seconds": 0.7253126639407128, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 10000, "threads": 10, "seconds": 0.7446937139611691, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 10000, "threads": 10, "seconds": 0.7413522540591657, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 10000, "threads": 10, "seconds": 0.1594163328409195, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 100000, "threads": 1, "seconds": 1.6156134030316025, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 1.6084882938303053, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 0.6962038250640035, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 100000, "threads": 10, "seconds": 0.5847044540569186, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 10, "seconds": 0.5451542928349227, "label": "new"}
-{"impl": "atomvine", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 10, "seconds": 0.2421952411532402, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 100000, "threads": 1, "seconds": 1.50494323996827, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 1.5013794330880046, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 1.6909270270261914, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 100000, "threads": 10, "seconds": 0.37713001715019345, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 10, "seconds": 0.38207066687755287, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 10, "seconds": 0.41334098507650197, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 100000, "threads": 1, "seconds": 33.22766322107054, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 31.813026993069798, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 1, "seconds": 7.1697922858875245, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 100000, "threads": 10, "seconds": 7.655166924931109, "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 100000, "threads": 10, "seconds": 7.709982596104965, "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 100000, "threads": 10, "seconds": 1.7150957309640944, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 1000000, "threads": 1, "seconds": 17.189386402023956, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": 17.176564533961937, "label": "new"}
-{"impl": "atomvine", "method": "simulate", "d": 20, "n": 1000000, "threads": 10, "seconds": 4.880895820911974, "label": "new"}
-{"impl": "atomvine", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 10, "seconds": 4.748575991950929, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 1000000, "threads": 1, "seconds": 14.96587110706605, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": 14.887650646967813, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": 16.00849428703077, "label": "new"}
-{"impl": "pv-tll", "method": "simulate", "d": 20, "n": 1000000, "threads": 10, "seconds": 4.014198187040165, "label": "new"}
-{"impl": "pv-tll", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 10, "seconds": 3.9718274550978094, "label": "new"}
-{"impl": "pv-tll", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 10, "seconds": 4.019465166842565, "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 332 s", "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 318 s", "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 1, "seconds": null, "skipped": "predicted 72 s", "label": "new"}
-{"impl": "pv-parametric", "method": "simulate", "d": 20, "n": 1000000, "threads": 10, "seconds": null, "skipped": "predicted 77 s", "label": "new"}
-{"impl": "pv-parametric", "method": "inverse_rosenblatt", "d": 20, "n": 1000000, "threads": 10, "seconds": null, "skipped": "predicted 77 s", "label": "new"}
-{"impl": "pv-parametric", "method": "rosenblatt", "d": 20, "n": 1000000, "threads": 10, "seconds": 16.883720600046217, "label": "new"}
-{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "core vs python reference (inverse)", "max_abs": 5.054845431118338e-12, "label": "new"}
-{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "rosenblatt(inverse(w)) - w", "max_abs": 4.924283203422419e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "core vs python reference (inverse)", "max_abs": 1.7774670624248756e-13, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "core vs python reference (rosenblatt)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "rosenblatt(inverse(w)) - w", "max_abs": 1.4350742816304773e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "inverse(rosenblatt(x)) - x (sample)", "max_abs": 4.075073611886637e-13, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "threads 1T vs 16T (inverse)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "threads 1T vs 16T (rosenblatt)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "threads 1T vs 16T (simulate)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "threads 1T vs 16T (sample)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "avx2 vs generic (inverse)", "max_abs": 2.2909452113140105e-13, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 5, "what": "avx2 vs generic (rosenblatt)", "max_abs": 1.2135847882177586e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "core vs python reference (inverse)", "max_abs": 1.0713097076120448e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "core vs python reference (rosenblatt)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "rosenblatt(inverse(w)) - w", "max_abs": 5.188072194073357e-13, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "inverse(rosenblatt(x)) - x (sample)", "max_abs": 5.135780689613512e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "threads 1T vs 16T (inverse)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "threads 1T vs 16T (rosenblatt)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "threads 1T vs 16T (simulate)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "threads 1T vs 16T (sample)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "avx2 vs generic (inverse)", "max_abs": 6.753486658794827e-13, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 10, "what": "avx2 vs generic (rosenblatt)", "max_abs": 1.9608425994022127e-11, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "core vs python reference (inverse)", "max_abs": 2.5753843502229756e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "core vs python reference (rosenblatt)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "rosenblatt(inverse(w)) - w", "max_abs": 3.144040583435981e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "inverse(rosenblatt(x)) - x (sample)", "max_abs": 9.620526597586831e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "threads 1T vs 16T (inverse)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "threads 1T vs 16T (rosenblatt)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "threads 1T vs 16T (simulate)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "threads 1T vs 16T (sample)", "max_abs": 0.0, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "avx2 vs generic (inverse)", "max_abs": 4.441669254617864e-12, "label": "new"}
+{"impl": "atomvine", "method": "accuracy", "d": 20, "what": "avx2 vs generic (rosenblatt)", "max_abs": 6.639988558987397e-11, "label": "new"}

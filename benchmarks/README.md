@@ -9,7 +9,7 @@ Everything the white paper reports comes from the scripts in this folder.
 | `tune_penalty.py` | The grid search that chose the default small-sample penalty, on copulas and seeds that the benchmark suite does not use. |
 | `report.py` | Turns the JSON lines into the paper's figures (`paper/figures/`) and LaTeX tables and macros (`paper/generated/`). |
 | `odd_shapes.py` | Bivariate accuracy (KL from the true copula) on Gaussian-mixture copulas with unusual shapes, for ATOMS8, sink4, TLL (constant and quadratic) and parametric families. |
-| `sampling.py` | CPU sampling timings (`simulate`, `inverse_rosenblatt`, `rosenblatt`, `Bicop.simulate`, h-table build) and accuracy against pyvinecopulib and the Python reference; writes JSON lines and renders markdown. |
+| `sampling.py` | CPU sampling timings (`simulate`, `inverse_rosenblatt`, `rosenblatt`, `Bicop.simulate`, h-table build; `--threads` for scaling), accuracy against pyvinecopulib and the Python reference, round trips, thread determinism and AVX2/portable-kernel agreement; writes JSON lines and renders markdown. |
 
 ```bash
 pip install ".[bench]"

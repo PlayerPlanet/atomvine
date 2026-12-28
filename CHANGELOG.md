@@ -26,12 +26,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Faster sampling. `Vinecop.inverse_rosenblatt`, `rosenblatt`, `simulate` and `sample` run a
   compiled step plan in C++ over row blocks, with AVX2 batch kernels for the table h-function,
   its inverse and the normal quantile, and take `num_threads` (0 = all cores). `Bicop.hfunc1`,
-  `hfunc2`, `hinv1`, `hinv2`, `simulate` and `sample` take `num_threads` (default 1). The
-  h-inverse starts from a per-column guide and a cubic inverse guess and polishes with two
-  Newton steps. Results agree with the previous path to about 1e-11 (see
+  `hfunc2`, `hinv1`, `hinv2`, `simulate` and `sample` take `num_threads` (default 1) and now
+  use the same batch table kernels (about 2.5–4× faster than the scalar per-row table path).
+  The h-inverse starts from a per-column guide and a cubic inverse guess, polishes with two
+  Newton steps, reads each lane's 8-column stencil with two vector loads instead of gathers,
+  and converts its running score with a vectorised normal CDF (~2e-16 absolute error). Plan
+  row blocks give each worker one large block (up to 131072 rows, bounded by 64 MiB of
+  scratch) and reuse uninitialised per-worker scratch, reducing table reloads by 20–30% in
+  large plans. Table construction writes 8-row chunks per copula direction so node-major
+  stores stay in cache (d = 20 with 16 threads: 0.387 s → 0.311 s vs the old all-thread
+  build). Results agree with the previous path to about 1e-11 (see
   `docs/design/fast-sampling.md`).
 - `benchmarks/sampling.py`: CPU sampling benchmark against pyvinecopulib, results in
-  `benchmarks/results/sampling.{jsonl,md}`.
+  `benchmarks/results/sampling.{jsonl,md}`. It reports `simulate`, both Rosenblatt transforms
+  and `Bicop.simulate` through n = 1e6, accepts `--threads` for thread scaling, and records
+  accuracy against the NumPy reference, round trips, thread-count determinism and AVX2 vs the
+  portable kernels.
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
