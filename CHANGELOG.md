@@ -33,6 +33,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tree, in `pair_copulas` order) and optionally the uniform inputs. Independent and truncated
   edges contribute zero rows. Currently uses the exact quadrature path for the h-functions and
   their gradients.
+- `Vinecop.logpdf_grad(u, num_threads=0, method="exact", wrt_theta=True)`: row log-densities,
+  gradients with respect to the uniform inputs and (exact path) the parameter gradient. The
+  new `method="table"` differentiates the tabulated h-functions analytically, giving the fast
+  O(E n) uniform-input gradient for HMC once the h-tables are built; independent and truncated
+  edges pass adjoints through identity h-functions.
+- Laplace approximation of the ATOMS8 parameter posterior: the fit retains the Newton Hessian
+  at the MAP (`Bicop.hessian`, `Bicop.nobs`), and `Bicop.laplace()` returns an
+  `atomvine.LaplacePosterior` with covariance/precision, marginal credible intervals,
+  posterior sampling, credible bands for any copula statistic (`band`, `logpdf_bands`).
+  `Bicop.log_normalizer_grad` and `Bicop.log_normalizer_hessian` expose the log-partition
+  derivatives. Hessian and sample size are preserved by `Bicop.to_dict()`/`from_dict()` when
+  available.
+- Optional Bayesian integrations with lazy imports: `atomvine.pymc` (PyTensor/PyMC Op wrapping
+  `Vinecop`/`Bicop` log-density and gradient, plus `vinecop_potential`) and
+  `atomvine.numpyro` (JAX-differentiable `vine_logpdf`/`copula_logpdf` custom-VJP primitive and
+  NumPyro factor helpers). Install with extras `atomvine[pymc]`, `atomvine[numpyro]` or
+  `atomvine[bayes]`.
+- Example `examples/bayesian/copula_regression.py` and its README: pseudo-observations of
+  pilot regression residuals fitted with an ATOMS8 vine and sampled with PyMC NUTS.
 - `Bicop(parameters)` without `log_normalizer` computes the normaliser.
 - Design note `docs/design/differentiable-cpu.md` on a gradient of the vine log-likelihood.
 - `FitControlsBicop(marginal_penalty=...)` (also on `FitControlsVinecop`): a multiplier on the

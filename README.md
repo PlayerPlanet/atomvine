@@ -81,26 +81,55 @@ b.hinv1(u[:, :2])
 b.to_dict()                 # JSON-serialisable; Bicop.from_dict reads it back
 ```
 
-### Gradients
+### Gradients, Laplace uncertainties and Bayesian models
 
-For HMC, Laplace approximations and other parameter-space inference,
 `Vinecop.loglik_grad` differentiates the vine log-likelihood by reverse mode through the
-pair-copula h-functions:
+pair-copula h-functions, and `Vinecop.logpdf_grad` gives the per-row density together with its
+gradients in the uniforms and (on the exact path) in the parameters:
 
 ```python
 lp, grad = vine.loglik_grad(u)                 # lp == vine.loglik(u)
 lp, grad, grad_u = vine.loglik_grad(u, wrt_data=True)
 
-grad[0][0]       # d lp / d parameters of vine.get_pair_copula(0, 0), shape (52,)
-grad_u           # d lp / d u, shape (n, d)
+lp_rows, grad_u, grad_theta = vine.logpdf_grad(u)
+lp_rows, grad_u = vine.logpdf_grad(u, method="table", wrt_theta=False)
 ```
 
-`grad` has one `(edges, 52)` array per tree, in the same edge order as `pair_copulas` and
-`get_pair_copula`; independent edges and trees above `trunc_lvl` have zero rows. The
-implementation currently uses the exact (quadrature) h-function gradients, so the reference
-path costs two exact h-gradient evaluations per point and edge that feeds a later tree. On the
-development machine `d = 5, n = 1000` takes about 1.3 s on one thread (0.4 s using parallel
-point blocks); a table-based reverse pass is planned for larger HMC workloads.
+`grad` and `grad_theta` have one `(edges, 52)` array per tree, in the same edge order as
+`pair_copulas` and `get_pair_copula`; independent edges and trees above `trunc_lvl` have zero
+rows. `method="exact"` uses adaptive quadrature for the h-functions and is the reference path
+for checking parameter gradients. `method="table"` evaluates and differentiates the tabulated
+h-functions (the same forward pass as `logpdf`), giving the exact gradient of the tabulated
+likelihood with O(E n) work once the tables are built; it is the fast path for HMC in the
+uniform inputs. `Bicop.logpdf_grad`, `hfunc1_grad` and `hfunc2_grad` provide the corresponding
+pair-level exact gradients.
+
+Fitted pair copulas retain the Newton Hessian at the MAP, so a Laplace approximation of the
+52-parameter posterior is available without bootstrapping:
+
+```python
+b = av.Bicop.from_data(av.to_pseudo_obs(u))
+post = b.laplace()                       # av.LaplacePosterior
+post.covariance, post.standard_error     # posterior covariance and marginal SDs
+lo, hi = post.credible_interval(0.95)    # marginal parameter credible intervals
+lo, hi = post.logpdf_bands(u_test, level=0.95, n_draws=1000)
+lo, hi = post.band(lambda c: c.loglik(u_test), n_draws=1000)
+```
+
+For probabilistic programming, optional integrations wrap the copula log-density and its
+uniform gradient with lazy imports (`pip install 'atomvine[pymc]'` or
+`'atomvine[numpyro]'`):
+
+```python
+from atomvine.pymc import vinecop_potential   # inside `with pm.Model():`
+vinecop_potential("copula", vine, u)          # u: n x d symbolic matrix of uniforms
+
+from atomvine.numpyro import vine_logpdf      # JAX-differentiable scalar log-density
+lp = vine_logpdf(vine, u)                     # works with jit, grad and NumPyro factors
+```
+
+See [`examples/bayesian/`](examples/bayesian/) for a copula-residual regression fitted with
+PyMC and the smoke tests in [`tests/test_bayes_ops.py`](tests/test_bayes_ops.py).
 
 ### Coming from pyvinecopulib
 
