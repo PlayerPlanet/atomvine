@@ -94,9 +94,10 @@ static_assert(CO >= 2 && CO <= 8, "unsupported stencil size");
 // Tables are stored node-major, structure of arrays: running node b holds H at all NC + 1
 // conditioning nodes, then g, then g'. Value m of entry (a, b) is at tix(a, b) + m * MS. The CO
 // columns of a Lagrange stencil are then contiguous for each stored quantity, which is what the
-// forward evaluation and the inverse's bisection read.
-constexpr std::size_t MS = static_cast<std::size_t>(NC + 1);  // stride between H, g and g'
-constexpr std::size_t NS = MS * TS;                           // stride between running nodes
+// forward evaluation and the inverse's bisection read. Columns are padded to 64 bytes
+// (HT_MS) so parallel row chunks do not share cache lines.
+constexpr int MS = HT_MS;  // stride between H, g and g'
+constexpr int NS = HT_NS;  // stride between running nodes
 inline std::size_t tix(int a, int b) {
     return static_cast<std::size_t>(b) * NS + static_cast<std::size_t>(a);
 }
@@ -265,7 +266,7 @@ void build_row(const DirCoef& C, int a, double* row, double* eta, double* deta) 
     for (int k = 0; k < NB * TS; ++k) row[k] *= inv;
 }
 
-constexpr std::size_t TABLE_SIZE = static_cast<std::size_t>(NC + 1) * NB * TS;
+constexpr std::size_t TABLE_SIZE = static_cast<std::size_t>(NB) * NS;
 
 /// Inverse guide of a table: for each conditioning node a and level j = 0..GK, the running
 /// position (in node units, fractional) where column a crosses p = j / GK, by linear
@@ -505,15 +506,20 @@ void PairCopula::prepare_many(const PairCopula* const* cops, std::size_t n, int 
         C[2 * i] = make_coef(todo[i]->theta_, 1);
         C[2 * i + 1] = make_coef(todo[i]->theta_, 2);
     }
-    // Chunks of grid rows: each row of the atom grid is read once per chunk for all copulas.
+    // Chunks of 8 grid rows (one 64-byte table line of conditioning columns): for each copula
+    // and direction build all rows of the chunk consecutively so the scattered node-major
+    // writes hit the same cache lines while they are hot, instead of sweeping all copulas
+    // between two rows of one table. The grid rows for a chunk stay in L2 across the copulas.
     constexpr int CH = 8;
     const int nchunks = (NC + 1 + CH - 1) / CH;
     parallel_for(nchunks, num_threads, [&](int k) {
         std::vector<double> eta(NR), deta(NB), row(static_cast<std::size_t>(NB) * TS);
-        for (int a = k * CH; a < std::min(NC + 1, (k + 1) * CH); ++a)
-            for (std::size_t i = 0; i < todo.size(); ++i) {
-                build_row_into(C[2 * i], a, T[i]->h1.data(), row.data(), eta.data(), deta.data());
-                build_row_into(C[2 * i + 1], a, T[i]->h2.data(), row.data(), eta.data(), deta.data());
+        for (std::size_t i = 0; i < todo.size(); ++i)
+            for (int dir = 0; dir < 2; ++dir) {
+                double* table = dir == 0 ? T[i]->h1.data() : T[i]->h2.data();
+                const DirCoef& coef = C[2 * i + dir];
+                for (int a = k * CH; a < std::min(NC + 1, (k + 1) * CH); ++a)
+                    build_row_into(coef, a, table, row.data(), eta.data(), deta.data());
             }
     });
     parallel_for(static_cast<int>(2 * todo.size()), num_threads, [&](int k) {
@@ -596,6 +602,9 @@ void PairCopula::hfunc1_z_batch(const double* u, const double* v, const double* 
     }
     (void)u;
     detail::table_kernels().eval(tables().h1.data(), zu, zv, v, out, n);
+}
+void PairCopula::score_batch(const double* u, double* z, std::size_t n) {
+    detail::table_kernels().score(u, z, n);
 }
 void PairCopula::hfunc2_z_batch(const double* u, const double* v, const double* zu, const double* zv,
                                 double* out, std::size_t n) const {
@@ -748,19 +757,21 @@ double table_inverse(const std::vector<double>& T, double zc, double p) {
 
 double PairCopula::hfunc1_z(double u, double v, double zu, double zv) const {
     if (indep_) return std::clamp(v, 0.0, 1.0);
-    return table_eval(tables().h1, zu, zv, v);
+    (void)u;
+    return table_eval_z(tables().h1.data(), zu, zv, v);
 }
 double PairCopula::hfunc2_z(double u, double v, double zu, double zv) const {
     if (indep_) return std::clamp(u, 0.0, 1.0);
-    return table_eval(tables().h2, zv, zu, u);
+    (void)v;
+    return table_eval_z(tables().h2.data(), zv, zu, u);
 }
 double PairCopula::hfunc1(double u, double v) const {
     if (indep_) return std::clamp(v, 0.0, 1.0);
-    return table_eval(tables().h1, norm_quantile(u), norm_quantile(v), v);
+    return table_eval_z(tables().h1.data(), norm_quantile(u), norm_quantile(v), v);
 }
 double PairCopula::hfunc2(double u, double v) const {
     if (indep_) return std::clamp(u, 0.0, 1.0);
-    return table_eval(tables().h2, norm_quantile(v), norm_quantile(u), u);
+    return table_eval_z(tables().h2.data(), norm_quantile(v), norm_quantile(u), u);
 }
 double PairCopula::hinv1_z(double zu, double p, double* zv) const {
     if (indep_) {
@@ -803,7 +814,7 @@ const PairCopula::CdfTable& PairCopula::cdf_table() const {
     const double* T = tables().h1.data();
     const double tail = Grid::get().tail;
     auto C = std::make_shared<CdfTable>();
-    C->c.assign(static_cast<std::size_t>(NC + 1) * NB * TS, 0.0);
+    C->c.assign(TABLE_SIZE, 0.0);
     std::vector<double> phi(NC + 1);
     // Integrate in the grid position p: dr = (dz / dp) dp.
     for (int a = 0; a <= NC; ++a) phi[a] = norm_pdf(cmap().node(a)) * cmap().dzdp(a);

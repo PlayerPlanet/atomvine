@@ -5,9 +5,10 @@
 //
 // Each lane follows the scalar fast path: Lagrange stencil in the conditioning score, guide
 // estimate of the node interval, a branch-free choice among the three intervals around it,
-// one quintic for the panel, a cubic starting point and two Newton steps. Table reads are
-// gathers. A lane whose bracket or convergence check fails, or that lies beyond the clip, is
-// redone by the scalar code, so the results are those of the scalar path up to rounding.
+// one quintic for the panel, a cubic starting point and two Newton steps. Each lane reads its
+// contiguous 8-column stencil with two vector loads (faster than gathers for this layout).
+// A lane whose bracket or convergence check fails, or that lies beyond the clip, is redone by
+// the scalar code, so the results are those of the scalar path up to rounding.
 #include <immintrin.h>
 
 #include <atomvine/pair.hpp>
@@ -20,8 +21,8 @@ namespace atomvine::detail {
 namespace {
 
 constexpr int NC = HT_COND, NT = HT_RUN, CO = HT_CORDER, GK = HT_GUIDE;
-constexpr int MS = NC + 1;  // stride between H, g and g' (as hfunc.cpp)
-constexpr int NS = 3 * MS;  // stride between running nodes
+constexpr int MS = HT_MS;  // stride between H, g and g' (as hfunc.cpp)
+constexpr int NS = HT_NS;  // stride between running nodes
 constexpr double DS = 2.0 * ZCLIP / NT;
 // The vector code is written for the default table: an 8-point stencil on a uniform
 // conditioning grid and quintic interpolation in the running score. Other builds use the
@@ -50,8 +51,10 @@ inline __m128i iclamp(__m128i x, int lo, int hi) {
 }
 
 struct Stencil4 {
-    __m128i a0;    // first conditioning node of each lane's stencil
-    __m256d w[8];  // Lagrange weights
+    __m128i a0;       // first conditioning node of each lane's stencil
+    __m256d w[8];     // Lagrange weights (vector across lanes; also used by the guide)
+    double wl[4][8];  // the same weights per lane, for contiguous stencil loads in node4
+    int a0s[4];       // S.a0 per lane
 };
 
 inline Stencil4 stencil4(__m256d zc) {
@@ -66,23 +69,37 @@ inline Stencil4 stencil4(__m256d zc) {
     pre[0] = suf[8] = _mm256_set1_pd(1.0);
     for (int k = 0; k < 8; ++k) pre[k + 1] = _mm256_mul_pd(pre[k], _mm256_sub_pd(t, _mm256_set1_pd(k)));
     for (int k = 7; k >= 0; --k) suf[k] = _mm256_mul_pd(suf[k + 1], _mm256_sub_pd(t, _mm256_set1_pd(k)));
-    for (int k = 0; k < 8; ++k)
+    alignas(32) double wt[8][4];
+    for (int k = 0; k < 8; ++k) {
         S.w[k] = _mm256_mul_pd(_mm256_mul_pd(pre[k], suf[k + 1]), _mm256_set1_pd(INV_DEN.v[k]));
+        _mm256_store_pd(wt[k], S.w[k]);
+    }
+    for (int l = 0; l < 4; ++l)
+        for (int k = 0; k < 8; ++k) S.wl[l][k] = wt[k][l];
+    alignas(16) int a0v[4];
+    _mm_store_si128(reinterpret_cast<__m128i*>(a0v), S.a0);
+    for (int l = 0; l < 4; ++l) S.a0s[l] = a0v[l];
     return S;
 }
 
 /// Stencil-combined value of the table quantity at T (H, or g / g' with T offset by MS / 2 MS) at
 /// running node `node` of each lane.
 inline __m256d node4(const double* T, const Stencil4& S, __m128i node) {
-    const __m128i base = _mm_add_epi32(_mm_mullo_epi32(node, _mm_set1_epi32(NS)), S.a0);
-    __m256d acc0 = _mm256_setzero_pd(), acc1 = _mm256_setzero_pd();
-    for (int k = 0; k < 8; k += 2) {
-        acc0 =
-            _mm256_fmadd_pd(S.w[k], _mm256_i32gather_pd(T, _mm_add_epi32(base, _mm_set1_epi32(k)), 8), acc0);
-        acc1 = _mm256_fmadd_pd(S.w[k + 1],
-                               _mm256_i32gather_pd(T, _mm_add_epi32(base, _mm_set1_epi32(k + 1)), 8), acc1);
+    alignas(16) int ns[4];
+    _mm_store_si128(reinterpret_cast<__m128i*>(ns), node);
+    alignas(32) double vals[4];
+    for (int l = 0; l < 4; ++l) {
+        const double* base = T + static_cast<std::size_t>(ns[l]) * NS + S.a0s[l];
+        const __m256d v0 = _mm256_loadu_pd(base);
+        const __m256d v1 = _mm256_loadu_pd(base + 4);
+        const __m256d w0 = _mm256_loadu_pd(S.wl[l]);
+        const __m256d w1 = _mm256_loadu_pd(S.wl[l] + 4);
+        const __m256d p = _mm256_fmadd_pd(v1, w1, _mm256_mul_pd(v0, w0));
+        __m128d lo = _mm256_castpd256_pd128(p);
+        lo = _mm_add_pd(lo, _mm256_extractf128_pd(p, 1));
+        vals[l] = _mm_cvtsd_f64(_mm_add_sd(lo, _mm_unpackhi_pd(lo, lo)));
     }
-    return _mm256_add_pd(acc0, acc1);
+    return _mm256_load_pd(vals);
 }
 
 /// Quintic in the panel-local t from combined node values (as panel_poly in hfunc.cpp).
@@ -159,6 +176,94 @@ inline __m256d horner(const double (&c)[N], __m256d x) {
     return v;
 }
 
+// exp(x) with a double-precision range reduction and degree-13 Taylor polynomial (~1e-16
+// relative error on [-700, 700]). The fit kernels' vexp4 (1e-13) is not accurate enough for
+// the normal CDF of an h-inverse result, which feeds later conditional distributions.
+inline __m256d vexp_acc(__m256d x) {
+    x = _mm256_max_pd(_mm256_set1_pd(-700.0), _mm256_min_pd(_mm256_set1_pd(700.0), x));
+    const __m256d nf = _mm256_round_pd(_mm256_mul_pd(x, _mm256_set1_pd(1.4426950408889634074)),
+                                        _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+    __m256d r = _mm256_fnmadd_pd(nf, _mm256_set1_pd(0.693147180369123816490), x);
+    r = _mm256_fnmadd_pd(nf, _mm256_set1_pd(1.90821492927058770002e-10), r);
+    __m256d p = _mm256_set1_pd(1.0 / 6227020800.0);  // 1 / 13!
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 479001600.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 39916800.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 3628800.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 362880.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 40320.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 5040.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 720.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 120.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 24.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0 / 6.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(0.5));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0));
+    p = _mm256_fmadd_pd(p, r, _mm256_set1_pd(1.0));
+    const __m128i ni = _mm256_cvtpd_epi32(nf);
+    const __m256i eb = _mm256_slli_epi64(
+        _mm256_add_epi64(_mm256_cvtepi32_epi64(ni), _mm256_set1_epi64x(1023)), 52);
+    return _mm256_mul_pd(p, _mm256_castsi256_pd(eb));
+}
+
+// Cephes's double-precision rational approximations of erf (|x| < 1) and erfc (|x| < 8),
+// coefficients highest degree first. In the h-table range |z| <= ZCLIP = 3.5, so
+// |z| / sqrt(2) <= 2.48 and the |x| >= 8 branch of erfc is never needed.
+constexpr double ERF_T[5] = {9.60497373987051638749e0, 9.00260197203842689217e1,
+                             2.23200534594684319226e3, 7.00332514112805075473e3,
+                             5.55923013010394962768e4};
+constexpr double ERF_U[6] = {1.0,
+                             3.35617141647503099647e1,
+                             5.21357949780152679795e2,
+                             4.59432382970980127987e3,
+                             2.26290000613890934246e4,
+                             4.92673942608635921086e4};
+constexpr double ERFC_P[9] = {2.46196981473530512524e-10,
+                              5.64189564831068821977e-1,
+                              7.46321056442269912687e0,
+                              4.86371970985681366614e1,
+                              1.96520832956077098242e2,
+                              5.26445194995477358631e2,
+                              9.34528527171957607540e2,
+                              1.02755188689515710272e3,
+                              5.57535335369399327526e2};
+constexpr double ERFC_Q[9] = {1.0,
+                              1.32281951154744992508e1,
+                              8.67072140885989742329e1,
+                              3.54937778887819891062e2,
+                              9.75708501743205489753e2,
+                              1.82390916687909736289e3,
+                              2.24633760818710981792e3,
+                              1.65666309194161350182e3,
+                              5.57535340817727675546e2};
+
+template <int N>
+inline __m256d horner_desc(const double (&c)[N], __m256d x) {
+    __m256d v = _mm256_set1_pd(c[0]);
+    for (int k = 1; k < N; ++k) v = _mm256_fmadd_pd(v, x, _mm256_set1_pd(c[k]));
+    return v;
+}
+
+// Phi(z) for four lanes, matching 0.5 * erfc(-z / sqrt(2)) to ~2e-16 absolute (~3e-15
+// relative near the clip ends).
+inline __m256d vnorm_cdf4(__m256d z) {
+    const __m256d zero = _mm256_setzero_pd(), one = _mm256_set1_pd(1.0),
+                  half = _mm256_set1_pd(0.5);
+    const __m256d az = _mm256_andnot_pd(_mm256_set1_pd(-0.0), z);
+    const __m256d a = _mm256_mul_pd(az, _mm256_set1_pd(0.707106781186547524400844362104849039));
+    const __m256d a2 = _mm256_mul_pd(a, a);
+    const __m256d erfv = _mm256_mul_pd(_mm256_mul_pd(a, horner_desc(ERF_T, a2)),
+                                       _mm256_div_pd(one, horner_desc(ERF_U, a2)));
+    const __m256d erfcv = _mm256_mul_pd(
+        vexp_acc(_mm256_sub_pd(zero, a2)),
+        _mm256_div_pd(horner_desc(ERFC_P, a), horner_desc(ERFC_Q, a)));
+    const __m256d small = _mm256_cmp_pd(a, one, _CMP_LT_OQ);
+    const __m256d phi_pos = _mm256_blendv_pd(
+        _mm256_sub_pd(one, _mm256_mul_pd(half, erfcv)), _mm256_fmadd_pd(half, erfv, half), small);
+    const __m256d phi_neg = _mm256_blendv_pd(
+        _mm256_mul_pd(half, erfcv), _mm256_fnmadd_pd(half, erfv, half), small);
+    return _mm256_blendv_pd(phi_pos, phi_neg, _mm256_cmp_pd(z, zero, _CMP_LT_OQ));
+}
+
 // Wichura (1988), Algorithm AS 241 (PPND16): rational approximations of the normal quantile,
 // relative accuracy about 1e-16. Coefficients in increasing powers.
 constexpr double AS_A[8] = {3.3871328727963666080e0,  1.3314166789178437745e+2, 1.9715909503065514427e+3,
@@ -211,8 +316,6 @@ void score_avx2(const double* u, double* z, std::size_t n) {
     }
     for (; i < n; ++i) z[i] = std::fmin(std::fmax(norm_quantile(u[i]), -ZCLIP), ZCLIP);
 }
-
-inline double norm_cdf1(double x) { return 0.5 * std::erfc(-x / std::sqrt(2.0)); }
 
 void table_inverse_avx2(const double* T, const float* guide, const double* zc, const double* p, double* u,
                         double* z, std::size_t n) {
@@ -279,12 +382,14 @@ void table_inverse_avx2(const double* T, const float* guide, const double* zc, c
             const __m256d x = _mm256_fmadd_pd(_mm256_add_pd(_mm256_cvtepi32_pd(lo), t), _mm256_set1_pd(DS),
                                               _mm256_set1_pd(-ZCLIP));
             alignas(32) double xs[4];
+            alignas(32) double us[4];
             _mm256_store_pd(xs, x);
+            _mm256_store_pd(us, vnorm_cdf4(x));
             const int okm = _mm256_movemask_pd(ok);
             for (int l = 0; l < 4; ++l) {
                 if (okm >> l & 1) {
                     z[i + l] = xs[l];
-                    u[i + l] = norm_cdf1(xs[l]);
+                    u[i + l] = us[l];
                 } else {
                     u[i + l] = table_inverse_z(T, guide, zc[i + l], p[i + l], &z[i + l]);
                 }

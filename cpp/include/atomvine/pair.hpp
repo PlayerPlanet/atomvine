@@ -12,7 +12,9 @@
 
 #include <atomic>
 #include <cstddef>
+#include <limits>
 #include <memory>
+#include <new>
 #include <vector>
 
 namespace atomvine {
@@ -51,6 +53,10 @@ inline constexpr int HT_CORDER = ATOMVINE_HT_CORDER;
 inline constexpr double HT_CRATIO = ATOMVINE_HT_CRATIO;
 inline constexpr double ZCLIP = 3.5;
 inline constexpr int HT_GUIDE = 64;  // levels of the h-inverse's starting guide (see hfunc.cpp)
+// h-table storage stride: HT_COND + 1 columns padded to a 64-byte (8 double) boundary so a
+// row chunk written by one thread never shares a cache line with another thread's chunk.
+inline constexpr int HT_MS = (HT_COND + 1 + 7) / 8 * 8;
+inline constexpr int HT_NS = HT_MS * 3;  // H, g and g' triples per running node
 inline constexpr double RIDGE = 1e-6;
 inline constexpr double BQ = 6.0;  // quadrature on z in [-BQ, BQ]
 
@@ -96,6 +102,35 @@ struct FitOptions {
     /// values under exactly uniform margins.
     bool uniform_marginal_targets = false;
 };
+
+/// 64-byte aligned allocator for the h-tables (so parallel row chunks never false-share
+/// cache lines). Uses C++17 aligned new/delete, portable across compilers.
+template <class T, std::size_t Align>
+struct AlignedAllocator {
+    using value_type = T;
+    AlignedAllocator() noexcept = default;
+    template <class U>
+    AlignedAllocator(const AlignedAllocator<U, Align>&) noexcept {}
+    T* allocate(std::size_t n) {
+        if (n > std::numeric_limits<std::size_t>::max() / sizeof(T)) throw std::bad_alloc();
+        return static_cast<T*>(::operator new(n * sizeof(T), std::align_val_t(Align)));
+    }
+    void deallocate(T* p, std::size_t) noexcept { ::operator delete(p, std::align_val_t(Align)); }
+    template <class U>
+    struct rebind {
+        using other = AlignedAllocator<U, Align>;
+    };
+    template <class U>
+    bool operator==(const AlignedAllocator<U, Align>&) const noexcept {
+        return true;
+    }
+    template <class U>
+    bool operator!=(const AlignedAllocator<U, Align>&) const noexcept {
+        return false;
+    }
+};
+template <class T, std::size_t Align>
+using AlignedVector = std::vector<T, AlignedAllocator<T, Align>>;
 
 class PairCopula {
    public:
@@ -146,6 +181,9 @@ class PairCopula {
                         std::size_t n) const;
     void hfunc2_z_batch(const double* u, const double* v, const double* zu, const double* zv, double* out,
                         std::size_t n) const;
+    /// Clamped normal scores z[i] = clamp(norm_quantile(u[i]), -ZCLIP, ZCLIP) over n points
+    /// (vectorised where available; equal to the scalar expression up to rounding).
+    static void score_batch(const double* u, double* z, std::size_t n);
     /// Inverse of hfunc1 in v: returns v with hfunc1(u, v) = p.
     double hinv1(double u, double p) const;
     /// Inverse of hfunc2 in u: returns u with hfunc2(u, v) = p.
@@ -200,15 +238,16 @@ class PairCopula {
         // For each direction, (HT_COND + 1) x (HT_RUN + 1) triples (h, dh/ds, d^2h/ds^2): the
         // normalised conditional CDF and its first two derivatives in the running normal score
         // s, at conditioning score node a and running node b. h1: h(v | u); h2: h(u | v).
-        // Stored node-major as structure of arrays (see tix in hfunc.cpp).
-        std::vector<double> h1, h2;
+        // Stored node-major as structure of arrays (see tix in hfunc.cpp), columns padded to
+        // a 64-byte boundary (HT_MS / HT_NS).
+        AlignedVector<double, 64> h1, h2;
         // Inverse guides (see hfunc.cpp): where each column crosses p = j / 64, j = 0..64.
         std::vector<float> g1, g2;
     };
     struct CdfTable {
         // (HT_COND + 1) x (HT_RUN + 1) triples (C, dC/ds, d^2C/ds^2), with
         // C = int_{-inf}^{z_a} h(s_b | r) phi(r) dr.
-        std::vector<double> c;
+        AlignedVector<double, 64> c;
     };
 
    private:
