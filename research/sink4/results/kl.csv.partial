@@ -1,0 +1,4 @@
+case,n,seed,method,kl,nonfinite,fit_s,edf,iterations,sweeps,margin_error,grad_inf,penalty,passes
+gaussian,1000,0,atoms8,0.00956598643456104,0,0.01945339993108064,18.157584424331905,,,,,,
+gaussian,1000,0,tll,0.011111382039943175,0,0.017439300077967346,,,,,,,
+# !!! MISSING everything after line 3 (only lines 1-3 shown; the file had 92181 bytes)

@@ -1,0 +1,41 @@
+impl               n function  thr   median ms    min ms
+sink4_cpp       1000      fit    1       4.219     4.204
+sink4_cpp       1000 fit_auto    1      41.841    41.814
+sink4_cpp       1000      fit   16       4.172     4.124
+sink4_cpp       1000 fit_auto   16      16.559    16.337
+sink4_numpy     1000      fit    1      23.778    23.745
+sink4_numpy     1000 fit_auto    1     234.264   233.632
+sink4_cpp      10000      fit    1       4.834     4.831
+sink4_cpp      10000 fit_auto    1      48.105    48.092
+sink4_cpp      10000      fit   16       4.960     4.899
+sink4_cpp      10000 fit_auto   16      20.010    19.968
+sink4_numpy    10000      fit    1      27.946    27.843
+sink4_numpy    10000 fit_auto    1     278.797   278.671
+sink4_cpp     100000      fit    1       6.327     6.303
+sink4_cpp     100000 fit_auto    1      48.440    48.416
+sink4_cpp     100000      fit   16       6.611     6.570
+sink4_cpp     100000 fit_auto   16      18.294    17.441
+sink4_numpy   100000      fit    1      31.753    31.650
+sink4_numpy   100000 fit_auto    1     273.282   273.142
+sink4_cpp     100000      pdf    1       0.441     0.439
+sink4_cpp     100000      pdf   16       0.273     0.261
+sink4_numpy   100000      pdf    1       9.796     9.784
+sink4_cpp     100000   logpdf    1       1.132     1.131
+sink4_cpp     100000   logpdf   16       0.359     0.354
+sink4_numpy   100000   logpdf    1      10.023    10.014
+sink4_cpp     100000   hfunc1    1       0.518     0.517
+sink4_cpp     100000   hfunc1   16       0.276     0.266
+sink4_numpy   100000   hfunc1    1      11.152    11.149
+sink4_cpp     100000   hfunc2    1       0.520     0.518
+sink4_cpp     100000   hfunc2   16       0.276     0.265
+sink4_numpy   100000   hfunc2    1      11.338    11.155
+sink4_cpp     100000    hinv1    1       2.273     2.272
+sink4_cpp     100000    hinv1   16       0.652     0.551
+sink4_numpy   100000    hinv1    1      54.342    54.165
+sink4_cpp     100000    hinv2    1       2.274     2.273
+sink4_cpp     100000    hinv2   16       0.652     0.648
+sink4_numpy   100000    hinv2    1      54.818    54.420
+
+real	0m6.847s
+user	0m7.676s
+sys	0m0.385s
