@@ -9,6 +9,7 @@ Everything the white paper reports comes from the scripts in this folder.
 | `tune_penalty.py` | The grid search that chose the default small-sample penalty, on copulas and seeds that the benchmark suite does not use. |
 | `report.py` | Turns the JSON lines into the paper's figures (`paper/figures/`) and LaTeX tables and macros (`paper/generated/`). |
 | `odd_shapes.py` | Bivariate accuracy (KL from the true copula) on Gaussian-mixture copulas with unusual shapes, for ATOMS8, sink4, TLL (constant and quadratic) and parametric families. |
+| `structure_search.py` | Random-search structure learning (`select_structure` with the DA-MCS confidence set) against Dissmann on synthetic copulas across `(d, n, M, threads)`: wall time, held-out log-likelihood, MCS size and Dissmann-in-MCS rate. |
 
 ```bash
 pip install ".[bench]"
@@ -20,6 +21,9 @@ python benchmarks/odd_shapes.py --methods sink4,sink4-auto \
     --out benchmarks/results/odd_shapes_sink4.jsonl
 python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes.jsonl \
     benchmarks/results/odd_shapes_sink4.jsonl
+python benchmarks/structure_search.py --threads 4 \
+    --out benchmarks/results/structure_search.jsonl
+python benchmarks/structure_search.py --report benchmarks/results/structure_search.jsonl
 ```
 
 `run.py --quick` runs a small grid in a few minutes to check the harness.
