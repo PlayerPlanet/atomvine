@@ -180,3 +180,31 @@ def test_render_report_reads_all_suites(tmp_path):
     assert "Pair-level evaluation timings" in text
     assert "structure=fixed" in text
     assert "Vine-level evaluation timings" in text
+
+
+def test_paper_run_machine_metadata_and_tll_variants():
+    pytest.importorskip("pyvinecopulib")
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("paper_run", BENCH / "run.py")
+    paper_run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(paper_run)
+    meta = paper_run.machine("unit-test")
+    assert meta["label"] == "unit-test"
+    assert meta["pyvinecopulib"] == "1.0.1"
+    assert meta["pyvinecopulib_file"]
+    assert "loadavg_start" in meta and meta["loadavg_start"] is not None
+
+    import tll_variants
+
+    assert set(tll_variants.VARIANTS) == {
+        "tll-constant",
+        "tll-linear",
+        "tll-quadratic",
+        "tll-constant-g15",
+        "tll-quadratic-g15",
+        "tll-constant-g60",
+        "tll-quadratic-g60",
+    }
+    assert tll_variants.VARIANTS["tll-linear"] == ("linear", 30)
+    assert tll_variants.VARIANTS["tll-quadratic-g60"] == ("quadratic", 60)

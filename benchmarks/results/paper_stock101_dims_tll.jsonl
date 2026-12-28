@@ -1,0 +1,2 @@
+{"key": "dims|25|pv-tll|10", "suite": "dims", "d": 25, "n": 10000, "method": "pv-tll", "threads": 10, "fit_s": 8.516450438008178, "test_ll": 4.321782906264799, "truth_ll": 5.349273631802721}
+{"key": "dims|50|pv-tll|10", "suite": "dims", "d": 50, "n": 10000, "method": "pv-tll", "threads": 10, "fit_s": 40.77683938900009, "test_ll": 3.708284348774452, "truth_ll": 10.959396882013202}

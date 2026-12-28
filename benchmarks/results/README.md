@@ -5,6 +5,15 @@
   on atomvine 0.1.0, at commit `14681de` and later.
 - `results.machine.json` describes the machine: an Intel Core Ultra 5 225 (10 cores, AVX2),
   Linux, Python 3.12.3, pyvinecopulib 1.0.1.
+- `paper_pr816.jsonl`, `paper_pr816.machine.json`, `paper_pr816_report.txt`,
+  `paper_pr816_comparison.md` and `paper_pr816_macros.txt` are the rerun of the paper suite
+  against vinecopulib PR #816 (head `61ac552d0a9495c9b37cd55392970b88b324a53d`, pyvinecopulib
+  1.0.1 wrapper) on an i5-12600K shared host. `paper_pr816.jsonl` holds the `atomvine` and
+  optimized-`pv-tll` rows for pair/vine/dims/threads/kernels; parametric rows were not rerun
+  and remain in `results.jsonl`. `paper_stock101_*` are on-machine stock `pyvinecopulib==1.0.1`
+  controls (official wheel for full pair, quick vine and dims; full vine when completed), and
+  `tll_variants_{stock,pr816,base_433c4b1}.jsonl` check all TLL variants and timings.
+  Rebuild the report with `python benchmarks/pr816_report.py`.
 - `gpu_backend.jsonl` and `gpu_backend_report.txt` contain the CUDA/torch benchmark written by
   `python benchmarks/gpu_backend.py --out benchmarks/results/gpu_backend.jsonl` and its report
   (`--report`). They were measured on an RTX 3080 / i5-12600K host with torch 2.14.1+cu130,
@@ -48,7 +57,8 @@
   processes were sharing the host during the run, so absolute timings are inflated and noisy;
   use them for ratios with care. The JSONL holds one meta row plus rows for `shapes` (648),
   `pair-eval` (288), `vine-fixed` (270) and `vine-eval` (40). `suite_v2.py --report` rebuilds the
-  report from the JSONL alone.
+  report from the JSONL alone. `suite_v2_pr816.jsonl` / `suite_v2_pr816_report.txt` repeat the
+  same command with the PR #816 pyvinecopulib build (same grid; 1247 data rows + meta).
 - `vine_odd_shapes.jsonl` and `vine_odd_shapes_report.txt` are the 8-d odd-shape D-vine
   comparison (`benchmarks/vine_odd_shapes.py`), and `sink4_rank_step.jsonl` with its report are
   the re-rank/rank-step measurements.
@@ -96,7 +106,9 @@ left out of its mean.
   log-likelihood MST, pyvinecopulib `tree_criterion`, default tau). The pair-family criterion is
   AIC for every method in this results file.
 - The suite includes `tll` constant, quadratic, and grid sizes 15/60, plus one-/two-parameter
-  parametric families fitted with `itau`. The optimised-kernel TLL fork is not available here.
+  parametric families fitted with `itau`. `suite_v2.jsonl` is the original stock-pyvinecopulib
+  run; `suite_v2_pr816.jsonl` is the same grid/settings rerun against vinecopulib PR #816
+  (TLL fit speed-ups up to ~123x on odd shapes with identical KL; see its report).
 - Unusual shapes now include Mixture I--III from arXiv:1603.04229 next to the six original
   Gaussian mixtures.
 - Still to do for issue #16: the paper's experiments, tables/figures (`paper/generated/`),

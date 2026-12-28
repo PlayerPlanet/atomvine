@@ -1,0 +1,17 @@
+{
+  "host": "whenever",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12600K",
+  "cores": 16,
+  "python": "3.12.3",
+  "python_executable": "/tmp/boats/b3ec6633e/external/pr816/venv-pr816/bin/python",
+  "atomvine": "0.1.0",
+  "pyvinecopulib": "1.0.1",
+  "pyvinecopulib_file": "/tmp/boats/b3ec6633e/external/pr816/pv-pr816/src/pyvinecopulib/__init__.py",
+  "kernels": "avx2",
+  "label": "pr816-61ac552",
+  "loadavg_start": [
+    7.00244140625,
+    12.38671875,
+    11.82470703125
+  ]
+}

@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Paper benchmark rerun against vinecopulib PR #816 (optimized `tll` fits), with build and
+  result provenance in `benchmarks/results/paper_pr816_comparison.md`: `benchmarks/tll_variants.py`
+  verifies all TLL variants and `benchmarks/pr816_report.py` renders the comparison. `run.py`
+  gained `--methods`/`--label` flags and records start load average in `.machine.json`.
+  Secondary PR #816 reruns are recorded as `benchmarks/results/{suite_v2,odd_shapes,vine_odd_shapes,vine_standard}_pr816*`;
+  with optimized TLL, TLL fit times drop by roughly 6–120x and several fit-time conclusions
+  versus stock pyvinecopulib 1.0.1 change (see the comparison note).
 - Random-search structure learning (`select_structure`, `RVineStructure`, `StructureSearchResult`):
   uniform R-vine sampling (Joe 2014, Algorithm 13), hold-out random search with an optional
   Dissmann candidate, the DA-MCS-marg model confidence set (`mcs_alpha`), optional truncation
