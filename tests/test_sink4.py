@@ -203,6 +203,13 @@ def test_to_dict_round_trip(cluster_fit):
     np.testing.assert_allclose(Sink4Bicop.from_dict(d3).pdf(x), b.pdf(x), rtol=1e-8)
     with pytest.raises(ValueError, match="family"):
         Sink4Bicop.from_dict(dict(d, family="atoms8"))
+    with pytest.raises(ValueError):
+        Sink4Bicop.from_dict({k: v for k, v in d.items() if k != "parameters"})
+    for bad_sc in ([[1.0] * 61], [[1.0] * 61, [1.0] * 60], [[float("nan")] * 61, [1.0] * 61]):
+        with pytest.raises(ValueError):
+            Sink4Bicop.from_dict(dict(d, scaling=bad_sc))
+    with pytest.raises(ValueError):
+        Sink4Bicop.from_dict(dict(d, fit=[]))
 
 
 def test_parameters_constructor_and_independence():

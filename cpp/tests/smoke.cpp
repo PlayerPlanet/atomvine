@@ -112,6 +112,21 @@ int main() {
     }
     std::printf("pair Hessian hooks ok=%d\n", hess_ok ? 1 : 0);
     if (!hess_ok) fail |= 256;
+
+    // The constructor validates the edge links, variable sets and conditioning sets.
+    {
+        auto bad_trees = A.trees();
+        bad_trees[1][0].conditioning.clear();
+        bool rejected = false;
+        try {
+            Vinecop broken(d, bad_trees);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        if (!rejected) fail |= 512;
+        auto valid = Vinecop(d, A.trees(), A.trunc_lvl());
+        if (!(valid.logpdf(u.data(), n, 2) == la)) fail |= 1024;
+    }
     if (fail) std::printf("FAIL code %d\n", fail);
     return fail;
 }

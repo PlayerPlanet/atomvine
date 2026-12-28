@@ -250,6 +250,20 @@ targets that gap. It is a research preview: the API and the numerics may change 
 importing `atomvine.experimental` emits an `ExperimentalWarning` (a `FutureWarning`), and
 `Vinecop` uses it only when asked to (see [sink4 in vines](#sink4-in-vines)).
 
+**Status and stability.** sink4 is not graduated to the top-level `atomvine` namespace in this
+release, and it is not deprecated. The common API (fitting, `pdf`/`logpdf`/`cdf`, h-functions
+and inverses, sampling, `loglik`/`aic`/`bic`, dictionary round trips, and sink4 edges in
+`Vinecop`) is covered by the tests, including thread- and kernel-determinism checks. The
+numerics are still research code: the 61-node grid, the six automatic `(lam, q)` penalty
+candidates, solver tolerances and therefore fitted parameters and log-likelihoods can change,
+and `atomvine.Vinecop/2` is the experimental dictionary format for vines containing sink4
+edges (vines without sink4 edges keep writing `atomvine.Vinecop/1`). Graduation will add
+top-level names while keeping `atomvine.experimental` as a re-export shim with a deprecation
+warning for at least one minor release, and will announce numerical changes in the changelog.
+Until then, import sink4 from `atomvine.experimental` (or select it with
+`FitControlsVinecop(family_set=...)`) and tolerate changes in saved parameters and warning
+category. See the module docstring for details.
+
 sink4 is a grid minimum-information copula (Bedford, Daneshkhah and Wilson 2016): a 12 × 12
 tensor spline basis plus the eight ATOMS8 tail atoms on a 61 × 61 grid of normal scores, with
 Sinkhorn potentials that keep both margins exactly uniform. The density is bilinear between the
@@ -323,6 +337,19 @@ millinats on 10⁵ held-out points and fit time on one thread (Windows, Intel Co
 
 On this suite the AIC choice picks sink4 on every non-independent edge, so the mixed vine is the
 sink4 vine; fitting both families costs little over sink4 alone.
+
+The standard-suite comparison (`benchmarks/vine_standard.py`; full Dissmann structure selection
+on the Gaussian AR(1), Gaussian mixture and random parametric R-vine DGPs, d = 5 and 10) is in
+`benchmarks/results/vine_standard_mixed_report.txt`. Mixed-AIC helps when the dependence is
+not Gaussian or has multimodal/mixture edges: on the Gaussian mixture at d = 5 it improves the
+held-out KL from 456.4 to 452.6 mnats at n = 10 000 (446.0 to 438.6 at n = 100 000), and on the
+random parametric R-vine at d = 10, n = 1000 from 1050 to 858 mnats. On the Gaussian AR(1) vine
+it is slightly worse than ATOMS8-only at small n (AIC picks sink4 on four edges, 6.5 vs 4.5
+mnats at n = 10 000) because sink4 has more effective degrees of freedom there. It is much
+faster than TLL/parametric at n = 100 000 (about 4–9 s vs 30–160 s on one thread), and
+about 3–10× slower than ATOMS8-only depending on the number of candidate edges. Thread scaling
+of mixed selection, fixed-structure fitting and evaluation is in
+`benchmarks/results/vine_mixed_threads_report.txt`.
 
 ## Development
 

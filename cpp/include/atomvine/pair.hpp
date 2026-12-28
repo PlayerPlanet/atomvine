@@ -185,6 +185,11 @@ public:
     /// Effective degrees of freedom of the penalised fit, tr((H + 2R)^{-1} H) with H the
     /// Fisher information and R the ridge (0 if not fitted here). Used by AIC and BIC.
     double edf() const { return edf_; }
+    /// Restore the fit summary (means/edf) when loading a stored copula.
+    void restore_fit_stats(double mean_loglik, double edf) {
+        ll_ = mean_loglik;
+        edf_ = edf;
+    }
     /// True for the independence copula (all parameters zero).
     bool is_independence() const { return indep_; }
     int npars() const { return indep_ ? 0 : static_cast<int>(theta_.size()); }

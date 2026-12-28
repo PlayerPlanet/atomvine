@@ -183,6 +183,25 @@ void lincomb_avx2(const double* const* rows, const double* c, int m, double* out
         _mm256_storeu_pd(out + i + 8, a2);
         _mm256_storeu_pd(out + i + 12, a3);
     }
+    if (i + 8 <= n) {
+        __m256d a0 = _mm256_setzero_pd(), a1 = a0;
+        for (int k = 0; k < m; ++k) {
+            const __m256d ck = _mm256_set1_pd(c[k]);
+            const double* r = rows[k] + i;
+            a0 = _mm256_fmadd_pd(ck, _mm256_loadu_pd(r), a0);
+            a1 = _mm256_fmadd_pd(ck, _mm256_loadu_pd(r + 4), a1);
+        }
+        _mm256_storeu_pd(out + i, a0);
+        _mm256_storeu_pd(out + i + 4, a1);
+        i += 8;
+    }
+    if (i + 4 <= n) {
+        __m256d a0 = _mm256_setzero_pd();
+        for (int k = 0; k < m; ++k)
+            a0 = _mm256_fmadd_pd(_mm256_set1_pd(c[k]), _mm256_loadu_pd(rows[k] + i), a0);
+        _mm256_storeu_pd(out + i, a0);
+        i += 4;
+    }
     for (; i < n; ++i) {
         double acc = 0.0;
         for (int k = 0; k < m; ++k) acc += c[k] * rows[k][i];

@@ -11,7 +11,9 @@ Everything the white paper reports comes from the scripts in this folder.
 | `odd_shapes.py` | Bivariate accuracy (KL from the true copula) on Gaussian-mixture copulas with unusual shapes, for ATOMS8, sink4, TLL (constant, linear, quadratic and grid-size variants) and parametric families. Includes the six original shapes and Mixture I--III of arXiv:1603.04229. |
 | `structure_search.py` | Random-search structure learning (`select_structure` with the DA-MCS confidence set) against Dissmann on synthetic copulas across `(d, n, M, threads)`: wall time, held-out log-likelihood, MCS size and Dissmann-in-MCS rate. |
 | `suite_v2.py` | Fair benchmark suite v2 (issue #16): pair-level odd shapes, pair-level evaluation paths, fixed/random/Dissmann vine fits with the same pair-criterion, and vine-level evaluation paths. |
-| `vine_odd_shapes.py` | Vine-level comparison on true odd-shaped edges with the structure fixed for every method. |
+| `vine_odd_shapes.py` | Vine-level comparison on true odd-shaped edges with the structure fixed for every method (8-d D-vine; ATOMS8, sink4, mixed-AIC, TLL and parametric itau). |
+| `vine_standard.py` | Standard-suite comparison (Gaussian AR(1), Gaussian mixture, random parametric R-vine) with full structure selection: ATOMS8-only, mixed AIC/BIC, TLL and parametric (itau). |
+| `vine_mixed_threads.py` | Thread scaling of mixed-family selection, fixed-structure fitting and `logpdf`. |
 | `hfunc_accuracy.py`, `hfunc_vine_impact.py`, `sink4_rank_step.py` | Supporting studies for the h-function tables and the sink4 rank step. |
 
 ```bash
@@ -75,6 +77,10 @@ python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes.jsonl \
 python benchmarks/structure_search.py --threads 4 \
     --out benchmarks/results/structure_search.jsonl
 python benchmarks/structure_search.py --report benchmarks/results/structure_search.jsonl
+python benchmarks/vine_standard.py --out benchmarks/results/vine_standard_mixed.jsonl --workers 6
+python benchmarks/vine_standard.py --report benchmarks/results/vine_standard_mixed.jsonl
+python benchmarks/vine_mixed_threads.py --out benchmarks/results/vine_mixed_threads.jsonl
+python benchmarks/vine_mixed_threads.py --report benchmarks/results/vine_mixed_threads.jsonl
 ```
 
 `odd_shapes.py --shape-set` selects `core` (the original six Gaussian mixtures), `paper`

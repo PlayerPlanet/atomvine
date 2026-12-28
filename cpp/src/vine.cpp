@@ -7,6 +7,7 @@
 #include <exception>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -465,16 +466,70 @@ Vinecop::Vinecop(int dim, std::vector<std::vector<VineEdge>> trees, int trunc_lv
     if (d_ < 2) throw std::invalid_argument("dimension must be at least 2");
     if (static_cast<int>(trees_.size()) > d_ - 1) throw std::invalid_argument("too many trees");
     int m = d_;
-    for (const auto& tree : trees_) {
+    for (std::size_t t = 0; t < trees_.size(); ++t) {
+        const auto& tree = trees_[t];
         if (static_cast<int>(tree.size()) != m - 1) throw std::invalid_argument("tree has wrong number of edges");
-        for (const auto& e : tree)
-            if (e.a < 0 || e.a >= m || e.b < 0 || e.b >= m) throw std::invalid_argument("edge refers to missing node");
-        m -= 1;
-    }
-    for (const auto& tree : trees_)
-        for (const auto& e : tree)
+        std::vector<int> parent(m);
+        std::iota(parent.begin(), parent.end(), 0);
+        auto find = [&](int x) {
+            while (parent[x] != x) x = parent[x] = parent[parent[x]];
+            return x;
+        };
+        for (const auto& e : tree) {
+            if (e.a < 0 || e.a >= m || e.b < 0 || e.b >= m)
+                throw std::invalid_argument("edge refers to missing node");
+            if (e.a == e.b) throw std::invalid_argument("edge joins a node to itself");
+            const int ra = find(e.a), rb = find(e.b);
+            if (ra == rb) throw std::invalid_argument("edges do not form a tree");
+            parent[ra] = rb;
             if (e.family != FAMILY_ATOMS8 && e.family != FAMILY_SINK4)
                 throw std::invalid_argument("unknown pair-copula family");
+        }
+        m -= 1;
+    }
+    // Check that the stored variable sets, orientations and shared nodes follow the links
+    // a/b between consecutive trees (as produced by select() and to_dict()).
+    std::vector<std::vector<int>> vars_prev(d_);
+    for (int j = 0; j < d_; ++j) vars_prev[j] = {j};
+    for (std::size_t t = 0; t < trees_.size(); ++t) {
+        const auto& tree = trees_[t];
+        std::vector<std::vector<int>> vars_cur;
+        vars_cur.reserve(tree.size());
+        for (const auto& e : tree) {
+            if (e.var_a < 0 || e.var_a >= d_ || e.var_b < 0 || e.var_b >= d_)
+                throw std::invalid_argument("edge variable out of range");
+            if (!std::is_sorted(e.conditioning.begin(), e.conditioning.end()) ||
+                std::adjacent_find(e.conditioning.begin(), e.conditioning.end()) != e.conditioning.end())
+                throw std::invalid_argument("conditioning set must be sorted and distinct");
+            for (int x : e.conditioning)
+                if (x < 0 || x >= d_) throw std::invalid_argument("conditioning variable out of range");
+            const auto& A = vars_prev.at(e.a);
+            const auto& B = vars_prev.at(e.b);
+            const auto da = set_diff(A, B), db = set_diff(B, A), inter = set_inter(A, B);
+            if (da.size() != 1 || db.size() != 1 || static_cast<int>(inter.size()) != static_cast<int>(t))
+                throw std::invalid_argument("edge links do not match a vine tree");
+            if (da[0] != e.var_a || db[0] != e.var_b || inter != e.conditioning)
+                throw std::invalid_argument("edge variables or conditioning set do not match its links");
+            if (t == 0) {
+                if (e.s != -1) throw std::invalid_argument("tree 0 edge has a shared node");
+            } else {
+                const auto& pa = trees_[t - 1].at(e.a);
+                const auto& pb = trees_[t - 1].at(e.b);
+                const std::pair<int, int> ea{pa.a, pa.b}, eb{pb.a, pb.b};
+                int shared = -1, count = 0;
+                for (int x : {ea.first, ea.second})
+                    for (int y : {eb.first, eb.second})
+                        if (x == y) {
+                            shared = x;
+                            ++count;
+                        }
+                if (count != 1 || e.s != shared)
+                    throw std::invalid_argument("edge shared node does not match its links");
+            }
+            vars_cur.push_back(set_union(A, B));
+        }
+        vars_prev = std::move(vars_cur);
+    }
     trunc_lvl_ = trunc_lvl < 0 ? static_cast<int>(trees_.size())
                                : std::min(trunc_lvl, static_cast<int>(trees_.size()));
     for (const auto& tree : trees_)
@@ -509,9 +564,20 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
                 if (static_cast<int>(e.size()) != t + 2) throw std::invalid_argument("structure: edge has wrong size");
                 for (int x : e)
                     if (x < 0 || x >= d) throw std::invalid_argument("structure: variable out of range");
+                if (e[0] == e[1]) throw std::invalid_argument("structure: edge repeats a variable");
                 std::vector<int> cond(e.begin() + 2, e.end());
                 std::sort(cond.begin(), cond.end());
-                out.push_back({{std::min(e[0], e[1]), std::max(e[0], e[1])}, std::move(cond)});
+                if (std::adjacent_find(cond.begin(), cond.end()) != cond.end())
+                    throw std::invalid_argument("structure: conditioning set repeats a variable");
+                if (std::binary_search(cond.begin(), cond.end(), e[0]) ||
+                    std::binary_search(cond.begin(), cond.end(), e[1]))
+                    throw std::invalid_argument("structure: conditioned variable in conditioning set");
+                const std::pair<std::pair<int, int>, std::vector<int>> edge{
+                    {std::min(e[0], e[1]), std::max(e[0], e[1])}, std::move(cond)};
+                for (const auto& prev : out)
+                    if (prev.first == edge.first && prev.second == edge.second)
+                        throw std::invalid_argument("structure: duplicate edge in tree " + std::to_string(t + 1));
+                out.push_back(edge);
             }
         }
     }
@@ -527,6 +593,8 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
         u_of[i] = static_cast<double>(i + 1) / static_cast<double>(n + 1);
         z_of[i] = std::clamp(norm_quantile(u_of[i]), -ZCLIP, ZCLIP);
     }
+    std::unique_ptr<sink4::RankBins> sink4_bins;
+    if (ctl.family_sink4) sink4_bins = std::make_unique<sink4::RankBins>(n);
 
     Vinecop V;
     V.d_ = d;
@@ -565,20 +633,27 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
                         }
                 if (cnt == 1) cand.push_back({a, b, s});
             }
-        if (structure) {  // keep only the edges of the given tree
+        if (structure) {  // keep only the edges of the given tree, in the given order
             std::vector<Cand> keep;
-            for (const Cand& c : cand) {
-                const auto& A = nodes[c.a].vars;
-                const auto& B = nodes[c.b].vars;
-                const auto da = set_diff(A, B), db = set_diff(B, A);
-                if (da.size() != 1 || db.size() != 1) continue;
-                const std::pair<int, int> cp{std::min(da[0], db[0]), std::max(da[0], db[0])};
-                const auto cond = set_inter(A, B);
-                for (const auto& f : fixed[lvl])
+            keep.reserve(fixed[lvl].size());
+            for (const auto& f : fixed[lvl]) {
+                bool found = false;
+                for (const Cand& c : cand) {
+                    const auto& A = nodes[c.a].vars;
+                    const auto& B = nodes[c.b].vars;
+                    const auto da = set_diff(A, B), db = set_diff(B, A);
+                    if (da.size() != 1 || db.size() != 1) continue;
+                    const std::pair<int, int> cp{std::min(da[0], db[0]), std::max(da[0], db[0])};
+                    const auto cond = set_inter(A, B);
                     if (f.first == cp && f.second == cond) {
                         keep.push_back(c);
+                        found = true;
                         break;
                     }
+                }
+                if (!found)
+                    throw std::invalid_argument("structure is not a valid R-vine (tree " +
+                                                std::to_string(lvl + 1) + ")");
             }
             if (static_cast<int>(keep.size()) != m - 1)
                 throw std::invalid_argument("structure is not a valid R-vine (tree " + std::to_string(lvl + 1) +
@@ -593,6 +668,18 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
         std::vector<VineEdge> fitted(cand.size());
         for (auto& f : fitted) f.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
         std::vector<int> iters(cand.size(), 0);
+        int pool_threads = ctl.num_threads;
+#if !defined(ATOMVINE_NO_THREADS)
+        if (pool_threads <= 0) {
+            const unsigned hw = std::thread::hardware_concurrency();
+            pool_threads = hw ? static_cast<int>(hw) : 1;
+        }
+#else
+        pool_threads = 1;
+#endif
+        if (pool_threads < 1) pool_threads = 1;
+        const int active_edges = std::min(pool_threads, std::max(1, static_cast<int>(cand.size())));
+        const int sink4_threads = std::max(1, pool_threads / active_edges);
         if (fit_level) parallel_for(static_cast<int>(cand.size()), ctl.num_threads, [&](int c) {
             const auto& ra = ranks(nodes[cand[c].a], cand[c].s);
             const auto& rb = ranks(nodes[cand[c].b], cand[c].s);
@@ -605,19 +692,16 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
             }
             if (ctl.family_sink4) {
                 // The columns are exact pseudo-observations (ranks on the grid i / (n + 1)), so
-                // sink4's own rank step returns them unchanged.
-                std::vector<double> u(n), v(n);
-                for (std::size_t i = 0; i < n; ++i) {
-                    u[i] = u_of[ra[i]];
-                    v[i] = u_of[rb[i]];
-                }
-                sink4::Copula s4 = sink4::Copula::fit(u.data(), v.data(), n, s4set);
+                // bin them straight from the ranks; sink4's rank step is the identity on them.
+                std::vector<std::int64_t> N(sink4::M * sink4::M);
+                sink4_bins->counts(ra.data(), rb.data(), n, N.data());
+                sink4::FitSettings edge_s4 = s4set;
+                edge_s4.num_threads = sink4_threads;
+                sink4::Copula s4 = sink4::Copula::fit_counts(N.data(), edge_s4);
                 iters[c] += s4.iterations();
                 // Exact log-likelihood at the data (the fit reports the binned one), so that it
                 // is comparable with ATOMS8's in the family choice and the spanning tree.
-                double ll = 0.0;
-                for (std::size_t i = 0; i < n; ++i) ll += s4.logpdf(u[i], v[i]);
-                ll /= nn;
+                const double ll = s4.loglik_ranks(ra.data(), rb.data(), u_of.data(), n) / nn;
                 const double edf = s4.edf();
                 if (!ctl.family_atoms8 || nn * ll - pen * edf > best) {
                     F.family = FAMILY_SINK4;
@@ -698,10 +782,24 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
                 const auto& ra = ranks(nodes[cd.a], cd.s);
                 const auto& rb = ranks(nodes[cd.b], cd.s);
                 std::vector<double> h1(n), h2(n);
-                for (std::size_t i = 0; i < n; ++i) {
-                    const double u = u_of[ra[i]], v = u_of[rb[i]], zu = z_of[ra[i]], zv = z_of[rb[i]];
-                    h1[i] = E.hfunc2_z(u, v, zu, zv);  // h(a | b)
-                    h2[i] = E.hfunc1_z(u, v, zu, zv);  // h(b | a)
+                if (E.family == FAMILY_SINK4) {
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const double u = u_of[ra[i]], v = u_of[rb[i]];
+                        h1[i] = E.s4.hfunc2(u, v);  // h(a | b)
+                        h2[i] = E.s4.hfunc1(u, v);  // h(b | a)
+                    }
+                } else if (E.pc.is_independence()) {
+                    for (std::size_t i = 0; i < n; ++i) {
+                        h1[i] = u_of[ra[i]];  // h(a | b) = u_a
+                        h2[i] = u_of[rb[i]];  // h(b | a) = u_b
+                    }
+                } else {
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const double u = u_of[ra[i]], v = u_of[rb[i]];
+                        const double zu = z_of[ra[i]], zv = z_of[rb[i]];
+                        h1[i] = E.pc.hfunc2_z(u, v, zu, zv);  // h(a | b)
+                        h2[i] = E.pc.hfunc1_z(u, v, zu, zv);  // h(b | a)
+                    }
                 }
                 // Later uses rebuild the tables on demand; dropping them here bounds the
                 // memory of selection to one tree's tables.
@@ -817,7 +915,20 @@ std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_t
         if (!pcs.empty()) PairCopula::prepare_many(pcs.data(), pcs.size(), num_threads);
     }
     // Rows are independent: split them into blocks and propagate each block through the vine.
-    const std::size_t block = 4096;
+    // Use enough blocks per thread to balance the work (and keep the per-block overhead small).
+    int nt_hint = num_threads;
+#if !defined(ATOMVINE_NO_THREADS)
+    if (nt_hint <= 0) {
+        const unsigned hw = std::thread::hardware_concurrency();
+        nt_hint = hw ? static_cast<int>(hw) : 1;
+    }
+#else
+    nt_hint = 1;
+#endif
+    if (nt_hint < 1) nt_hint = 1;
+    const std::size_t target = static_cast<std::size_t>(nt_hint) * 4;
+    const std::size_t block =
+        std::max<std::size_t>(256, std::min<std::size_t>(4096, (m + target - 1) / target));
     const int nblocks = static_cast<int>((m + block - 1) / block);
     parallel_for(nblocks, num_threads, [&](int bi) {
         const std::size_t lo = bi * block, hi = std::min(m, lo + block), k = hi - lo;
@@ -849,13 +960,31 @@ std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_t
                     C.v1.resize(k);
                     C.v2.resize(k);
                 }
-                for (std::size_t i = 0; i < k; ++i) {
-                    const double u = ua[i], v = vb[i];
-                    const double zu = norm_quantile(u), zv = norm_quantile(v);
-                    out[lo + i] += E.logpdf_z(u, v, zu, zv);
+                if (E.family == FAMILY_SINK4) {
+                    for (std::size_t i = 0; i < k; ++i) {
+                        const double u = ua[i], v = vb[i];
+                        out[lo + i] += E.s4.logpdf(u, v);
+                        if (!last) {
+                            C.v1[i] = E.s4.hfunc1(u, v);  // h(b | a)
+                            C.v2[i] = E.s4.hfunc2(u, v);  // h(a | b)
+                        }
+                    }
+                } else if (E.pc.is_independence()) {
                     if (!last) {
-                        C.v1[i] = E.hfunc1_z(u, v, zu, zv);  // h(b | a)
-                        C.v2[i] = E.hfunc2_z(u, v, zu, zv);  // h(a | b)
+                        for (std::size_t i = 0; i < k; ++i) {
+                            C.v1[i] = vb[i];  // h(b | a) = v
+                            C.v2[i] = ua[i];  // h(a | b) = u
+                        }
+                    }
+                } else {
+                    for (std::size_t i = 0; i < k; ++i) {
+                        const double u = ua[i], v = vb[i];
+                        const double zu = norm_quantile(u), zv = norm_quantile(v);
+                        out[lo + i] += E.pc.logpdf_z(u, v, zu, zv);
+                        if (!last) {
+                            C.v1[i] = E.pc.hfunc1_z(u, v, zu, zv);  // h(b | a)
+                            C.v2[i] = E.pc.hfunc2_z(u, v, zu, zv);  // h(a | b)
+                        }
                     }
                 }
             }

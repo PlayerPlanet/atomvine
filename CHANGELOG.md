@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Vinecop.from_data(..., matrix=M)` now preserves the requested R-vine matrix (its columns
+  and edge order) instead of writing an equivalent but differently ordered matrix, and rejects
+  matrices with non-zero entries below the anti-diagonal. Fixed structures with duplicate
+  edges, repeated variables or inconsistent shared nodes/conditioning sets are rejected.
+- `Vinecop.from_dict` validates the dictionary structure, dimensions, truncation level, edge
+  links and pair-copula payloads and raises `ValueError` for malformed inputs (previously
+  several malformed cases leaked `KeyError`/`TypeError` or could build an inconsistent vine).
+- Format `atomvine.Vinecop/2` now stores and restores the fit summary (`edf` and training
+  `mean_loglik`) of ATOMS8 edges as well as sink4 edges, so `Bicop.edf` and
+  `Vinecop.fit_stats["train_mean_loglik"]` survive a round trip through `to_dict`/`from_dict`.
+- `Sink4Bicop.from_dict` validates parameter, scaling and fit-info fields and reports
+  `ValueError` for malformed dictionaries.
 - h-function accuracy near the edges of the unit square. The tables behind `hfunc1`, `hfunc2`,
   `hinv1`, `hinv2` and `cdf` were off by up to 0.5–0.95 near the corners (and up to 4e-3 in the
   bulk) for steep copulas. They are now built in normal-score space with closed-form tails,
@@ -54,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Gaussian-mixture odd shapes plus Mixture I--III from arXiv:1603.04229 (also available in
   `benchmarks/odd_shapes.py` via `--shape-set`). Results and report are in
   `benchmarks/results/suite_v2*`.
+- `benchmarks/vine_standard.py` (standard-suite mixed-family comparison with full structure
+  selection against ATOMS8-only, TLL and parametric) and `benchmarks/vine_mixed_threads.py`
+  (thread scaling of mixed-family fitting and evaluation), with results and reports in
+  `benchmarks/results/`.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
 - Gradients: `Bicop.hfunc1_grad` and `hfunc2_grad` (h and its derivatives in u, v and the 52
@@ -91,6 +107,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- sink4 stays an experimental research preview; its stability policy, what may change and the
+  planned graduation/deprecation path are now documented in `atomvine.experimental` and the
+  README. sink4 vines also serialise ATOMS8 fit summaries in format 2, as noted under Fixed.
+- sink4 vine fitting is faster: candidate edges bin the existing ranks directly instead of
+  re-ranking and re-binning pseudo-observations, the Hessian/Sinkhorn contractions use the
+  AVX2/FMA `lincomb` kernel (same arithmetic order, differences only from FMA rounding), and
+  fixed structures use spare threads inside automatic sink4 fits. `Vinecop.logpdf` and the
+  selection transforms skip the normal-score transform for sink4 and independence edges and
+  balance evaluation blocks across threads.
 - Vine results change: the more accurate, normalised h-functions give different
   pseudo-observations for trees 2 and beyond, so refitting can select slightly different
   parameters (or structures) there, and `loglik`, `simulate` and the Rosenblatt transforms of a

@@ -1,0 +1,15 @@
+Mixed-family thread scaling (seconds, median of replicates)
+machine: 12th Gen Intel(R) Core(TM) i5-12600K (Linux-6.8.0-163-generic-x86_64-with-glibc2.39); 16 logical CPUs, d=8, n_fit=5000, n_eval=100000, dgp=gauss-mixture
+eval model families: [['sink4', 'sink4', 'sink4', 'sink4', 'sink4', 'sink4', 'sink4'], ['sink4', 'sink4', 'sink4', 'sink4', 'sink4', 'sink4'], ['indep', 'sink4', 'indep', 'indep', 'indep'], ['indep', 'indep', 'indep', 'indep'], ['indep', 'indep', 'indep'], ['indep', 'sink4'], ['indep']]
+
+kind                             1         2         4         8        16
+fit-selection-atoms8        0.2434    0.2122    0.1329    0.1163    0.1467
+speedup                       1.00x      1.15x      1.83x      2.09x      1.66x
+fit-selection-mixed         3.4415    1.8999    1.6833    1.4685    1.3753
+speedup                       1.00x      1.81x      2.04x      2.34x      2.50x
+fit-fixed-atoms8            0.1561    0.1368    0.0987    0.0987    0.0889
+speedup                       1.00x      1.14x      1.58x      1.58x      1.76x
+fit-fixed-mixed             1.6173    0.9804    0.8218    0.7716    0.6084
+speedup                       1.00x      1.65x      1.97x      2.10x      2.66x
+logpdf-mixed                0.0520    0.0419    0.0232    0.0168    0.0115
+speedup                       1.00x      1.24x      2.24x      3.09x      4.53x

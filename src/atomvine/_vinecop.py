@@ -368,8 +368,8 @@ class Vinecop:
 
         Format ``"atomvine.Vinecop/1"`` (as written by atomvine 0.1 and 0.2) when every edge is
         ATOMS8 or independence, ``"atomvine.Vinecop/2"`` when there are sink4 edges. Version 2
-        adds ``"family"`` to every edge and, for sink4 edges, the Sink4Bicop dictionary (with
-        its Sinkhorn scaling vectors) plus the edge's ``"edf"`` and training ``"mean_loglik"``.
+        adds ``"family"``, ``"edf"`` and training ``"mean_loglik"`` to every edge, and for sink4
+        edges the Sink4Bicop dictionary (with its Sinkhorn scaling vectors).
         """
         v2 = self._has_sink4
         trees = []
@@ -395,6 +395,8 @@ class Vinecop:
                 else:
                     if v2:
                         rec["family"] = "atoms8"
+                        rec["edf"] = float(e.pair_copula.edf)
+                        rec["mean_loglik"] = float(e.pair_copula.mean_loglik)
                     rec["pair_copula"] = Bicop(_core_obj=e.pair_copula).to_dict()
                 out.append(rec)
             trees.append(out)
@@ -408,39 +410,106 @@ class Vinecop:
     @classmethod
     def from_dict(cls, d: dict) -> Vinecop:
         """Restore a vine from :meth:`to_dict` output (format version 1 or 2)."""
+        if not isinstance(d, dict):
+            raise ValueError("a vine dictionary must be a JSON object")
         fmt = d.get("format")
         if fmt not in (_FORMAT_V1, _FORMAT_V2):
             raise ValueError(
                 f"not an atomvine Vinecop dictionary (format {fmt!r}; "
                 f"this release reads {_FORMAT_V1!r} and {_FORMAT_V2!r})"
             )
+        for key in ("dim", "trunc_lvl", "trees"):
+            if key not in d:
+                raise ValueError(f"vine dictionary is missing {key!r}")
+        dim = _int_value(d["dim"], "dim")
+        trunc_lvl = _int_value(d["trunc_lvl"], "trunc_lvl")
+        raw_trees = d["trees"]
+        if dim < 2:
+            raise ValueError("dim must be at least 2")
+        if not isinstance(raw_trees, list) or len(raw_trees) != dim - 1:
+            raise ValueError(f"a {dim}-dimensional vine dictionary needs {dim - 1} trees")
+        if not 0 <= trunc_lvl <= dim - 1:
+            raise ValueError(f"trunc_lvl must lie in 0..{dim - 1}")
         trees = []
         info: dict = {}
-        for t, tree in enumerate(d["trees"]):
+        for t, tree in enumerate(raw_trees):
+            if not isinstance(tree, list) or len(tree) != dim - 1 - t:
+                raise ValueError(f"tree {t} must hold {dim - 1 - t} edges")
             edges = []
             for k, e in enumerate(tree):
+                if not isinstance(e, dict):
+                    raise ValueError(f"edge {k} of tree {t} must be a dictionary")
+                where = f"edge {k} of tree {t}"
+                for key in ("a", "b", "s", "var_a", "var_b", "conditioning", "pair_copula"):
+                    if key not in e:
+                        raise ValueError(f"{where} is missing {key!r}")
                 E = _core.VineEdge()
-                E.a, E.b, E.s = int(e["a"]), int(e["b"]), int(e["s"])
-                E.var_a, E.var_b = int(e["var_a"]), int(e["var_b"])
-                E.conditioning = [int(x) for x in e["conditioning"]]
-                family = e.get("family", "atoms8") if fmt == _FORMAT_V2 else "atoms8"
+                E.a = _int_value(e["a"], f"{where}: a")
+                E.b = _int_value(e["b"], f"{where}: b")
+                E.s = _int_value(e["s"], f"{where}: s")
+                E.var_a = _int_value(e["var_a"], f"{where}: var_a")
+                E.var_b = _int_value(e["var_b"], f"{where}: var_b")
+                cond = e["conditioning"]
+                if not isinstance(cond, list):
+                    raise ValueError(f"{where}: conditioning must be a list")
+                E.conditioning = [_int_value(x, f"{where}: conditioning entry") for x in cond]
+                if fmt == _FORMAT_V2:
+                    if "family" not in e:
+                        raise ValueError(f"{where} is missing 'family'")
+                    family = e["family"]
+                else:
+                    family = "atoms8"
+                    if e.get("family", "atoms8") != "atoms8":
+                        raise ValueError(f"{where}: format 1 cannot hold sink4 edges")
                 if family == "sink4":
+                    if fmt != _FORMAT_V2:
+                        raise ValueError(f"{where}: format 1 cannot hold sink4 edges")
+                    for key in ("edf", "mean_loglik"):
+                        if key not in e:
+                            raise ValueError(f"{where} is missing {key!r}")
+                    edf = _float_value(e["edf"], f"{where}: edf")
+                    mean_ll = _float_value(e["mean_loglik"], f"{where}: mean_loglik")
+                    if edf < 0:
+                        raise ValueError(f"{where}: edf must be non-negative")
                     from .experimental._sink4 import Sink4Bicop
 
-                    s = Sink4Bicop.from_dict(e["pair_copula"])
+                    if not isinstance(e["pair_copula"], dict):
+                        raise ValueError(f"{where}: sink4 pair_copula must be a dictionary")
+                    try:
+                        s = Sink4Bicop.from_dict(e["pair_copula"])
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise ValueError(f"{where}: bad sink4 pair copula ({exc})") from None
                     E.family = _SINK4
                     E.sink4 = s._c
-                    E.sink4_edf = float(e["edf"])
-                    E.sink4_mean_loglik = float(e["mean_loglik"])
+                    E.sink4_edf = edf
+                    E.sink4_mean_loglik = mean_ll
                     if s._info:
                         info[(t, k)] = s._info
                 elif family == "atoms8":
-                    E.pair_copula = Bicop.from_dict(e["pair_copula"])._c
+                    if not isinstance(e["pair_copula"], dict):
+                        raise ValueError(f"{where}: atoms8 pair_copula must be a dictionary")
+                    try:
+                        atom = Bicop.from_dict(e["pair_copula"])
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise ValueError(f"{where}: bad atoms8 pair copula ({exc})") from None
+                    if fmt == _FORMAT_V2 and ("edf" in e or "mean_loglik" in e):
+                        if "edf" not in e or "mean_loglik" not in e:
+                            raise ValueError(f"{where}: edf and mean_loglik must be given together")
+                        edf = _float_value(e["edf"], f"{where}: edf")
+                        mean_ll = _float_value(e["mean_loglik"], f"{where}: mean_loglik")
+                        if edf < 0:
+                            raise ValueError(f"{where}: edf must be non-negative")
+                        atom._c.restore_fit_stats(mean_ll, edf)
+                    E.pair_copula = atom._c
                 else:
-                    raise ValueError(f"unsupported pair-copula family {family!r}")
+                    raise ValueError(f"{where}: unsupported pair-copula family {family!r}")
                 edges.append(E)
             trees.append(edges)
-        return cls(_core.Vinecop(int(d["dim"]), trees, int(d["trunc_lvl"])), _sink4_info=info)
+        try:
+            core = _core.Vinecop(dim, trees, trunc_lvl)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise ValueError(f"invalid vine structure: {exc}") from None
+        return cls(core, _sink4_info=info)
 
     def __repr__(self) -> str:
         if self._has_sink4:
@@ -452,6 +521,21 @@ class Vinecop:
         return (
             f"<atomvine.Vinecop d={self.dim}, trunc_lvl={self.trunc_lvl}, {self.npars} parameters>"
         )
+
+
+def _int_value(value, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{what} must be an integer")
+    return value
+
+
+def _float_value(value, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{what} must be a number")
+    out = float(value)
+    if not np.isfinite(out):
+        raise ValueError(f"{what} must be finite")
+    return out
 
 
 def _family_name(core_edge) -> str:
@@ -482,6 +566,8 @@ def _structure_from_matrix(matrix: np.ndarray, d: int) -> list[list[list[int]]]:
             raise ValueError("matrix entries above the anti-diagonal must lie in 1..d")
         if len(set(col.tolist())) != len(col):
             raise ValueError(f"matrix column {e} repeats a variable")
+        if np.any(M[d - e :, e] != 0):
+            raise ValueError("matrix entries below the anti-diagonal must be zero")
     return [
         [
             [int(M[d - 1 - e, e]) - 1, int(M[t, e]) - 1] + [int(x) - 1 for x in M[:t, e]]
