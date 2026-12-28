@@ -15,6 +15,7 @@ endif()
 add_library(atomvine_core STATIC
   cpp/src/dispatch.cpp
   cpp/src/kernels_generic.cpp
+  cpp/src/hfunc.cpp
   cpp/src/pair.cpp
   cpp/src/vine.cpp)
 target_include_directories(atomvine_core PUBLIC cpp/include)
