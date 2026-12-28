@@ -1,0 +1,126 @@
+atomvine benchmark rerun against vinecopulib PR #816 (optimized TLL)
+=================================================================
+PR: https://github.com/vinecopulib/vinecopulib/pull/816
+PR head: 61ac552d0a9495c9b37cd55392970b88b324a53d
+PR base: 433c4b1ec8bcdb036d9e270299bea2820d60282c
+pyvinecopulib wrapper: 1.0.1 (tag f7537c23cc97a8389221f6478159324f0d64ebb8)
+stock TLL control: upstream pyvinecopulib 1.0.1 wheel on this machine
+
+Machine metadata (start of run; shared host):
+  host=whenever cpu=12th Gen Intel(R) Core(TM) i5-12600K cores=16 python=3.12.3
+  atomvine=0.1.0 pyvinecopulib=1.0.1 kernels=avx2
+  PR run label=pr816-61ac552 loadavg_start=[7.00244140625, 12.38671875, 11.82470703125]
+  stock pair run label=stock-1.0.1-wheel loadavg_start=[7.740234375, 9.09033203125, 10.3857421875]
+  The host was shared during these runs (load average roughly 6--20; see the JSON .machine.json files and caveats below).
+
+1. TLL variant verification and speed-ups (stock 1.0.1 vs PR #816)
+------------------------------------------------------------------
+  56 fits/variant checks; max |KL stock - PR| = 8.500e-16; all pdf/cdf/hfunc finite = True
+  median fit time across 2 copulas x 7 variants:
+       n      stock         PR816      speed-up
+     500       2.8 ms       421 us       6.7x
+    2000      11.3 ms       971 us      11.6x
+   10000      67.0 ms       3.4 ms      19.9x
+  100000       1.59 s      35.4 ms      44.9x
+  at n = 100000, by variant (median over Gaussian and Clayton):
+    variant              stock         PR816      speed-up
+    tll-constant           1.59 s      28.5 ms      55.7x
+    tll-linear             1.73 s      36.7 ms      47.3x
+    tll-quadratic          1.59 s      66.2 ms      24.0x
+    tll-constant-g15     884.0 ms      25.9 ms      34.1x
+    tll-quadratic-g15    798.4 ms      35.3 ms      22.6x
+    tll-constant-g60       4.35 s      35.3 ms     123.1x
+    tll-quadratic-g60      4.33 s     130.7 ms      33.1x
+  PR-base control (vinecopulib 433c4b1, before PR #816):
+    n=500: base 3.1 ms vs PR816 421 us (7.2x)
+    n=2000: base 14.3 ms vs PR816 971 us (14.7x)
+    n=10000: base 70.3 ms vs PR816 3.4 ms (20.8x)
+    n=100000: base 1.64 s vs PR816 35.4 ms (46.4x)
+
+2. Pair suite (paper section Experiments / Pair copulas)
+---------------------------------------------------------
+  Latency medians in ms over 8 copulas x 10 seeds (paper grid):
+       n    old T    stock T   PR816 T   old A   PR816 A   stock/PR   old/PR
+     500     1.97      2.73     0.41    5.12      3.86       6.6x     4.8x
+    2000     7.75     10.76     0.79    4.45      3.43      13.6x     9.8x
+   10000    53.25     69.28     2.69    6.27      5.12      25.8x    19.8x
+  100000  1287.66   1866.97    29.72   15.92     18.01      62.8x    43.3x
+  pv-tll pair KL max |PR816 - old paper| = 1.062e-13 (320 rows; accuracy unchanged).
+  Updated pair-table median fit-time row (parametric from committed paper; not rerun):
+    n=2000: A old 4.5 ms -> new 3.4 ms; T old 7.7 ms -> PR816 791 us; P old 230.8 ms (unchanged)
+    n=100000: A old 15.9 ms -> new 18.0 ms; T old 1.29 s -> PR816 29.7 ms; P old 12.81 s (unchanged)
+
+3. Vine suite (paper section Experiments / Vines)
+-----------------------------------------------
+  Fit-time medians across the three DGPs/replications (s):
+     d       n    old A   new A    old T   PR816 T   old P   old T/A  new T/A  stock/PR
+     5    1000   0.028   0.036    0.028     0.009     0.34       1.00      0.24      7.1x
+     5   10000   0.034   0.049    0.221     0.044     3.79       6.57      0.89      8.9x
+     5  100000   0.073   0.136    8.284     0.397    39.16     113.38      2.92       --
+    10    1000   0.134   0.146    0.090     0.024     1.77       0.68      0.16      8.9x
+    10   10000   0.154   0.196    0.709     0.154    19.26       4.61      0.78     10.6x
+    10  100000   0.233   0.471   25.077     1.518   196.83     107.58      3.22       --
+    20    1000   0.392   0.458    0.278     0.109     8.03       0.71      0.24       --
+    20   10000   0.464   0.524    2.790     0.558    89.60       6.01      1.06       --
+  Speedup macro definition is median(pv method fit) / median(atomvine fit).
+    pv-tll old: min 0.60 max 135.88 median 4.73 (n=24)
+    pv-tll new: min 0.11 max 4.96 median 0.77 (n=24)
+      min at param-vine d=20 n=1000 (TLL is 9.2x faster than atomvine)
+      max at gauss-ar1 d=10 n=100000 (atomvine is 5.0x faster than TLL)
+    pv-parametric (unchanged, from committed paper results): min 8.16 max 1038.12 median 113.23
+  pv-tll vine test_ll max |PR816 - old paper| = 1.145e-10 (108 rows; accuracy unchanged).
+  atomvine vine test_ll max |current branch - old paper| = 3.370e-01 (117 rows; current branch has later atomvine changes).
+  Held-out gap: atomvine lower than pv-tll in 24/24 settings with both.
+  Direct on-machine stock/PR816 vine speed-ups (quick grid, 36 fits):
+    d=5  n=1000   median 7.1x  (range 3.8--8.3x)
+    d=5  n=10000  median 8.9x  (range 8.0--12.5x)
+    d=10 n=1000   median 8.9x  (range 1.7--17.3x)
+    d=10 n=10000  median 10.6x  (range 7.5--12.7x)
+
+4. High-dimensional dims suite (Gaussian AR(1), n=10000, 10 threads)
+----------------------------------------------------------------------
+     d    old A   new A    old T   PR816 T   stock T   stock/PR  old/PR   KL gap
+    25    0.66    0.78      4.3    0.92    8.52      9.3x     4.7x   1.027
+    50    2.39    2.68     18.1    3.50   40.78     11.7x     5.2x   7.251
+  d=100 atomvine (PR build): 10.13 s, KL gap 0.107
+
+5. Thread and kernel checks (atomvine only; unaffected by PR #816)
+------------------------------------------------------------------------
+  threads: 1: 1.064s, 2: 0.641s, 4: 0.422s, 8: 0.406s, 10: 0.445s; speed-up 1->10 = 2.39x
+  kernels: avx2 0.570s, generic 0.764s, speed-up 1.34x
+  (These ran on the shared host under contention; PR #816 does not change atomvine.)
+
+6. Changed paper speed claims / macro patch notes
+-------------------------------------------------
+  Pair (Eq./table text):
+    - `tll` is now faster than atomvine at n=500..10000; atomvine is only ~1.7x
+      faster at n=100000 (was: atomvine ~2-3x slower at n=500, ~1-5x faster later).
+    - PairTimepvtll* drops by ~5x (n=500) to ~43x (n=100000) versus committed paper;
+      on the same machine stock/PR816 speed-up is 6.6x (n=500) to 62.8x (n=100000).
+    - Pair KL values are unchanged (max |diff| <1e-12).
+  Vine (vine_discussion.tex / table):
+    - SpeedupMedianpvtll: old exact 4.73 (macro 5) -> new exact 0.77 (TLL is faster in median).
+    - SpeedupMinpvtll/Maxpvtll: old 0.60/135.88 -> new 0.11/4.96. The narrative must change from
+      'atomvine is 5x faster in median (up to 136x)' to 'optimized TLL is faster in
+      most settings (down to ~0.11x atomvine time, ~9x faster); atomvine is faster
+      only at large n (up to 5x at d=10, n=100000; at d=20 n=100000 TLL is skipped).'
+    - SpeedupMedianpvparametric (8x--1038x, median 113x) is unchanged by PR #816;
+      parametric was not rerun in full (too expensive) and keeps the committed paper value.
+    - Vine pv-tll held-out log-likelihood is unchanged (max diff ~1e-10).
+  Dims (scaling_discussion.tex): d=25/50 TLL times drop ~4.7x/5.2x vs committed paper
+    (direct on-machine stock/PR speed-up 9.3x/11.7x); TLL is now only 1.2-1.3x slower
+    than atomvine (was 6-7x), with the same KL gaps 7.25/1.03 nats.
+  Threads/kernels claims are atomvine-only and not affected by PR #816; this run's
+    absolute speed-up ratios are lower due to shared-host contention.
+
+Caveats:
+  - Shared host (load average ~6-20 during runs); absolute times are inflated/noisy.
+    Same-machine stock-vs-PR ratios and seed-matched old-vs-new ratios are the robust
+    comparisons. See the .machine.json files for start load averages.
+  - PR #816 is based on vinecopulib main 433c4b1, four commits after 1.0.1
+    (#809, #814, #815, version bump); those base changes are present in the PR build.
+  - pyvinecopulib 1.0.1 was rebuilt from source for both stock and PR with
+    CIBUILDWHEEL=1 (x86-64-v3), matching the official wheel baseline; the official
+    PyPI 1.0.1 wheel was used for the stock control runs on this machine.
+  - Parametric fits were not rerun in full; accuracy/timing parametric rows are from
+    the committed paper results (Ultra 5 225 machine).

@@ -5,7 +5,7 @@ Everything the white paper reports comes from the scripts in this folder.
 | Script | What it does |
 | --- | --- |
 | `dgp.py` | Data-generating processes with known copula densities: Gaussian AR(1), a random parametric R-vine, and a non-simplified Gaussian mixture. Each DGP exposes its natural R-vine matrix when one exists. |
-| `run.py` | The original benchmark suite against pyvinecopulib: pair copulas, vines, thread scaling, AVX2 against portable kernels, and large dimensions. Writes one JSON line per fit and resumes from where it stopped. |
+| `run.py` | The original benchmark suite against pyvinecopulib: pair copulas, vines, thread scaling, AVX2 against portable kernels, and large dimensions. Writes one JSON line per fit and resumes from where it stopped; `--methods` selects a subset of `atomvine,pv-tll,pv-parametric` and `--label` records a baseline label (plus start load average) in `.machine.json`. |
 | `tune_penalty.py` | The grid search that chose the default small-sample penalty, on copulas and seeds that the benchmark suite does not use. |
 | `report.py` | Turns `run.py` JSON lines into the paper's figures (`paper/figures/`) and LaTeX tables and macros (`paper/generated/`). |
 | `odd_shapes.py` | Bivariate accuracy (KL from the true copula) on Gaussian-mixture copulas with unusual shapes, for ATOMS8, sink4, TLL (constant, linear, quadratic and grid-size variants) and parametric families. Includes the six original shapes and Mixture I--III of arXiv:1603.04229. |
@@ -15,6 +15,8 @@ Everything the white paper reports comes from the scripts in this folder.
 | `vine_standard.py` | Standard-suite comparison (Gaussian AR(1), Gaussian mixture, random parametric R-vine) with full structure selection: ATOMS8-only, mixed AIC/BIC, TLL and parametric (itau). |
 | `vine_mixed_threads.py` | Thread scaling of mixed-family selection, fixed-structure fitting and `logpdf`. |
 | `gpu_backend.py` | Batched CUDA/CPU-torch R-vine selection against the C++ selector (parity + timings), and differentiable `atomvine.torch` pair/vine operations on CPU and CUDA. |
+| `tll_variants.py` | Fit/evaluate every pyvinecopulib TLL variant (constant/linear/quadratic; grid 15/30/60), recording timing, KL, `npars` and finiteness checks; used to verify and time a patched pyvinecopulib build. |
+| `pr816_report.py` | Summarizes the on-machine paper rerun against vinecopulib PR #816 (and stock 1.0.1 controls) from the result files under `results/`, writing `results/paper_pr816_report.txt`. |
 | `hfunc_accuracy.py`, `hfunc_vine_impact.py`, `sink4_rank_step.py` | Supporting studies for the h-function tables and the sink4 rank step. |
 
 ```bash
@@ -36,6 +38,55 @@ python benchmarks/suite_v2.py --suite all \
 # Render a report from existing results
 python benchmarks/suite_v2.py --report benchmarks/results/suite_v2.jsonl
 ```
+
+Rerunning the paper suite against a patched-pyvinecopulib build (here vinecopulib PR #816;
+see `results/paper_pr816_comparison.md` for build commands, exact PR head SHA and results):
+
+```bash
+# in the venv with the matching patched pyvinecopulib and atomvine installed
+python benchmarks/tll_variants.py --out benchmarks/results/tll_variants_pr816.jsonl \
+    --label pr816-61ac552
+python benchmarks/run.py --suite all --methods atomvine,pv-tll --threads 10 \
+    --out benchmarks/results/paper_pr816.jsonl --label pr816-61ac552
+python benchmarks/pr816_report.py
+# stock on-machine control (official pyvinecopulib 1.0.1 wheel)
+python benchmarks/run.py --suite pair --methods pv-tll --threads 10 \
+    --out benchmarks/results/paper_stock101_pair_tll.jsonl --label stock-1.0.1-wheel
+python benchmarks/run.py --suite vine --quick --methods pv-tll --threads 10 \
+    --out benchmarks/results/paper_stock101_vine_quick.jsonl --label stock-1.0.1-wheel-quick
+python benchmarks/run.py --suite dims --methods pv-tll --threads 10 \
+    --out benchmarks/results/paper_stock101_dims_tll.jsonl --label stock-1.0.1-wheel-dims
+```
+
+`--methods` is optional; without it `run.py` keeps its original behavior and runs all three
+methods (pair, vine, dims) and the atomvine-only thread/kernel suites.  `tll_variants.py`
+accepts `--ns`, `--variants` and `--label` to compare stock and patched builds under the same
+keys.  The secondary suite reruns with the PR #816 build use the same grids as the committed
+files and write `*_pr816` outputs:
+
+```bash
+python benchmarks/odd_shapes.py --shape-set all \
+    --methods atomvine,atomvine-mle,tll-constant,tll-linear,tll-quadratic,tll-constant-g15,tll-quadratic-g15,tll-constant-g60,tll-quadratic-g60,par-itau,sink4,sink4-auto \
+    --out benchmarks/results/odd_shapes_pr816.jsonl
+python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes_pr816.jsonl \
+    > benchmarks/results/odd_shapes_pr816_report.txt
+python benchmarks/vine_odd_shapes.py --workers 4 --out benchmarks/results/vine_odd_shapes_pr816.jsonl
+python benchmarks/vine_odd_shapes.py --report benchmarks/results/vine_odd_shapes_pr816.jsonl \
+    > benchmarks/results/vine_odd_shapes_pr816_report.txt
+python benchmarks/vine_standard.py --workers 6 --out benchmarks/results/vine_standard_pr816.jsonl
+python benchmarks/vine_standard.py --report benchmarks/results/vine_standard_pr816.jsonl \
+    > benchmarks/results/vine_standard_pr816_report.txt
+python benchmarks/suite_v2.py --suite all --out benchmarks/results/suite_v2_pr816.jsonl \
+    --report-out benchmarks/results/suite_v2_pr816_report.txt --threads 16 --overwrite \
+    --shape-n 500,2000,10000,100000 --shape-seeds 3 --shape-n-test 100000 \
+    --d 5 --n 2000,10000 --reps 3 \
+    --eval-d 8 --eval-train-n 10000 --eval-n 10000 --eval-reps 5 --eval-threads 1
+```
+
+The stock controls for the PR #816 paper rerun are
+`paper_stock101_pair_tll.jsonl`, `paper_stock101_vine_quick.jsonl`,
+`paper_stock101_dims_tll.jsonl` and `tll_variants_{stock,pr816,base_433c4b1}.jsonl`; see
+`results/README.md` and `results/paper_pr816_comparison.md`.
 
 The four suites are:
 
@@ -102,6 +153,7 @@ Density values that pyvinecopulib returns as NaN (seen for some BB7 fits) are dr
 held-out average and counted in the `nonfinite` column, so they can be reported rather than
 silently poisoning the mean.
 
-Still open for issue #16: the optimised-kernel TLL fork is not in this repository, so it is not a
-baseline here; paper tables/figures and the limitations/related-work revision still need to be
-regenerated from suite v2 (see `results/README.md`).
+Still open for issue #16: the optimised-kernel TLL PR (vinecopulib #816) is not in this
+repository; its external rerun is stored under `results/paper_pr816*` and `tll_variants_*`.
+Paper tables/figures and the limitations/related-work revision still need to be regenerated
+from suite v2 (see `results/README.md`).

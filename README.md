@@ -308,6 +308,15 @@ atomvine fit has a fixed Newton cost. A 100-dimensional vine at n = 10 000 takes
 The d = 10, n = 100 000 fit takes 0.85 s on one thread (4.2× slower than on 10), and the
 AVX2 kernels are 1.6× faster than the portable ones.
 
+These numbers are for stock pyvinecopulib 1.0.1. Upstream vinecopulib PR #816 speeds up `tll`
+by roughly 6–63× on pair fits (more at n = 10⁵), 7–12× on vine fits and 9–12× at d = 25/50.
+In the paper-grid rerun on a shared i5-12600K (see
+[`benchmarks/results/paper_pr816_comparison.md`](benchmarks/results/paper_pr816_comparison.md)),
+`tll` and atomvine swap order: `tll` is faster at n ≤ 10⁴ and in most vine settings (median
+tll/atomvine fit-time ratio 0.77 vs 4.73 in the paper), while atomvine is still faster at the
+largest samples (about 1.7× at pair n = 10⁵ and 3.2× at d = 10, n = 10⁵); parametric speed-up
+is unaffected.
+
 Raw results, the machine description and the scripts are in [`benchmarks/`](benchmarks/);
 the white paper is in [`paper/`](paper/).
 
@@ -372,14 +381,18 @@ against the exact density. Mean KL(true ‖ fit) in millinats (lower is better):
 | 10 000 | 63 | 35 | 44 | **16** |
 | 100 000 | 42 | 18 | 28 | **10** |
 
-At n = 10⁵ the median fit takes 9.7 ms for sink4, 64 ms with the automatic penalty, 17 ms for
-atomvine and 1.5 s for `tll` (sink4 timed on an i5-12600K, the others on the 16-core
-benchmark host, so compare the times only roughly). The benchmark script is
+With PR #816 optimized `tll`, a same-host rerun of all nine odd shapes
+([`benchmarks/results/odd_shapes_pr816_report.txt`](benchmarks/results/odd_shapes_pr816_report.txt))
+gives median n = 10⁵ fit times of 16.5 ms for sink4, 17.7 ms for atomvine, 26 ms for
+`tll` constant (was 1.5 s with stock pyvinecopulib 1.0.1), 84 ms with the automatic sink4
+penalty and 1.1 s for parametric itau; accuracy is unchanged. The benchmark script is
 [`benchmarks/odd_shapes.py`](benchmarks/odd_shapes.py), with raw results and the combined
 report in [`benchmarks/results/`](benchmarks/results/). The fair-comparison suite v2
 (fixed/random/Dissmann vine structures, TLL variants, evaluation paths and the
-arXiv:1603.04229 shapes) is in [`benchmarks/suite_v2.py`](benchmarks/suite_v2.py) with results
-in [`benchmarks/results/suite_v2_report.txt`](benchmarks/results/suite_v2_report.txt). The wheels are built for any x86-64 CPU
+arXiv:1603.04229 shapes) is in [`benchmarks/suite_v2.py`](benchmarks/suite_v2.py), with the
+committed results in [`benchmarks/results/suite_v2_report.txt`](benchmarks/results/suite_v2_report.txt)
+and the PR #816 rerun in [`benchmarks/results/suite_v2_pr816_report.txt`](benchmarks/results/suite_v2_pr816_report.txt)
+(TLL fit times drop up to ~123× there with identical KL accuracy). The wheels are built for any x86-64 CPU
 and the fit first rank-transforms the data, so on the same CPU the packaged fit takes 8 to
 15 ms (n = 10³ to 10⁵) and the automatic penalty 80 to 95 ms on one thread, or about 25 ms
 with `FitControlsSink4(num_threads=6)`.
@@ -412,28 +425,32 @@ h-outputs loses about 0.1 nats). sink4 edges count their effective degrees of fr
 An 8-dimensional D-vine whose first three trees hold the six mixture copulas above (three of
 them twice) and parametric copulas (`benchmarks/vine_odd_shapes.py`). Every method fits the
 true structure, so only the pair copulas differ. KL(true ‖ fit) of the whole vine in
-millinats on 10⁵ held-out points and fit time on one thread (Windows, Intel Core 12th gen):
+millinats on 10⁵ held-out points and fit time on one thread (PR #816 rerun, shared Linux host):
 
 | n | atomvine | sink4 | mixed (AIC) | `tll` | parametric (itau) |
 | --- | --- | --- | --- | --- | --- |
-| 2 000 | 1471 / 0.16 s | **571** / 2.1 s | **571** / 2.2 s | 1104 / 1.0 s | 3006 / 0.9 s |
-| 10 000 | 1000 / 0.21 s | **280** / 2.6 s | **280** / 2.7 s | 671 / 5.7 s | 2997 / 4.3 s |
-| 100 000 | 660 / 0.52 s | **169** / 3.0 s | **169** / 3.0 s | 352 / 102 s | 2997 / 37 s |
+| 2 000 | 1472 / 0.25 s | **571** / 1.7 s | **571** / 2.0 s | 1104 / 0.05 s | 3006 / 0.9 s |
+| 10 000 | 992 / 0.20 s | **280** / 2.7 s | **280** / 3.8 s | 671 / 0.44 s | 2997 / 3.6 s |
+| 100 000 | 654 / 0.68 s | **169** / 2.6 s | **169** / 2.4 s | 352 / 2.1 s | 2997 / 35 s |
 
 On this suite the AIC choice picks sink4 on every non-independent edge, so the mixed vine is the
-sink4 vine; fitting both families costs little over sink4 alone.
+sink4 vine; fitting both families costs little over sink4 alone. The PR #816 rerun makes `tll`
+faster than sink4/mixed at all three sample sizes, while sink4/mixed keep lower KL gaps;
+stock-TLL timings in the older report were dominated by the old `tll` cost.
 
 The standard-suite comparison (`benchmarks/vine_standard.py`; full Dissmann structure selection
 on the Gaussian AR(1), Gaussian mixture and random parametric R-vine DGPs, d = 5 and 10) is in
-`benchmarks/results/vine_standard_mixed_report.txt`. Mixed-AIC helps when the dependence is
-not Gaussian or has multimodal/mixture edges: on the Gaussian mixture at d = 5 it improves the
-held-out KL from 456.4 to 452.6 mnats at n = 10 000 (446.0 to 438.6 at n = 100 000), and on the
-random parametric R-vine at d = 10, n = 1000 from 1050 to 858 mnats. On the Gaussian AR(1) vine
-it is slightly worse than ATOMS8-only at small n (AIC picks sink4 on four edges, 6.5 vs 4.5
-mnats at n = 10 000) because sink4 has more effective degrees of freedom there. It is much
-faster than TLL/parametric at n = 100 000 (about 4–9 s vs 30–160 s on one thread), and
-about 3–10× slower than ATOMS8-only depending on the number of candidate edges. Thread scaling
-of mixed selection, fixed-structure fitting and evaluation is in
+`benchmarks/results/vine_standard_pr816_report.txt` (PR #816) and
+`benchmarks/results/vine_standard_mixed_report.txt` (stock). Accuracy is unchanged; mixed-AIC
+helps when the dependence is not Gaussian or has multimodal/mixture edges: on the Gaussian
+mixture at d = 5 it improves the held-out KL from 456.4 to 452.6 mnats at n = 10 000 (446.0 to
+438.6 at n = 100 000), and on the random parametric R-vine at d = 10, n = 1000 from 1050 to 858
+mnats. On the Gaussian AR(1) vine it is slightly worse than ATOMS8-only at small n (AIC picks
+sink4 on four edges, 6.5 vs 4.5 mnats at n = 10 000) because sink4 has more effective degrees
+of freedom there. With PR #816 `tll` at n = 100 000 takes about 1.4–2.1 s at d = 5, faster than
+mixed (2.5–5 s) and parametric (22–35 s) on the same host, so mixed is no longer faster than
+TLL there; it remains faster than parametric and about 3–10× slower than ATOMS8-only depending
+on the number of candidate edges. Thread scaling of mixed selection, fixed-structure fitting and evaluation is in
 `benchmarks/results/vine_mixed_threads_report.txt`.
 
 ## Development

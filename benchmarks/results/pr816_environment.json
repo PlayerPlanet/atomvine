@@ -1,0 +1,57 @@
+{
+  "purpose": "Paper benchmark rerun against vinecopulib PR #816 (optimized TLL)",
+  "worktree": "/tmp/boats/b3ec6633e/worktrees/bench-816",
+  "branch": "v03/bench-816",
+  "pr": {
+    "url": "https://github.com/vinecopulib/vinecopulib/pull/816",
+    "title": "perf(bicop): make tll fits several times faster",
+    "head_sha": "61ac552d0a9495c9b37cd55392970b88b324a53d",
+    "base_sha": "433c4b1ec8bcdb036d9e270299bea2820d60282c",
+    "post_1_0_1_base_commits": ["#809", "#814", "#815", "1.1.0 cycle version bump"]
+  },
+  "pyvinecopulib": {
+    "version": "1.0.1",
+    "tag_sha": "f7537c23cc97a8389221f6478159324f0d64ebb8",
+    "variants": {
+      "pr816": {"path": "/tmp/boats/b3ec6633e/external/pr816/pv-pr816", "venv": "/tmp/boats/b3ec6633e/external/pr816/venv-pr816", "vinecopulib": "61ac552d0a9495c9b37cd55392970b88b324a53d"},
+      "base_control": {"path": "/tmp/boats/b3ec6633e/external/pr816/pv-base", "venv": "/tmp/boats/b3ec6633e/external/pr816/venv-base", "vinecopulib": "433c4b1ec8bcdb036d9e270299bea2820d60282c"},
+      "stock_source": {"path": "/tmp/boats/b3ec6633e/external/pr816/pv-stock", "venv": "/tmp/boats/b3ec6633e/external/pr816/venv-stock", "vinecopulib": "4cec4ece24b48ac3dfbf47488c3c3a686a01f147"},
+      "stock_wheel": {"venv": "/tmp/boats/b3ec6633e/external/pr816/venv-wheel", "source": "PyPI pyvinecopulib==1.0.1"}
+    }
+  },
+  "build_flags": {
+    "source_builds": "CIBUILDWHEEL=1 EIGEN3_INCLUDE_DIR=/usr/include/eigen3 Boost_INCLUDE_DIRS=/usr/include CMAKE_BUILD_PARALLEL_LEVEL=8 uv pip install --python <venv>/bin/python --reinstall -e . --no-build-isolation",
+    "release_flags": "-O3 -DNDEBUG -march=x86-64-v3 -flto=auto",
+    "note": "CIBUILDWHEEL=1 makes source builds match the distributed wheel's x86-64-v3 flags; the official PyPI 1.0.1 wheel was used for stock control runs."
+  },
+  "machine": {
+    "host": "whenever",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12600K",
+    "logical_cpus": 16,
+    "ram_gib": 31,
+    "os": "Linux-6.8.0-163-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "numpy": "2.6.0",
+    "scipy": "1.18.1",
+    "atomvine": "0.1.0",
+    "kernels": "avx2",
+    "contention": "shared host; load average observed roughly 6-20 during runs (see individual .machine.json files for start values); wall times inflated/noisy"
+  },
+  "commands": [
+    "python benchmarks/tll_variants.py --out benchmarks/results/tll_variants_stock.jsonl --label stock-1.0.1-wheel",
+    "python benchmarks/tll_variants.py --out benchmarks/results/tll_variants_pr816.jsonl --label pr816-61ac552",
+    "python benchmarks/tll_variants.py --out benchmarks/results/tll_variants_base_433c4b1.jsonl --label base-433c4b1",
+    "python benchmarks/run.py --suite all --methods atomvine,pv-tll --threads 10 --out benchmarks/results/paper_pr816.jsonl --label pr816-61ac552",
+    "python benchmarks/run.py --suite pair --methods pv-tll --threads 10 --out benchmarks/results/paper_stock101_pair_tll.jsonl --label stock-1.0.1-wheel",
+    "python benchmarks/run.py --suite vine --quick --methods pv-tll --threads 10 --out benchmarks/results/paper_stock101_vine_quick.jsonl --label stock-1.0.1-wheel-quick",
+    "python benchmarks/run.py --suite dims --methods pv-tll --threads 10 --out benchmarks/results/paper_stock101_dims_tll.jsonl --label stock-1.0.1-wheel-dims",
+    "python benchmarks/pr816_report.py",
+    "python benchmarks/odd_shapes.py --shape-set all --methods atomvine,atomvine-mle,tll-constant,tll-linear,tll-quadratic,tll-constant-g15,tll-quadratic-g15,tll-constant-g60,tll-quadratic-g60,par-itau,sink4,sink4-auto --out benchmarks/results/odd_shapes_pr816.jsonl",
+    "python benchmarks/odd_shapes.py --report benchmarks/results/odd_shapes_pr816.jsonl > benchmarks/results/odd_shapes_pr816_report.txt",
+    "python benchmarks/vine_odd_shapes.py --workers 4 --out benchmarks/results/vine_odd_shapes_pr816.jsonl",
+    "python benchmarks/vine_odd_shapes.py --report benchmarks/results/vine_odd_shapes_pr816.jsonl > benchmarks/results/vine_odd_shapes_pr816_report.txt",
+    "python benchmarks/vine_standard.py --workers 6 --out benchmarks/results/vine_standard_pr816.jsonl",
+    "python benchmarks/vine_standard.py --report benchmarks/results/vine_standard_pr816.jsonl > benchmarks/results/vine_standard_pr816_report.txt",
+    "python benchmarks/suite_v2.py --suite all --out benchmarks/results/suite_v2_pr816.jsonl --report-out benchmarks/results/suite_v2_pr816_report.txt --threads 16 --overwrite --shape-n 500,2000,10000,100000 --shape-seeds 3 --shape-n-test 100000 --d 5 --n 2000,10000 --reps 3 --eval-d 8 --eval-train-n 10000 --eval-n 10000 --eval-reps 5 --eval-threads 1"
+  ]
+}

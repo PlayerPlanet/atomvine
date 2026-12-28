@@ -1,0 +1,124 @@
+Standard-suite mixed-family vine comparison; full Dissmann selection for every method.
+machine: 12th Gen Intel(R) Core(TM) i5-12600K (Linux-6.8.0-163-generic-x86_64-with-glibc2.39); 16 logical CPUs, 1 thread per fit, 6 workers, kernels=avx2
+held-out n = 20000; mean over seeds (count in brackets)
+
+gauss-ar1      d=5  n=  1000 (truth   0.8823 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          0.8560    26.3 +-1.2      0.28  [3] atoms8 4.0, indep 6.0
+  mixed-aic       0.8480    34.3 +-5.1      1.52  [3] indep 5.7, sink4 4.3
+  mixed-bic       0.8511    31.2 +-2.1      1.64  [3] indep 6.0, sink4 4.0
+  tll             0.8437    38.6 +-3.2      0.01  [3] indep 6.0, tll 4.0
+  par-itau        0.8726     9.6 +-1.3      0.20  [3] clayton 0.3, frank 0.7, gaussian 3.7, indep 3.7, joe 1.3, student 0.3
+
+gauss-ar1      d=5  n= 10000 (truth   0.8827 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          0.8782     4.5 +-0.1      0.27  [2] atoms8 4.0, indep 6.0
+  mixed-aic       0.8762     6.5 +-0.0      2.34  [2] indep 6.0, sink4 4.0
+  mixed-bic       0.8762     6.5 +-0.0      2.05  [2] indep 6.0, sink4 4.0
+  tll             0.8715    11.2 +-0.3      0.15  [2] indep 6.0, tll 4.0
+  par-itau        0.8824     0.3 +-0.3      2.46  [2] gaussian 4.5, gumbel 1.0, indep 4.5
+
+gauss-ar1      d=5  n=100000 (truth   0.8827 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          0.8821     0.6 +-0.3      0.62  [2] atoms8 4.0, indep 6.0
+  mixed-aic       0.8818     0.9 +-0.2      1.92  [2] indep 6.0, sink4 4.0
+  mixed-bic       0.8818     0.9 +-0.2      2.54  [2] indep 6.0, sink4 4.0
+  tll             0.8797     3.0 +-0.5      1.55  [2] indep 6.0, tll 4.0
+  par-itau        0.8826     0.0 +-0.0     20.88  [2] gaussian 4.0, gumbel 1.5, indep 4.0, joe 0.5
+
+gauss-mixture  d=5  n=  1000 (truth   1.5144 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.0131   501.3 +-7.3      0.16  [3] atoms8 7.0, indep 3.0
+  mixed-aic       1.0321   482.3 +-7.0      1.82  [3] indep 3.0, sink4 7.0
+  mixed-bic       0.9791   535.3 +-15.1     1.45  [3] indep 4.7, sink4 5.3
+  tll             0.9379   576.6 +-34.9     0.02  [3] indep 3.7, tll 6.3
+  par-itau        0.9956   518.8 +-16.3     0.19  [3] clayton 0.3, gaussian 3.0, indep 1.3, student 5.3
+
+gauss-mixture  d=5  n= 10000 (truth   1.5113 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.0549   456.4 +-2.5      0.21  [2] atoms8 7.0, indep 3.0
+  mixed-aic       1.0587   452.6 +-1.9      2.40  [2] indep 2.0, sink4 8.0
+  mixed-bic       1.0580   453.3 +-2.6      2.04  [2] indep 3.0, sink4 7.0
+  tll             1.0536   457.8 +-4.0      0.11  [2] indep 3.0, tll 7.0
+  par-itau        1.0146   496.7 +-1.0      2.88  [2] clayton 0.5, gaussian 3.0, indep 2.0, joe 0.5, student 4.0
+
+gauss-mixture  d=5  n=100000 (truth   1.5113 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.0653   446.0 +-1.3      0.66  [2] atoms8 7.0, indep 3.0
+  mixed-aic       1.0727   438.6 +-0.7      2.49  [2] indep 3.0, sink4 7.0
+  mixed-bic       1.0697   441.6 +-2.0      2.63  [2] atoms8 2.5, indep 3.0, sink4 4.5
+  tll             1.0712   440.1 +-1.6      1.39  [2] indep 3.0, tll 7.0
+  par-itau        1.0145   496.8 +-1.6     34.78  [2] clayton 0.5, gaussian 3.0, gumbel 0.5, indep 1.0, joe 1.0, student 4.0
+
+param-vine     d=5  n=  1000 (truth   1.8418 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.6640   177.8 +-59.2     0.30  [3] atoms8 9.7, indep 0.3
+  mixed-aic       1.6774   164.5 +-67.5     3.01  [3] sink4 10.0
+  mixed-bic       1.6753   166.6 +-63.6     2.59  [3] atoms8 0.3, indep 0.7, sink4 9.0
+  tll             1.5856   256.3 +-71.8     0.03  [3] indep 0.3, tll 9.7
+  par-itau        1.6777   164.1 +-67.7     0.26  [3] clayton 1.0, gumbel 2.7, joe 2.3, student 4.0
+
+param-vine     d=5  n= 10000 (truth   1.9840 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.8541   129.9 +-79.2     0.53  [2] atoms8 10.0
+  mixed-aic       1.8590   125.0 +-75.0     4.48  [2] sink4 10.0
+  mixed-bic       1.8554   128.5 +-78.6     4.28  [2] atoms8 0.5, sink4 9.5
+  tll             1.7780   206.0 +-127.1    0.22  [2] tll 10.0
+  par-itau        1.7462   237.7 +-138.0    3.46  [2] clayton 1.0, frank 0.5, gumbel 2.0, joe 2.0, student 4.5
+
+param-vine     d=5  n=100000 (truth   1.9840 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.8671   116.8 +-74.4     1.62  [2] atoms8 10.0
+  mixed-aic       1.8702   113.8 +-72.3     4.95  [2] sink4 10.0
+  mixed-bic       1.8679   116.1 +-74.6     5.25  [2] atoms8 1.0, sink4 9.0
+  tll             1.8101   173.9 +-123.7    2.11  [2] tll 10.0
+  par-itau        1.7457   238.3 +-141.7   21.85  [2] clayton 0.5, frank 1.0, gumbel 2.5, joe 2.5, student 3.5
+
+gauss-ar1      d=10 n=  1000 (truth   1.9884 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.9242    64.2 +-1.7      0.44  [2] atoms8 9.0, indep 36.0
+  mixed-aic       1.9179    70.6 +-0.7      6.10  [2] indep 36.0, sink4 9.0
+  mixed-bic       1.9179    70.6 +-0.7      7.03  [2] indep 36.0, sink4 9.0
+  tll             1.9017    86.8 +-3.4      0.07  [2] indep 36.0, tll 9.0
+  par-itau        1.9566    31.9 +-3.8      0.97  [2] clayton 2.0, frank 5.5, gaussian 10.0, gumbel 1.0, indep 21.5, joe 4.0, student 1.0
+
+gauss-ar1      d=10 n= 10000 (truth   1.9835 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          1.9732    10.3 +-0.0      0.55  [1] atoms8 9.0, indep 36.0
+  mixed-aic       1.9685    15.0 +-0.0      8.99  [1] indep 35.0, sink4 10.0
+  mixed-bic       1.9692    14.3 +-0.0      7.40  [1] indep 36.0, sink4 9.0
+  tll             1.9604    23.1 +-0.0      0.58  [1] indep 36.0, tll 9.0
+  par-itau        1.9813     2.2 +-0.0      7.69  [1] clayton 3.0, gaussian 10.0, gumbel 4.0, indep 26.0, joe 2.0
+
+gauss-mixture  d=10 n=  1000 (truth   3.9308 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          2.3955  1535.3 +-12.2     0.72  [2] atoms8 17.0, indep 28.0
+  mixed-aic       2.4070  1523.8 +-15.6     7.05  [2] indep 27.0, sink4 18.0
+  mixed-bic       2.2620  1668.8 +-58.1    15.11  [2] indep 33.5, sink4 11.5
+  tll             2.1459  1784.9 +-15.2     0.17  [2] indep 32.0, tll 13.0
+  par-itau        2.3233  1607.5 +-5.4      1.48  [2] clayton 1.5, frank 0.5, gaussian 7.5, gumbel 0.5, indep 21.0, joe 2.0, student 12.0
+
+gauss-mixture  d=10 n= 10000 (truth   3.9137 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          2.4738  1439.9 +-0.0      0.94  [1] atoms8 18.0, indep 27.0
+  mixed-aic       2.4717  1442.0 +-0.0      9.04  [1] indep 26.0, sink4 19.0
+  mixed-bic       2.4716  1442.1 +-0.0     20.03  [1] indep 28.0, sink4 17.0
+  tll             2.4421  1471.6 +-0.0      1.21  [1] indep 28.0, tll 17.0
+  par-itau        2.4207  1493.0 +-0.0     17.15  [1] clayton 2.0, gaussian 9.0, indep 23.0, joe 2.0, student 9.0
+
+param-vine     d=10 n=  1000 (truth   5.9592 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          4.9091  1050.1 +-102.2    1.20  [2] atoms8 37.0, indep 8.0
+  mixed-aic       5.1012   858.0 +-50.4    10.55  [2] atoms8 0.5, indep 3.5, sink4 41.0
+  mixed-bic       4.8232  1136.0 +-64.6     8.63  [2] atoms8 0.5, indep 14.0, sink4 30.5
+  tll             4.3924  1566.8 +-251.3    0.06  [2] indep 13.0, tll 32.0
+  par-itau        4.9192  1040.0 +-171.6    0.70  [2] clayton 4.0, frank 3.5, gaussian 3.5, gumbel 10.5, indep 1.0, joe 6.5, student 16.0
+
+param-vine     d=10 n= 10000 (truth   4.9222 ll/obs)
+  method     test ll/obs   KL (mnats)   fit (s)  families chosen
+  atoms8          4.2827   639.5 +-0.0      1.04  [1] atoms8 45.0
+  mixed-aic       4.3108   611.4 +-0.0     10.20  [1] sink4 45.0
+  mixed-bic       4.2706   651.6 +-0.0      6.60  [1] indep 4.0, sink4 41.0
+  tll             4.2082   714.0 +-0.0      0.31  [1] indep 1.0, tll 44.0
+  par-itau        4.1609   761.3 +-0.0      4.64  [1] clayton 4.0, frank 3.0, gumbel 6.0, joe 7.0, student 25.0
+

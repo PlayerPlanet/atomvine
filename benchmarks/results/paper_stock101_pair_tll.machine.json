@@ -1,0 +1,17 @@
+{
+  "host": "whenever",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12600K",
+  "cores": 16,
+  "python": "3.12.3",
+  "python_executable": "/tmp/boats/b3ec6633e/external/pr816/venv-wheel/bin/python",
+  "atomvine": "0.1.0",
+  "pyvinecopulib": "1.0.1",
+  "pyvinecopulib_file": "/tmp/boats/b3ec6633e/external/pr816/venv-wheel/lib/python3.12/site-packages/pyvinecopulib/__init__.py",
+  "kernels": "avx2",
+  "label": "stock-1.0.1-wheel",
+  "loadavg_start": [
+    7.740234375,
+    9.09033203125,
+    10.3857421875
+  ]
+}
