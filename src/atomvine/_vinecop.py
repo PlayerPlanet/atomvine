@@ -821,6 +821,8 @@ class _Sampler:
         memo: dict = {}
 
         def emit(kind: int, core_edge, a: int, b: int) -> int:
+            if core_edge.family != 0:
+                raise ValueError("compiled sampling plans support ATOMS8 edges only")
             steps.append([kind, *self.index[id(core_edge)], a, b])
             return d + len(steps) - 1
 
