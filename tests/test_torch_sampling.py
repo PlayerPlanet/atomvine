@@ -121,3 +121,12 @@ def test_rejects_non_uniform_inputs(vine):
             s.inverse_rosenblatt(bad)
         with pytest.raises(ValueError, match=match):
             s.rosenblatt(bad)
+
+
+def test_rejects_sink4_vines():
+    vine = av.Vinecop.from_data(
+        _data(400, 2, 2),
+        controls=av.FitControlsVinecop(family_set=("sink4",), num_threads=2),
+    )
+    with pytest.raises(ValueError, match="ATOMS8-only"):
+        VineSampler(vine, device="cpu")
