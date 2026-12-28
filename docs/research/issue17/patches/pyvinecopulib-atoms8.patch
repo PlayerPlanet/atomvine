@@ -1,0 +1,142 @@
+diff --git a/src/include/bicop/family.hpp b/src/include/bicop/family.hpp
+index 82d931e..4e1323a 100644
+--- a/src/include/bicop/family.hpp
++++ b/src/include/bicop/family.hpp
+@@ -35,7 +35,8 @@ inline void init_bicop_family(nb::module_& module) {
+       - ``bb7``: BB7 copula,
+       - ``bb8``: BB8 copula,
+       - ``tawn``: Tawn copula,
+-      - ``tll``: Transformation local-likelihood (nonparametric) copula.
++      - ``tll``: Transformation local-likelihood (nonparametric) copula,
++      - ``atoms8``: ATOMS8 Hermite-plus-tail-atoms (nonparametric) copula.
+ 
+     See the :mod:`pyvinecopulib.families` module documentation for the
+     named family-group constants (``parametric``, ``elliptical``,
+@@ -54,6 +55,7 @@ inline void init_bicop_family(nb::module_& module) {
+       .value("bb8", BicopFamily::bb8, bicopfamily_doc.bb8.doc)
+       .value("tawn", BicopFamily::tawn, bicopfamily_doc.tawn.doc)
+       .value("tll", BicopFamily::tll, bicopfamily_doc.tll.doc)
++      .value("atoms8", BicopFamily::atoms8, bicopfamily_doc.atoms8.doc)
+       .export_values();
+ 
+   module.attr("all") = bicop_families::all;
+diff --git a/src/pyvinecopulib/families/__init__.py b/src/pyvinecopulib/families/__init__.py
+index 0533721..93a0b8f 100644
+--- a/src/pyvinecopulib/families/__init__.py
++++ b/src/pyvinecopulib/families/__init__.py
+@@ -32,7 +32,9 @@ Notes
+ - *Extreme-value* — ``tawn`` (three parameters); ``gumbel`` is also
+   an extreme-value copula.
+ - *Nonparametric* — ``tll`` (transformation local-likelihood
+-  estimator).
++  estimator), plus the opt-in research prototype ``atoms8`` (tensor
++  Hermite plus corner tail atoms; not in ``all`` or ``nonparametric``
++  yet).
+ 
+ See :class:`BicopFamily` for the per-member identifier.
+ 
+@@ -40,7 +42,7 @@ See :class:`BicopFamily` for the per-member identifier.
+ 
+ - ``all`` — every family above.
+ - ``parametric`` — every family except ``tll``.
+-- ``nonparametric`` — ``indep``, ``tll``.
++- ``nonparametric`` — ``indep``, ``tll`` (``atoms8`` is opt-in).
+ - ``one_par`` — single-parameter parametric families
+   (``gaussian``, ``clayton``, ``gumbel``, ``frank``, ``joe``).
+ - ``two_par`` — two-parameter parametric families
+@@ -64,7 +66,7 @@ See :class:`BicopFamily` for the per-member identifier.
+   ``bb1``, ``bb6``, ``bb7``, ``bb8``, ``tawn``).
+ - ``rotationless`` — families that already cover positive and negative
+   dependence and therefore have no rotation
+-  (``indep``, ``gaussian``, ``student``, ``frank``, ``tll``).
++  (``indep``, ``gaussian``, ``student``, ``frank``, ``tll``, ``atoms8``).
+ 
+ The :doc:`concepts page </concepts>` provides a tabular overview of
+ every family above with parameter ranges, rotations, tail
+@@ -79,6 +81,7 @@ from ..pyvinecopulib_ext import (
+   all,  # noqa: A004
+   analytic_derivs,
+   archimedean,
++  atoms8,
+   bb,
+   bb1,
+   bb6,
+@@ -112,6 +115,7 @@ __all__ = [
+   "all",
+   "analytic_derivs",
+   "archimedean",
++  "atoms8",
+   "bb",
+   "bb1",
+   "bb6",
+diff --git a/tests/test_bicop_atoms8.py b/tests/test_bicop_atoms8.py
+new file mode 100644
+index 0000000..a367e94
+--- /dev/null
++++ b/tests/test_bicop_atoms8.py
+@@ -0,0 +1,65 @@
++"""Smoke tests for the opt-in ATOMS8 research family."""
++
++from math import erf, sqrt
++
++import numpy as np
++import pytest
++
++import pyvinecopulib as pv
++
++
++def _u(n: int = 500, seed: int = 1) -> np.ndarray:
++  rng = np.random.default_rng(seed)
++  z = rng.standard_normal((n, 2))
++  z[:, 1] = 0.6 * z[:, 0] + 0.8 * z[:, 1]
++  cdf = np.vectorize(lambda x: 0.5 * (1.0 + erf(x / sqrt(2.0))))
++  return cdf(z)
++
++
++def test_atoms8_is_opt_in_and_rotationless() -> None:
++  assert pv.families.atoms8 == pv.BicopFamily.atoms8
++  assert pv.families.atoms8 in pv.families.rotationless
++  assert pv.families.atoms8 not in pv.families.all
++  cop = pv.Bicop.from_family(pv.families.atoms8)
++  assert cop.family == pv.families.atoms8
++  assert cop.family_name == "ATOMS8"
++  assert cop.parameters.shape == (52, 1)
++  with pytest.raises(RuntimeError):
++    pv.Bicop.from_family(pv.families.atoms8, rotation=90)
++
++
++def test_atoms8_fit_eval_and_roundtrip() -> None:
++  u = _u()
++  cop = pv.Bicop.from_data(
++    u, pv.FitControlsBicop(family_set=[pv.families.atoms8], num_threads=1)
++  )
++  assert cop.family == pv.families.atoms8
++  assert cop.npars > 0.0
++  e = np.random.default_rng(2).uniform(0.01, 0.99, size=(100, 2))
++  for method in ("pdf", "cdf", "hfunc1", "hfunc2", "hinv1", "hinv2"):
++    values = getattr(cop, method)(e)
++    assert values.shape == (100,)
++    assert np.all(np.isfinite(values))
++  h1 = cop.hfunc1(np.column_stack([e[:, 0], cop.hinv1(e)]))
++  h2 = cop.hfunc2(np.column_stack([cop.hinv2(e), e[:, 1]]))
++  np.testing.assert_allclose(h1, e[:, 1], atol=1e-8)
++  np.testing.assert_allclose(h2, e[:, 0], atol=1e-8)
++  back = pv.Bicop.from_json(cop.to_json())
++  np.testing.assert_allclose(back.pdf(e), cop.pdf(e), atol=1e-6)
++  flipped = cop.flip()
++  np.testing.assert_allclose(flipped.pdf(e), cop.pdf(e[:, ::-1]), atol=1e-6)
++  np.testing.assert_allclose(
++    flipped.hfunc1(e), cop.hfunc2(e[:, ::-1]), atol=1e-10
++  )
++
++
++def test_atoms8_in_vinecop() -> None:
++  u = _u(300)
++  vc = pv.Vinecop.from_data(
++    u, controls=pv.FitControlsVinecop(family_set=[pv.families.atoms8], num_threads=2)
++  )
++  assert all(
++    c.family == pv.families.atoms8 for tree in vc.pair_copulas for c in tree
++  )
++  back = pv.Vinecop.from_json(vc.to_json())
++  np.testing.assert_allclose(back.loglik(u), vc.loglik(u), atol=1e-10)
