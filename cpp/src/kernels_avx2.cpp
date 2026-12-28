@@ -1,6 +1,7 @@
 // AVX2 + FMA kernels. This file alone is compiled with -mavx2 -mfma (/arch:AVX2 on MSVC);
 // dispatch.cpp only calls into it after checking the CPU supports both.
 #include <atomvine/kernels.hpp>
+#include <atomvine/pair.hpp>
 
 #include <immintrin.h>
 
@@ -73,34 +74,46 @@ void vexp_avx2(const double* x, double* out, int n) {
     for (; i < n; ++i) out[i] = std::exp(std::clamp(x[i], -700.0, 700.0));
 }
 
-// C = A^T A, register-blocked 4 x 16 microkernel over 256-row panels.
-void syrk_avx2(const float* A, int nrows, float* C) {
+// C = A^T A for the leading nvalid x nvalid block, symmetric. Register-blocked 4 x 8
+// microkernel over 256-row panels, computing only the upper triangle (j0 >= i0 rounded down
+// to a multiple of 8) and mirroring it. Every entry is accumulated over k in the same order
+// with the same FMA as the full product, so the values match the unblocked product exactly.
+void syrk_avx2(const float* A, int nrows, int nvalid, float* C) {
     std::memset(C, 0, sizeof(float) * PP * PP);
+    const int nv = std::min(nvalid, PP);
     const int KB = 256;
-    for (int k0 = 0; k0 < nrows; k0 += KB) {
-        const int k1 = std::min(k0 + KB, nrows);
-        for (int i0 = 0; i0 < PP; i0 += 4)
-            for (int j0 = 0; j0 < PP; j0 += 16) {
-                float* c0 = C + static_cast<std::size_t>(i0) * PP + j0;
-                __m256 a00 = _mm256_loadu_ps(c0), a01 = _mm256_loadu_ps(c0 + 8);
-                __m256 a10 = _mm256_loadu_ps(c0 + PP), a11 = _mm256_loadu_ps(c0 + PP + 8);
-                __m256 a20 = _mm256_loadu_ps(c0 + 2 * PP), a21 = _mm256_loadu_ps(c0 + 2 * PP + 8);
-                __m256 a30 = _mm256_loadu_ps(c0 + 3 * PP), a31 = _mm256_loadu_ps(c0 + 3 * PP + 8);
+    for (int i0 = 0; i0 < nv; i0 += 4) {
+        const int i1 = std::min(i0 + 4, nv);
+        const int jstart = (i0 / 8) * 8;
+        for (int j0 = jstart; j0 < nv; j0 += 8) {
+            __m256 c0 = _mm256_setzero_ps(), c1 = c0, c2 = c0, c3 = c0;
+            for (int k0 = 0; k0 < nrows; k0 += KB) {
+                const int k1 = std::min(k0 + KB, nrows);
                 for (int k = k0; k < k1; ++k) {
                     const float* row = A + static_cast<std::size_t>(k) * PP;
-                    __m256 v0 = _mm256_loadu_ps(row + j0), v1 = _mm256_loadu_ps(row + j0 + 8);
-                    __m256 b0 = _mm256_broadcast_ss(row + i0), b1 = _mm256_broadcast_ss(row + i0 + 1);
-                    __m256 b2 = _mm256_broadcast_ss(row + i0 + 2), b3 = _mm256_broadcast_ss(row + i0 + 3);
-                    a00 = _mm256_fmadd_ps(b0, v0, a00); a01 = _mm256_fmadd_ps(b0, v1, a01);
-                    a10 = _mm256_fmadd_ps(b1, v0, a10); a11 = _mm256_fmadd_ps(b1, v1, a11);
-                    a20 = _mm256_fmadd_ps(b2, v0, a20); a21 = _mm256_fmadd_ps(b2, v1, a21);
-                    a30 = _mm256_fmadd_ps(b3, v0, a30); a31 = _mm256_fmadd_ps(b3, v1, a31);
+                    const __m256 v = _mm256_loadu_ps(row + j0);
+                    c0 = _mm256_fmadd_ps(_mm256_broadcast_ss(row + i0), v, c0);
+                    if (i1 > i0 + 1) c1 = _mm256_fmadd_ps(_mm256_broadcast_ss(row + i0 + 1), v, c1);
+                    if (i1 > i0 + 2) c2 = _mm256_fmadd_ps(_mm256_broadcast_ss(row + i0 + 2), v, c2);
+                    if (i1 > i0 + 3) c3 = _mm256_fmadd_ps(_mm256_broadcast_ss(row + i0 + 3), v, c3);
                 }
-                _mm256_storeu_ps(c0, a00); _mm256_storeu_ps(c0 + 8, a01);
-                _mm256_storeu_ps(c0 + PP, a10); _mm256_storeu_ps(c0 + PP + 8, a11);
-                _mm256_storeu_ps(c0 + 2 * PP, a20); _mm256_storeu_ps(c0 + 2 * PP + 8, a21);
-                _mm256_storeu_ps(c0 + 3 * PP, a30); _mm256_storeu_ps(c0 + 3 * PP + 8, a31);
             }
+            alignas(32) float vals[4][8];
+            _mm256_store_ps(vals[0], c0);
+            _mm256_store_ps(vals[1], c1);
+            _mm256_store_ps(vals[2], c2);
+            _mm256_store_ps(vals[3], c3);
+            const int j1 = std::min(j0 + 8, nv);
+            for (int i = i0; i < i1; ++i) {
+                float* Ci = C + static_cast<std::size_t>(i) * PP;
+                const int jb = std::max(j0, i);
+                for (int j = jb; j < j1; ++j) {
+                    const float v = vals[i - i0][j - j0];
+                    Ci[j] = v;
+                    C[static_cast<std::size_t>(j) * PP + i] = v;
+                }
+            }
+        }
     }
 }
 
@@ -209,11 +222,181 @@ void lincomb_avx2(const double* const* rows, const double* c, int m, double* out
     }
 }
 
+void fit_mu_avx2(const float* PhiF, int ng, int pf, const double* e, double* mu) {
+    for (int p = 0; p < pf; ++p) mu[p] = 0.0;
+    // Accumulate 4 parameters per vector; the table rows stay in L2 between parameter blocks.
+    for (int p0 = 0; p0 < pf; p0 += 16) {
+        const int p1 = std::min(p0 + 16, pf);
+        const int nb = (p1 - p0 + 3) / 4;
+        __m256d acc[4];
+        for (int b = 0; b < nb; ++b) acc[b] = _mm256_setzero_pd();
+        for (int i = 0; i < ng; ++i) {
+            const __m256d ei = _mm256_set1_pd(e[i]);
+            const float* row = PhiF + static_cast<std::size_t>(i) * PP + p0;
+            for (int b = 0; b < nb; ++b)
+                acc[b] = _mm256_fmadd_pd(ei, _mm256_cvtps_pd(_mm_loadu_ps(row + 4 * b)), acc[b]);
+        }
+        for (int b = 0; b < nb; ++b) {
+            alignas(32) double t[4];
+            _mm256_store_pd(t, acc[b]);
+            for (int k = 0; k < 4 && p0 + 4 * b + k < p1; ++k) mu[p0 + 4 * b + k] = t[k];
+        }
+    }
+}
+
+void fit_as_avx2(const float* PhiF, int ng, int pf, const double* e, float* As) {
+    for (int i = 0; i < ng; ++i) {
+        const float se = static_cast<float>(std::sqrt(std::max(e[i], 0.0)));
+        const __m256 sv = _mm256_set1_ps(se);
+        const float* src = PhiF + static_cast<std::size_t>(i) * PP;
+        float* dst = As + static_cast<std::size_t>(i) * PP;
+        int p = 0;
+        for (; p + 8 <= pf; p += 8)
+            _mm256_storeu_ps(dst + p, _mm256_mul_ps(sv, _mm256_loadu_ps(src + p)));
+        if (p < pf) {
+            alignas(32) float tmp[8] = {};
+            for (int k = 0; p + k < pf; ++k) tmp[k] = src[p + k];
+            __m256 v = _mm256_load_ps(tmp);
+            v = _mm256_mul_ps(sv, v);
+            _mm256_store_ps(tmp, v);
+            for (int k = 0; p + k < pf; ++k) dst[p + k] = tmp[k];
+        }
+    }
+}
+
+double fit_softmax_avx2(const double* s, const double* w, int n, double* e) {
+    // Vector max, shift, exp (same vexp4 as vexp_avx2), weighted sum and normalisation.
+    __m256d vmax = _mm256_set1_pd(-1e300);
+    int i = 0;
+    for (; i + 4 <= n; i += 4) vmax = _mm256_max_pd(vmax, _mm256_loadu_pd(s + i));
+    alignas(32) double tm[4];
+    _mm256_store_pd(tm, vmax);
+    double mx = std::max(std::max(tm[0], tm[1]), std::max(tm[2], tm[3]));
+    for (; i < n; ++i) mx = std::max(mx, s[i]);
+    const __m256d vmx = _mm256_set1_pd(mx);
+    __m256d vZ = _mm256_setzero_pd();
+    i = 0;
+    for (; i + 4 <= n; i += 4) {
+        __m256d x = _mm256_sub_pd(_mm256_loadu_pd(s + i), vmx);
+        __m256d ex = vexp4(x);
+        __m256d ev = _mm256_mul_pd(ex, _mm256_loadu_pd(w + i));
+        _mm256_storeu_pd(e + i, ev);
+        vZ = _mm256_add_pd(vZ, ev);
+    }
+    alignas(32) double tz[4];
+    _mm256_store_pd(tz, vZ);
+    double Z = (tz[0] + tz[1]) + (tz[2] + tz[3]);
+    for (; i < n; ++i) {
+        e[i] = std::exp(s[i] - mx) * w[i];
+        Z += e[i];
+    }
+    const double inv = 1.0 / Z;
+    const __m256d vinv = _mm256_set1_pd(inv);
+    for (int j = 0; j < n; j += 4) {
+        if (j + 4 <= n) _mm256_storeu_pd(e + j, _mm256_mul_pd(_mm256_loadu_pd(e + j), vinv));
+        else for (int k = j; k < n; ++k) e[k] *= inv;
+    }
+    return std::log(Z) + mx;
+}
+
+template <int ACT>
+void lincomb_block(const double* const* rows, const double* coef, int nrows, int ntasks,
+                   double* out, int out_stride, int n) {
+    (void)ntasks;
+    for (int i = 0; i + 4 <= n; i += 4) {
+        __m256d a[ACT];
+        for (int t = 0; t < ACT; ++t) a[t] = _mm256_setzero_pd();
+        for (int k = 0; k < nrows; ++k) {
+            const __m256d v = _mm256_loadu_pd(rows[k] + i);
+            for (int t = 0; t < ACT; ++t)
+                a[t] = _mm256_fmadd_pd(_mm256_set1_pd(coef[t * nrows + k]), v, a[t]);
+        }
+        for (int t = 0; t < ACT; ++t)
+            _mm256_storeu_pd(out + static_cast<std::size_t>(t) * out_stride + i, a[t]);
+    }
+    for (int t = 0; t < ACT; ++t) {
+        double* o = out + static_cast<std::size_t>(t) * out_stride;
+        for (int i = (n / 4) * 4; i < n; ++i) {
+            double acc = 0.0;
+            for (int k = 0; k < nrows; ++k) acc += coef[t * nrows + k] * rows[k][i];
+            o[i] = acc;
+        }
+    }
+}
+
+void lincomb_rows_avx2(const double* const* rows, const double* coef, int nrows, int ntasks,
+                       double* out, int out_stride, int n) {
+    int t = 0;
+    for (; t + 6 <= ntasks; t += 6)
+        lincomb_block<6>(rows, coef + static_cast<std::size_t>(t) * nrows, nrows, 6,
+                         out + static_cast<std::size_t>(t) * out_stride, out_stride, n);
+    switch (ntasks - t) {
+        case 5:
+            lincomb_block<5>(rows, coef + static_cast<std::size_t>(t) * nrows, nrows, 5,
+                             out + static_cast<std::size_t>(t) * out_stride, out_stride, n);
+            break;
+        case 4:
+            lincomb_block<4>(rows, coef + static_cast<std::size_t>(t) * nrows, nrows, 4,
+                             out + static_cast<std::size_t>(t) * out_stride, out_stride, n);
+            break;
+        case 3:
+            lincomb_block<3>(rows, coef + static_cast<std::size_t>(t) * nrows, nrows, 3,
+                             out + static_cast<std::size_t>(t) * out_stride, out_stride, n);
+            break;
+        case 2:
+            lincomb_block<2>(rows, coef + static_cast<std::size_t>(t) * nrows, nrows, 2,
+                             out + static_cast<std::size_t>(t) * out_stride, out_stride, n);
+            break;
+        case 1:
+            lincomb_block<1>(rows, coef + static_cast<std::size_t>(t) * nrows, nrows, 1,
+                             out + static_cast<std::size_t>(t) * out_stride, out_stride, n);
+            break;
+        default:
+            break;
+    }
+}
+
+void fit_eta_avx2(const double* Th, const double* HqT, const float* AtomT, const double* beta,
+                  int nq, int nh, int natom, double* s) {
+    double Ca[16];
+    const int NG = nq * nq;
+    for (int a = 0; a < nq; ++a) {
+        for (int k = 0; k < nh; ++k) {
+            double acc = 0.0;
+            for (int j = 0; j < nh; ++j) acc += HqT[j * nq + a] * Th[j * nh + k];
+            Ca[k] = acc;
+        }
+        int b = 0;
+        for (; b + 4 <= nq; b += 4) {
+            __m256d eta = _mm256_setzero_pd();
+            for (int k = 0; k < nh; ++k)
+                eta = _mm256_fmadd_pd(_mm256_set1_pd(Ca[k]),
+                                      _mm256_loadu_pd(HqT + k * nq + b), eta);
+            const int i = a * nq + b;
+            for (int q = 0; q < natom; ++q) {
+                const __m128 at = _mm_loadu_ps(AtomT + q * NG + i);
+                eta = _mm256_fmadd_pd(_mm256_set1_pd(beta[q]), _mm256_cvtps_pd(at), eta);
+            }
+            _mm256_storeu_pd(s + i, eta);
+        }
+        for (; b < nq; ++b) {
+            const int i = a * nq + b;
+            double eta = 0.0;
+            for (int k = 0; k < nh; ++k) eta += Ca[k] * HqT[k * nq + b];
+            for (int q = 0; q < natom; ++q)
+                eta += beta[q] * static_cast<double>(AtomT[q * NG + i]);
+            s[i] = eta;
+        }
+    }
+}
+
 }  // namespace
 
 const Kernels* avx2_kernels() {
     static const Kernels k{vlog_avx2, vexp_avx2, syrk_avx2, rowdot_avx2,
-                           ddot_avx2, ddot4_avx2, lincomb_avx2, "avx2"};
+                           ddot_avx2, ddot4_avx2, lincomb_avx2,
+                           fit_mu_avx2, fit_as_avx2, fit_softmax_avx2, lincomb_rows_avx2,
+                           fit_eta_avx2, "avx2"};
     return &k;
 }
 

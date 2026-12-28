@@ -72,6 +72,11 @@ struct Model {
     std::vector<double> W;     // quadrature weights
     std::vector<double> PhiD;  // NG x PF feature grid
     std::vector<float> PhiF;   // NG x PP padded float copy
+    // Compact separable pieces of the same grid for fast theta . Phi evaluation and moments:
+    // Hermite values per quadrature node by degree (NH x NQ) and standardised atoms by atom
+    // (NATOM x NG), both contiguous over the 48 x 48 grid rows.
+    std::vector<double> HqT;   // NH x NQ
+    std::vector<float> AtomT;  // NATOM x NG
     double amu[NATOM]{}, asd[NATOM]{};
     double ulo = 0, uhi = 1;
 
@@ -283,6 +288,13 @@ class PairCopula {
     /// work is split over grid rows, and each row of the shared atom grid is read once for all
     /// of them. Copulas that already have tables are skipped.
     static void prepare_many(const PairCopula* const* cops, std::size_t n, int num_threads = 0);
+    /// As prepare_many, but build only the requested directions per copula: need1[i] requests
+    /// the h1 table (hfunc1), need2[i] the h2 table (hfunc2). Used by the structure search,
+    /// where a tree only feeds one side of most edges into the next tree. With with_guides
+    /// false the inverse guides are skipped (only the forward tables are needed).
+    static void prepare_many_dirs(const PairCopula* const* cops, const unsigned char* need1,
+                                  const unsigned char* need2, std::size_t n, int num_threads = 0,
+                                  bool with_guides = true);
     /// Free the tables (rebuilt on next use). Not safe while another thread evaluates this
     /// copula's h-functions or cdf.
     void release_tables() const;

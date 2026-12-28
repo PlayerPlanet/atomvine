@@ -99,6 +99,15 @@ Model build_model() {
         for (int p = 0; p < M.PF; ++p)
             M.PhiF[static_cast<std::size_t>(i) * PP + p] =
                 static_cast<float>(M.PhiD[static_cast<std::size_t>(i) * M.PF + p]);
+    M.HqT.assign(static_cast<std::size_t>(NH) * NQ, 0.0);
+    for (int a = 0; a < NQ; ++a)
+        for (int j = 0; j < NH; ++j)
+            M.HqT[static_cast<std::size_t>(j) * NQ + a] = Fq[static_cast<std::size_t>(a) * NH + j];
+    M.AtomT.assign(static_cast<std::size_t>(NATOM) * M.NG, 0.0f);
+    for (int i = 0; i < M.NG; ++i)
+        for (int q = 0; q < NATOM; ++q)
+            M.AtomT[static_cast<std::size_t>(q) * M.NG + i] =
+                M.PhiF[static_cast<std::size_t>(i) * PP + M.P0 + q];
 
     return M;
 }
@@ -357,41 +366,56 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     }
     std::vector<double> theta(PF, 0.0), grad(PF), mu(PF), step(PF), th_new(PF);
     std::vector<double> s(NG), e(NG), H(static_cast<std::size_t>(PF) * PF), L(static_cast<std::size_t>(PF) * PF);
-    std::vector<float> As(static_cast<std::size_t>(NG) * PP), Cf(static_cast<std::size_t>(PP) * PP),
-        thf(PP, 0.0f);
+    std::vector<float> As(static_cast<std::size_t>(NG) * PP), Cf(static_cast<std::size_t>(PP) * PP);
+    // Newton Hessian on a 24 x 24 subgrid (every second Gauss-Legendre node per axis): the
+    // exact objective and gradient still use the full 48 x 48 model grid, so the fit converges
+    // to the same optimum (within the gradient tolerance); only the Newton preconditioner is
+    // coarser. The final effective degrees of freedom use the exact full-grid Hessian below.
+    constexpr int NQS = NQ / 2;
+    constexpr int NGS = NQS * NQS;
+    static const struct SubGrid {
+        std::vector<int> idx;
+        std::vector<float> Phi;
+        SubGrid() {
+            const Model& M = Model::get();
+            idx.reserve(NGS);
+            Phi.resize(static_cast<std::size_t>(NGS) * PP, 0.0f);
+            int k = 0;
+            for (int a = 0; a < NQ; a += 2)
+                for (int b = 0; b < NQ; b += 2) {
+                    const int i = a * NQ + b;
+                    idx.push_back(i);
+                    for (int p = 0; p < M.PF; ++p)
+                        Phi[static_cast<std::size_t>(k) * PP + p] =
+                            M.PhiF[static_cast<std::size_t>(i) * PP + p];
+                    ++k;
+                }
+        }
+    } sub;
+    std::vector<double> esub(NGS), musub(PF), mucov(PF);
+    std::vector<float> Assub(static_cast<std::size_t>(NGS) * PP, 0.0f);
     double A = 0.0;
     // Objective: A(theta) - theta . mhat + ridge |theta|^2; leaves normalised weights in e.
+    std::vector<double> Th(static_cast<std::size_t>(NH) * NH);
     auto objective = [&](const std::vector<double>& th, double& Aout) {
-        for (int p = 0; p < PF; ++p) thf[p] = static_cast<float>(th[p]);
-        K.rowdot(M.PhiF.data(), NG, thf.data(), s.data());
-        double mx = -1e300;
-        for (int i = 0; i < NG; ++i) mx = std::max(mx, s[i]);
-        for (int i = 0; i < NG; ++i) e[i] = s[i] - mx;
-        K.vexp(e.data(), e.data(), NG);
-        double Z = 0.0;
-        for (int i = 0; i < NG; ++i) {
-            e[i] *= M.W[i];
-            Z += e[i];
-        }
-        Aout = std::log(Z) + mx;
+        std::fill(Th.begin(), Th.end(), 0.0);
+        for (int p = 0; p < P0; ++p)
+            Th[static_cast<std::size_t>(M.ij[p]) * NH + M.ik[p]] = th[p];
+        K.fit_eta(Th.data(), M.HqT.data(), M.AtomT.data(), th.data() + P0, NQ, NH, NATOM,
+                  s.data());
+        Aout = K.fit_softmax(s.data(), M.W.data(), NG, e.data());
         double rr = 0.0, dot = 0.0;
         for (int p = 0; p < PF; ++p) {
             rr += ridge[p] * th[p] * th[p];
             dot += th[p] * mhat[p];
         }
-        for (int i = 0; i < NG; ++i) e[i] /= Z;
         return Aout - dot + rr;
     };
     double f0 = objective(theta, A);
     int iters = 0;
     int status = FIT_MAX_ITER;
     for (int it = 0; it < opts.max_iter; ++it) {
-        std::fill(mu.begin(), mu.end(), 0.0);
-        for (int i = 0; i < NG; ++i) {
-            const double ei = e[i];
-            const float* row = &M.PhiF[static_cast<std::size_t>(i) * PP];
-            for (int p = 0; p < PF; ++p) mu[p] += ei * static_cast<double>(row[p]);
-        }
+        K.fit_mu(M.PhiF.data(), NG, PF, e.data(), mu.data());
         double gmax = 0.0;
         for (int p = 0; p < PF; ++p) {
             grad[p] = mu[p] - mhat[p] + 2.0 * ridge[p] * theta[p];
@@ -401,17 +425,22 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
             status = FIT_GRAD_TOL;
             break;
         }
-        for (int i = 0; i < NG; ++i) {
-            const float se = static_cast<float>(std::sqrt(std::max(e[i], 0.0)));
-            const float* src = &M.PhiF[static_cast<std::size_t>(i) * PP];
-            float* dst = &As[static_cast<std::size_t>(i) * PP];
-            for (int p = 0; p < PP; ++p) dst[p] = se * src[p];
+        double zsub = 0.0;
+        for (int k = 0; k < NGS; ++k) {
+            esub[k] = e[sub.idx[k]];
+            zsub += esub[k];
         }
-        K.syrk(As.data(), NG, Cf.data());
+        if (!(zsub > 0.0)) zsub = 1.0;
+        const double iz = 1.0 / zsub;
+        for (int k = 0; k < NGS; ++k) esub[k] *= iz;
+        K.fit_mu(sub.Phi.data(), NGS, PF, esub.data(), mucov.data());
+        K.fit_as(sub.Phi.data(), NGS, PF, esub.data(), Assub.data());
+        K.syrk(Assub.data(), NGS, PF, Cf.data());
         for (int i = 0; i < PF; ++i)
             for (int j = 0; j < PF; ++j)
                 H[static_cast<std::size_t>(i) * PF + j] =
-                    static_cast<double>(Cf[static_cast<std::size_t>(i) * PP + j]) - mu[i] * mu[j];
+                    static_cast<double>(Cf[static_cast<std::size_t>(i) * PP + j]) -
+                    mucov[i] * mucov[j];
         for (int p = 0; p < PF; ++p) H[static_cast<std::size_t>(p) * PF + p] += 2.0 * ridge[p] + 1e-10;
         std::memcpy(L.data(), H.data(), sizeof(double) * PF * PF);
         bool ok = true;
@@ -475,24 +504,15 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     std::vector<double> hess_out(static_cast<std::size_t>(PF) * PF, 0.0);
     auto info = std::make_shared<FitInfo>();
     {
-        std::fill(mu.begin(), mu.end(), 0.0);
-        for (int i = 0; i < NG; ++i) {
-            const float* row = &M.PhiF[static_cast<std::size_t>(i) * PP];
-            for (int p = 0; p < PF; ++p) mu[p] += e[i] * static_cast<double>(row[p]);
-        }
+        K.fit_mu(M.PhiF.data(), NG, PF, e.data(), mu.data());
         // Gradient of the objective at the returned theta (the convergence certificate).
         info->grad.resize(PF);
         for (int p = 0; p < PF; ++p) {
             info->grad[p] = mu[p] - mhat[p] + 2.0 * ridge[p] * theta[p];
             info->grad_max = std::max(info->grad_max, std::fabs(info->grad[p]));
         }
-        for (int i = 0; i < NG; ++i) {
-            const float se = static_cast<float>(std::sqrt(std::max(e[i], 0.0)));
-            const float* src = &M.PhiF[static_cast<std::size_t>(i) * PP];
-            float* dst = &As[static_cast<std::size_t>(i) * PP];
-            for (int p = 0; p < PP; ++p) dst[p] = se * src[p];
-        }
-        K.syrk(As.data(), NG, Cf.data());
+        K.fit_as(M.PhiF.data(), NG, PF, e.data(), As.data());
+        K.syrk(As.data(), NG, PF, Cf.data());
         for (int i = 0; i < PF; ++i)
             for (int j = 0; j < PF; ++j) {
                 const double h = static_cast<double>(Cf[static_cast<std::size_t>(i) * PP + j]) - mu[i] * mu[j];
