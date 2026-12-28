@@ -24,6 +24,8 @@ struct Kernels {
     /// out[j] = dot(a_j, b) for the four rows a0..a3 against one shared b (length n).
     void (*ddot4)(const double* a0, const double* a1, const double* a2, const double* a3, const double* b,
                   int n, double* out);
+    /// out[i] = sum_{k < m} c[k] * rows[k][i] for i in [0, n) (h-table rows).
+    void (*lincomb)(const double* const* rows, const double* c, int m, double* out, int n);
     const char* name;
 };
 

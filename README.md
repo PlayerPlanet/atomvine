@@ -61,7 +61,9 @@ Each pair copula is fitted by penalised maximum likelihood: a Gaussian prior on 
 parameters, stronger on high-degree terms and fading as `1/n`, keeps small samples from
 overfitting. `FitControlsBicop(penalty=0.0)` gives the plain maximum-likelihood fit; the default
 `penalty=3.0` was tuned by [`benchmarks/tune_penalty.py`](benchmarks/tune_penalty.py) on copulas
-and seeds separate from the benchmarks.
+and seeds separate from the benchmarks. `marginal_penalty` scales the penalty on the 16
+pure-marginal Hermite terms, which keep the margins uniform (default `1.0`, unchanged; `0.0`
+leaves them unpenalised).
 
 After each tree is chosen, every edge decides between its fitted copula and the independence
 copula by AIC, counting the penalised fit's effective degrees of freedom rather than all 52

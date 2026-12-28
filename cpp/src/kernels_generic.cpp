@@ -70,11 +70,20 @@ void ddot4_generic(const double* a0, const double* a1, const double* a2, const d
     out[3] = s3;
 }
 
+void lincomb_generic(const double* const* rows, const double* c, int m, double* out, int n) {
+    for (int i = 0; i < n; ++i) out[i] = 0.0;
+    for (int k = 0; k < m; ++k) {
+        const double ck = c[k];
+        const double* r = rows[k];
+        for (int i = 0; i < n; ++i) out[i] += ck * r[i];
+    }
+}
+
 }  // namespace
 
 const Kernels& generic_kernels() {
     static const Kernels k{vlog_generic, vexp_generic, syrk_generic, rowdot_generic,
-                           ddot_generic, ddot4_generic, "generic"};
+                           ddot_generic, ddot4_generic, lincomb_generic, "generic"};
     return k;
 }
 
