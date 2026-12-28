@@ -12,10 +12,12 @@ def as_unit_array(data: np.ndarray, ncols: int | None = None) -> np.ndarray:
         raise ValueError(f"expected a 2-D array, got {u.ndim} dimension(s)")
     if ncols is not None and u.shape[1] != ncols:
         raise ValueError(f"expected {ncols} columns, got {u.shape[1]}")
-    if not np.all(np.isfinite(u)):
-        raise ValueError("data contains NaN or infinite values")
-    if u.size and (u.min() < 0.0 or u.max() > 1.0):
-        raise ValueError("data must be pseudo-observations in [0, 1]")
+    if u.size:
+        lo, hi = float(u.min()), float(u.max())
+        if not (lo >= 0.0 and hi <= 1.0):  # also catches NaN (comparisons are false)
+            if not (np.isfinite(lo) and np.isfinite(hi)):
+                raise ValueError("data contains NaN or infinite values")
+            raise ValueError("data must be pseudo-observations in [0, 1]")
     return u
 
 

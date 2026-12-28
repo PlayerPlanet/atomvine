@@ -12,16 +12,18 @@
 
 #include <atomic>
 #include <cstddef>
+#include <limits>
 #include <memory>
+#include <new>
 #include <vector>
 
 namespace atomvine {
 
-inline constexpr int DEG = 8;     // total Hermite degree
-inline constexpr int NH = 9;      // Hermite polynomials He_0..He_8
-inline constexpr int NQ = 48;     // quadrature nodes per axis
-inline constexpr int NATOM = 8;   // corner atoms
-inline constexpr int MH = 256;    // density_grid() resolution per axis (cell midpoints)
+inline constexpr int DEG = 8;    // total Hermite degree
+inline constexpr int NH = 9;     // Hermite polynomials He_0..He_8
+inline constexpr int NQ = 48;    // quadrature nodes per axis
+inline constexpr int NATOM = 8;  // corner atoms
+inline constexpr int MH = 256;   // density_grid() resolution per axis (cell midpoints)
 // h-function tables live on a grid in normal-score space over [-ZCLIP, ZCLIP] on both axes:
 // HT_COND intervals in the conditioning score, HT_RUN panels in the running score, each with
 // HT_GL Gauss-Legendre points for the panel masses. Overridable at build time for experiments
@@ -50,6 +52,11 @@ inline constexpr int HT_GL = ATOMVINE_HT_GL;
 inline constexpr int HT_CORDER = ATOMVINE_HT_CORDER;
 inline constexpr double HT_CRATIO = ATOMVINE_HT_CRATIO;
 inline constexpr double ZCLIP = 3.5;
+inline constexpr int HT_GUIDE = 64;  // levels of the h-inverse's starting guide (see hfunc.cpp)
+// h-table storage stride: HT_COND + 1 columns padded to a 64-byte (8 double) boundary so a
+// row chunk written by one thread never shares a cache line with another thread's chunk.
+inline constexpr int HT_MS = (HT_COND + 1 + 7) / 8 * 8;
+inline constexpr int HT_NS = HT_MS * 3;  // H, g and g' triples per running node
 inline constexpr double RIDGE = 1e-6;
 inline constexpr double BQ = 6.0;  // quadrature on z in [-BQ, BQ]
 
@@ -62,9 +69,9 @@ struct Model {
     int PF = 0;  // all features (52)
     int NG = NQ * NQ;
     std::vector<int> ij, ik;
-    std::vector<double> W;      // quadrature weights
-    std::vector<double> PhiD;   // NG x PF feature grid
-    std::vector<float> PhiF;    // NG x PP padded float copy
+    std::vector<double> W;     // quadrature weights
+    std::vector<double> PhiD;  // NG x PF feature grid
+    std::vector<float> PhiF;   // NG x PP padded float copy
     double amu[NATOM]{}, asd[NATOM]{};
     double ulo = 0, uhi = 1;
 
@@ -124,9 +131,37 @@ struct FitInfo {
 void features(double u, double v, double* out);
 /// features() with their partial derivatives in u and v (0 where a clamp is active).
 void features_grad(double u, double v, double* f, double* du, double* dv);
+/// 64-byte aligned allocator for the h-tables (so parallel row chunks never false-share
+/// cache lines). Uses C++17 aligned new/delete, portable across compilers.
+template <class T, std::size_t Align>
+struct AlignedAllocator {
+    using value_type = T;
+    AlignedAllocator() noexcept = default;
+    template <class U>
+    AlignedAllocator(const AlignedAllocator<U, Align>&) noexcept {}
+    T* allocate(std::size_t n) {
+        if (n > std::numeric_limits<std::size_t>::max() / sizeof(T)) throw std::bad_alloc();
+        return static_cast<T*>(::operator new(n * sizeof(T), std::align_val_t(Align)));
+    }
+    void deallocate(T* p, std::size_t) noexcept { ::operator delete(p, std::align_val_t(Align)); }
+    template <class U>
+    struct rebind {
+        using other = AlignedAllocator<U, Align>;
+    };
+    template <class U>
+    bool operator==(const AlignedAllocator<U, Align>&) const noexcept {
+        return true;
+    }
+    template <class U>
+    bool operator!=(const AlignedAllocator<U, Align>&) const noexcept {
+        return false;
+    }
+};
+template <class T, std::size_t Align>
+using AlignedVector = std::vector<T, AlignedAllocator<T, Align>>;
 
 class PairCopula {
-public:
+   public:
     PairCopula() = default;
     /// Rebuild from stored parameters (52 natural parameters and the log-normaliser),
     /// optionally with the MAP Hessian and sample size for the Laplace approximation.
@@ -138,9 +173,8 @@ public:
     PairCopula& operator=(PairCopula&& o) noexcept;
 
     /// Fit to n pseudo-observations. z arrays are Phi^{-1} of u and v; pass nullptr to compute.
-    static PairCopula fit(const double* u, const double* v, std::size_t n,
-                          const double* zu = nullptr, const double* zv = nullptr,
-                          const FitOptions& opts = {});
+    static PairCopula fit(const double* u, const double* v, std::size_t n, const double* zu = nullptr,
+                          const double* zv = nullptr, const FitOptions& opts = {});
 
     /// Fit from ranks: observation i has u = u_of[ra[i]], z_u = z_of[ra[i]] (likewise v).
     /// Used by the vine, where every column lives on the same rank grid.
@@ -169,6 +203,22 @@ public:
     /// the output clamp to [1e-10, 1 - 1e-10].
     double hfunc1_z_grad(double u, double v, double zu, double zv, double* du, double* dv) const;
     double hfunc2_z_grad(double u, double v, double zu, double zv, double* du, double* dv) const;
+    /// As hinv1 / hinv2, with the conditioning normal score given (it may be clamped to
+    /// [-ZCLIP, ZCLIP]); the normal score of the result, clamped to [-ZCLIP, ZCLIP], is written
+    /// to the last argument. Sampling chains these without recomputing normal quantiles.
+    double hinv1_z(double zu, double p, double* zv) const;
+    double hinv2_z(double p, double zv, double* zu) const;
+    /// Batch versions of hinv1_z / hinv2_z / hfunc1_z / hfunc2_z over n points (vectorised
+    /// with AVX2 where the CPU supports it; equal to the scalar ones up to rounding).
+    void hinv1_z_batch(const double* zu, const double* p, double* v, double* zv, std::size_t n) const;
+    void hinv2_z_batch(const double* p, const double* zv, double* u, double* zu, std::size_t n) const;
+    void hfunc1_z_batch(const double* u, const double* v, const double* zu, const double* zv, double* out,
+                        std::size_t n) const;
+    void hfunc2_z_batch(const double* u, const double* v, const double* zu, const double* zv, double* out,
+                        std::size_t n) const;
+    /// Clamped normal scores z[i] = clamp(norm_quantile(u[i]), -ZCLIP, ZCLIP) over n points
+    /// (vectorised where available; equal to the scalar expression up to rounding).
+    static void score_batch(const double* u, double* z, std::size_t n);
     /// Inverse of hfunc1 in v: returns v with hfunc1(u, v) = p.
     double hinv1(double u, double p) const;
     /// Inverse of hfunc2 in u: returns u with hfunc2(u, v) = p.
@@ -187,8 +237,7 @@ public:
                         double* dv = nullptr) const;
     /// log c(u, v) with its gradient. dA is the gradient of the log-partition A(theta)
     /// (from log_normalizer_grad()); dtheta[p] = f_p(u, v) - dA[p].
-    double logpdf_grad(double u, double v, const double* dA, double* dtheta, double* du,
-                       double* dv) const;
+    double logpdf_grad(double u, double v, const double* dA, double* dtheta, double* du, double* dv) const;
     /// Gradient of the log-partition A(theta) (the model's quadrature), i.e. the model's
     /// feature means.
     std::vector<double> log_normalizer_grad() const;
@@ -242,15 +291,19 @@ public:
         // For each direction, (HT_COND + 1) x (HT_RUN + 1) triples (h, dh/ds, d^2h/ds^2): the
         // normalised conditional CDF and its first two derivatives in the running normal score
         // s, at conditioning score node a and running node b. h1: h(v | u); h2: h(u | v).
-        std::vector<double> h1, h2;
+        // Stored node-major as structure of arrays (see tix in hfunc.cpp), columns padded to
+        // a 64-byte boundary (HT_MS / HT_NS).
+        AlignedVector<double, 64> h1, h2;
+        // Inverse guides (see hfunc.cpp): where each column crosses p = j / 64, j = 0..64.
+        std::vector<float> g1, g2;
     };
     struct CdfTable {
         // (HT_COND + 1) x (HT_RUN + 1) triples (C, dC/ds, d^2C/ds^2), with
         // C = int_{-inf}^{z_a} h(s_b | r) phi(r) dr.
-        std::vector<double> c;
+        AlignedVector<double, 64> c;
     };
 
-private:
+   private:
     const Tables& tables() const;
     const Tables& install_tables(std::shared_ptr<Tables> T) const;
     const CdfTable& cdf_table() const;
@@ -277,7 +330,13 @@ private:
 /// Evaluate one direction of the h-tables (PairCopula::Tables::h1 or h2) at conditioning
 /// score zc, running normal score x and running uniform r = Phi(x).
 double table_eval(const std::vector<double>& T, double zc, double x, double r);
+/// As table_eval on a raw table.
+double table_eval_z(const double* T, double zc, double x, double r);
 /// Inverse of table_eval in the running coordinate: the r with table_eval(T, zc, x(r), r) = p.
 double table_inverse(const std::vector<double>& T, double zc, double p);
+/// As table_inverse on a raw table, also returning the running normal score of the result
+/// (clamped to [-ZCLIP, ZCLIP]).
+/// guide may be null (bisection over the whole column).
+double table_inverse_z(const double* T, const float* guide, double zc, double p, double* zout);
 
 }  // namespace atomvine
