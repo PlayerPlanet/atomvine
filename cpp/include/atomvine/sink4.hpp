@@ -24,6 +24,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -54,6 +55,19 @@ struct FitSettings {
 
 struct State;  // fitted tables, defined in sink4.cpp
 
+/// Precomputed linear-binning lookup for pseudo-observations (r + 1) / (n + 1),
+/// r = 0..n-1. The vine builder bins many rank pairs with the same n; this avoids a rank
+/// transform and per-observation grid lookup for every candidate edge.
+class RankBins {
+   public:
+    explicit RankBins(std::size_t n);
+    /// Build M x M counts in units of 1/16 from ranks ra[i], rb[i] in [0, n).
+    void counts(const int* ra, const int* rb, std::size_t n, std::int64_t* out) const;
+
+   private:
+    std::vector<std::uint8_t> idx0_, idx1_, wt0_, wt1_;
+};
+
 /// A sink4 copula. Cheap to copy (shared immutable state) and safe to evaluate from many
 /// threads at once.
 class Copula {
@@ -63,6 +77,10 @@ class Copula {
 
     /// Fit to n pairs (u[i], v[i]) (their ranks, see above).
     static Copula fit(const double* u, const double* v, std::size_t n, const FitSettings& settings);
+
+    /// Fit from binned counts (M x M, units of 1/16, sum = 16 * n with n >= 2), as built by
+    /// RankBins. Equivalent to fit() on the same pseudo-observations.
+    static Copula fit_counts(const std::int64_t* counts, const FitSettings& settings);
 
     /// The copula of given parameters (KE * KE row-major Theta, then the NATOMS atom weights).
     /// Any parameters give a valid copula: Sinkhorn restores the uniform margins.
@@ -76,6 +94,8 @@ class Copula {
 
     double pdf(double u, double v) const;
     double logpdf(double u, double v) const;
+    /// Sum of logpdf(u_of[ra[i]], u_of[rb[i]]) over i in order (for a vine's rank columns).
+    double loglik_ranks(const int* ra, const int* rb, const double* u_of, std::size_t n) const;
     double cdf(double u, double v) const;
     double hfunc1(double u, double v) const;  // P(V <= v | U = u)
     double hfunc2(double u, double v) const;  // P(U <= u | V = v)

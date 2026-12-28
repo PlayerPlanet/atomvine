@@ -170,6 +170,8 @@ NB_MODULE(_core, m) {
         .def_prop_ro("npars", &PairCopula::npars)
         .def_prop_ro("edf", &PairCopula::edf)
         .def_prop_ro("is_independence", &PairCopula::is_independence)
+        .def("restore_fit_stats", &PairCopula::restore_fit_stats, nb::arg("mean_loglik"),
+             nb::arg("edf"))
         .def("density_grid", [](const PairCopula& c) { return to_numpy(c.density_grid()); });
 
     // ---- sink4 (experimental; Python API in atomvine/experimental) ----

@@ -44,7 +44,7 @@ def _warn_experimental(stacklevel: int = 2) -> None:
 
 @dataclass
 class FitControlsSink4:
-    """Options for fitting a :class:`Sink4Bicop`.
+    """Options for fitting a :class:`Sink4Bicop` (experimental; see :mod:`atomvine.experimental`).
 
     Parameters
     ----------
@@ -88,7 +88,11 @@ class FitControlsSink4:
 
 
 class Sink4Bicop:
-    """A sink4 pair copula (experimental research preview).
+    """A sink4 pair copula (experimental research preview; see :mod:`atomvine.experimental`).
+
+    The API and numerics may change in any release; importing :mod:`atomvine.experimental`
+    emits :class:`ExperimentalWarning`. The grid and penalty candidates are documented here
+    for reproducibility of the current release, not as a stability guarantee.
 
     A grid minimum-information copula (Bedford, Daneshkhah and Wilson 2016): on a 61 x 61
     grid of normal scores the node probabilities are ``exp(alpha_a + beta_b + S_ab)`` with
@@ -277,18 +281,31 @@ class Sink4Bicop:
 
     @classmethod
     def from_dict(cls, d: dict) -> Sink4Bicop:
+        if not isinstance(d, dict):
+            raise ValueError("a sink4 copula dictionary must be a JSON object")
         if d.get("family") != "sink4":
             raise ValueError(f"unsupported family {d.get('family')!r}")
+        if "parameters" not in d:
+            raise ValueError("sink4 dictionary is missing 'parameters'")
         phi = _as_parameters(d["parameters"]).tolist()
         sc = d.get("scaling")
         if sc is not None:
-            a, b = (np.asarray(x, dtype=float) for x in sc)
+            if not isinstance(sc, (list, tuple)) or len(sc) != 2:
+                raise ValueError(f"scaling must be two vectors of {_M} entries")
+            try:
+                a, b = (np.asarray(x, dtype=float) for x in sc)
+            except (TypeError, ValueError):
+                raise ValueError(f"scaling must be two vectors of {_M} entries") from None
             if a.shape != (_M,) or b.shape != (_M,):
                 raise ValueError(f"scaling must be two vectors of {_M} entries")
+            if not (np.all(np.isfinite(a)) and np.all(np.isfinite(b))):
+                raise ValueError("scaling entries must be finite")
             core = _core.Sink4Copula.from_scaling(phi, a.tolist(), b.tolist())
         else:
             core = _core.Sink4Copula.from_parameters(phi)
         info = d.get("fit")
+        if info is not None and not isinstance(info, dict):
+            raise ValueError("sink4 'fit' must be a dictionary or null")
         return cls(_core_obj=core, _info=dict(info) if info else None)
 
     def __repr__(self) -> str:

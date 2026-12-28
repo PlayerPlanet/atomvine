@@ -3,8 +3,10 @@
 #include <atomvine/kernels.hpp>
 #include <atomvine/pair.hpp>
 #include <atomvine/sink4.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -69,6 +71,49 @@ int main() {
     }
     check(threw, "fit rejects NaN");
     u[3] = 0.5;
+
+    // Binning from ranks (RankBins) must reproduce fit() on the same pseudo-observations,
+    // and fit_counts must reproduce the fit from binned counts.
+    {
+        const std::size_t nr = 500;
+        std::vector<double> ur(nr), vr(nr);
+        for (std::size_t i = 0; i < nr; ++i) {
+            ur[i] = static_cast<double>(i + 1) / static_cast<double>(nr + 1);
+            vr[i] = static_cast<double>((i * 37) % nr + 1) / static_cast<double>(nr + 1);
+        }
+        std::vector<int> ra(nr), rb(nr);
+        std::vector<double> su(ur), sv(vr);
+        std::vector<std::size_t> oi(nr);
+        for (std::size_t i = 0; i < nr; ++i) oi[i] = i;
+        std::sort(oi.begin(), oi.end(), [&](std::size_t a, std::size_t b) { return ur[a] < ur[b]; });
+        for (std::size_t r = 0; r < nr; ++r) ra[oi[r]] = static_cast<int>(r);
+        std::sort(oi.begin(), oi.end(), [&](std::size_t a, std::size_t b) { return vr[a] < vr[b]; });
+        for (std::size_t r = 0; r < nr; ++r) rb[oi[r]] = static_cast<int>(r);
+        // Rebuild sorted pseudo-observations from the ranks.
+        for (std::size_t i = 0; i < nr; ++i) {
+            su[i] = static_cast<double>(ra[i] + 1) / static_cast<double>(nr + 1);
+            sv[i] = static_cast<double>(rb[i] + 1) / static_cast<double>(nr + 1);
+        }
+        const auto direct = sink4::Copula::fit(su.data(), sv.data(), nr, fixed);
+        sink4::RankBins bins(nr);
+        std::vector<std::int64_t> counts(sink4::M * sink4::M);
+        bins.counts(ra.data(), rb.data(), nr, counts.data());
+        const auto binned = sink4::Copula::fit_counts(counts.data(), fixed);
+        check(direct.edf() == binned.edf(), "RankBins/fit_counts edf matches direct fit");
+        double diff = 0.0;
+        for (double x : {0.05, 0.3, 0.7, 0.95})
+            for (double y : {0.05, 0.3, 0.7, 0.95})
+                diff = std::fmax(diff, std::fabs(direct.logpdf(x, y) - binned.logpdf(x, y)));
+        check(diff == 0.0, "RankBins/fit_counts logpdf matches direct fit");
+        counts[0] = 1;  // total no longer a multiple of 16
+        bool bad = false;
+        try {
+            sink4::Copula::fit_counts(counts.data(), fixed);
+        } catch (const std::invalid_argument&) {
+            bad = true;
+        }
+        check(bad, "fit_counts rejects malformed counts");
+    }
 
     if (set_kernels("avx2")) {
         const auto a = sink4::Copula::fit(u.data(), v.data(), n, fixed);

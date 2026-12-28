@@ -214,10 +214,16 @@ def test_fresh_fit_roundtrip_keeps_fit_summary(u):
     w = av.Vinecop.from_dict(json.loads(json.dumps(v.to_dict())))
     assert w.to_dict() == v.to_dict()
     assert w.npars == v.npars
+    assert w.fit_stats["train_mean_loglik"] == pytest.approx(v.fit_stats["train_mean_loglik"])
     for t in range(D - 1):
         for e in range(D - 1 - t):
             if v.get_family(t, e) == "sink4":
                 assert w.get_pair_copula(t, e).penalty == v.get_pair_copula(t, e).penalty
+            if v.get_family(t, e) == "atoms8":
+                assert w.get_pair_copula(t, e).edf == pytest.approx(v.get_pair_copula(t, e).edf), (
+                    t,
+                    e,
+                )
 
 
 def test_old_format_still_loads():
@@ -288,6 +294,7 @@ def test_fixed_structure(u):
         (np.array([[2, 2, 4, 4], [3, 4, 3, 0], [4, 2, 0, 0], [1, 0, 0, 0]]), "repeats"),
         (np.array([[2, 4, 4, 4], [3, 3, 3, 0], [4, 2, 0, 0], [1, 0, 0, 0]]), "R-vine"),
         (np.array([[2, 3, 4, 4], [3, 4, 3, 0], [4, 2, 0, 0], [1, 0, 0, 0]]) + 0.5, "integers"),
+        (np.array([[2, 3, 4, 4], [3, 4, 3, 0], [4, 2, 0, 0], [1, 9, 0, 0]]), "anti-diagonal"),
     ],
 )
 def test_rejects_bad_matrix(u, M, msg):
@@ -369,3 +376,127 @@ def test_to_pyvinecopulib_with_sink4(mixed):
     x = mixed.simulate(2000, seeds=[9])
     # the 30 x 30 tll grid is coarse; the log-likelihoods still agree to a few percent
     assert np.mean(np.log(conv.pdf(x))) == pytest.approx(np.mean(mixed.logpdf(x)), rel=0.1)
+
+
+def test_fixed_matrix_is_preserved():
+    """from_data(matrix=M) keeps the requested R-vine matrix, not just equivalent edges."""
+    rng = np.random.default_rng(13)
+    u5 = av.to_pseudo_obs(rng.standard_normal((1200, 5)).cumsum(axis=1))
+    M = np.array(
+        [
+            [2, 2, 4, 4, 4],
+            [4, 4, 2, 2, 0],
+            [3, 3, 3, 0, 0],
+            [1, 1, 0, 0, 0],
+            [5, 0, 0, 0, 0],
+        ]
+    )
+    for fams in [("atoms8",), ("sink4",), ("atoms8", "sink4")]:
+        for trunc in (None, 2):
+            ctl = av.FitControlsVinecop(
+                family_set=fams, trunc_lvl=trunc, num_threads=2, selection_criterion="aic"
+            )
+            v = av.Vinecop.from_data(u5, ctl, matrix=M)
+            np.testing.assert_array_equal(v.matrix, M)
+            assert v.trunc_lvl == (4 if trunc is None else trunc)
+            # The edge in matrix order is the edge requested by that column.
+            for t in range(v.trunc_lvl):
+                for e in range(5 - 1 - t):
+                    edge = v._edges[t][e]["core"]
+                    a = int(M[4 - e, e]) - 1
+                    b = int(M[t, e]) - 1
+                    cond = {int(x) - 1 for x in M[:t, e]}
+                    assert {edge.var_a, edge.var_b} == {a, b}
+                    assert set(edge.conditioning) == cond
+            v2 = av.Vinecop.from_dict(json.loads(json.dumps(v.to_dict())))
+            np.testing.assert_array_equal(v2.matrix, M)
+            assert v2.to_dict() == v.to_dict()
+
+
+def test_sink4_vine_edge_matches_direct_fit(u):
+    """The vine's rank binning produces the same sink4 edge as fitting its columns directly."""
+    v = av.Vinecop.from_data(
+        u,
+        controls(family_set=("sink4",), selection_criterion="loglik"),
+        matrix=av.Vinecop.from_data(u, controls()).matrix,
+    )
+    tree1 = [e["core"] for e in v._edges[0] if e["core"].family == _core_sink4()]
+    assert tree1
+    for core in tree1:
+        direct = Sink4Bicop.from_data(u[:, [core.var_a, core.var_b]])
+        np.testing.assert_array_equal(np.asarray(core.sink4.parameters), direct.parameters)
+        assert core.sink4.edf == direct.edf
+        assert core.sink4_edf == direct.edf
+
+
+def _core_sink4():
+    from atomvine._vinecop import _SINK4
+
+    return _SINK4
+
+
+@pytest.mark.parametrize(
+    "mutate, msg",
+    [
+        (lambda d: d.pop("dim"), "missing"),
+        (lambda d: d.update(dim=9), "dimensional"),
+        (lambda d: d.update(trunc_lvl=9), "trunc_lvl"),
+        (lambda d: d["trees"].pop(), "trees"),
+        (lambda d: d["trees"][1][0].update(s=99), "structure"),
+        (lambda d: d["trees"][1][0].update(conditioning=[]), "structure"),
+        (lambda d: d["trees"][0][0].pop("family", None), "family"),
+        (lambda d: d["trees"][0][0].update(family="tll"), "family"),
+        (lambda d: d["trees"][0][0].update(pair_copula=[]), "pair_copula"),
+    ],
+)
+def test_malformed_v2_dictionaries(mixed, mutate, msg):
+    d = mixed.to_dict()
+    mutate(d)
+    with pytest.raises(ValueError, match=msg):
+        av.Vinecop.from_dict(d)
+
+
+def test_malformed_sink4_edge_fields(mixed):
+    def sink4_edge(d):
+        return next(e for tree in d["trees"] for e in tree if e["family"] == "sink4")
+
+    d = mixed.to_dict()
+    e = sink4_edge(d)
+    e.pop("edf")
+    with pytest.raises(ValueError, match="edf"):
+        av.Vinecop.from_dict(d)
+
+    d = mixed.to_dict()
+    sink4_edge(d)["edf"] = -1.0
+    with pytest.raises(ValueError, match="edf"):
+        av.Vinecop.from_dict(d)
+
+    d = mixed.to_dict()
+    sink4_edge(d)["pair_copula"]["scaling"] = [[1.0] * 61]
+    with pytest.raises(ValueError, match="scaling"):
+        av.Vinecop.from_dict(d)
+
+    d = mixed.to_dict()
+    e = next(e for tree in d["trees"] for e in tree if e["family"] == "atoms8")
+    e.pop("mean_loglik", None)
+    e["edf"] = 0.0
+    with pytest.raises(ValueError, match="together"):
+        av.Vinecop.from_dict(d)
+
+
+def test_logpdf_num_threads_do_not_change_result(mixed, u):
+    x = u[:1500]
+    one = mixed.logpdf(x, num_threads=1)
+    many = mixed.logpdf(x, num_threads=4)
+    np.testing.assert_array_equal(one, many)
+
+
+def test_simulate_empty_and_trunc_lvl_zero(u):
+    v = av.Vinecop.from_data(u, controls(family_set=("sink4",), trunc_lvl=0))
+    assert v.trunc_lvl == 0 and v.npars == 0
+    np.testing.assert_allclose(v.logpdf(u[:20]), 0.0)
+    np.testing.assert_allclose(v.rosenblatt(u[:20]), u[:20])
+    s = v.simulate(0, seeds=[1])
+    assert s.shape == (0, D)
+    w = v.inverse_rosenblatt(v.simulate(50, seeds=[2]))
+    assert w.shape == (50, D)

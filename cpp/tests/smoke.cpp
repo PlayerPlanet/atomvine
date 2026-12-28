@@ -67,6 +67,20 @@ int main() {
         threw = true;
     }
     if (!threw) fail |= 32;
+    // The constructor validates the edge links, variable sets and conditioning sets.
+    {
+        auto bad_trees = A.trees();
+        bad_trees[1][0].conditioning.clear();
+        bool rejected = false;
+        try {
+            Vinecop broken(d, bad_trees);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        if (!rejected) fail |= 64;
+        auto valid = Vinecop(d, A.trees(), A.trunc_lvl());
+        if (!(valid.logpdf(u.data(), n, 2) == la)) fail |= 128;
+    }
     if (fail) std::printf("FAIL code %d\n", fail);
     return fail;
 }

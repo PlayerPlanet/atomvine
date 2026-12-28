@@ -463,24 +463,16 @@ const Basis& basis() {
 // ---- model pieces ---------------------------------------------------------------------------
 // S = E^T Theta E + sum_k gamma_k F_k
 void compute_S(const Basis& bs, const double* phi, double* TE, double* S) {
-    for (int i = 0; i < KE; ++i) {
-        const double* ti = phi + i * KE;
-        double* o = TE + i * M;
-        for (int b = 0; b < M; ++b) o[b] = 0.0;
-        for (int j = 0; j < KE; ++j) {
-            const double c = ti[j];
-            const double* ej = bs.E[j];
-            for (int b = 0; b < M; ++b) o[b] += c * ej[b];
-        }
-    }
+    const Kernels& kn = kernels();
+    const double* rowsE[KE];
+    for (int j = 0; j < KE; ++j) rowsE[j] = bs.E[j];
+    for (int i = 0; i < KE; ++i) kn.lincomb(rowsE, phi + i * KE, KE, TE + i * M, M);
+    const double* rowsTE[KE];
+    for (int i = 0; i < KE; ++i) rowsTE[i] = TE + i * M;
     for (int a = 0; a < M; ++a) {
-        double* sa = S + a * M;
-        for (int b = 0; b < M; ++b) sa[b] = 0.0;
-        for (int i = 0; i < KE; ++i) {
-            const double c = bs.E[i][a];
-            const double* t = TE + i * M;
-            for (int b = 0; b < M; ++b) sa[b] += c * t[b];
-        }
+        double c[KE];
+        for (int i = 0; i < KE; ++i) c[i] = bs.E[i][a];
+        kn.lincomb(rowsTE, c, KE, S + a * M, M);
     }
     const double* ga = phi + KE * KE;
     for (int k = 0; k < NATOMS; ++k) {
@@ -530,15 +522,14 @@ double sinkhorn_solve(const Kernels& kn, const Grid& g, const double* S, const d
     double* Kb = wk.Kb;
 
     const double shift = exp_kernel(S, K);
+    const double* rowsK[M];
+    for (int i = 0; i < M; ++i) rowsK[i] = K + i * M;
     std::memcpy(b, b_in, sizeof(double) * M);
     for (int i = 0; i < M; ++i) a[i] = m[i] / kn.ddot(K + i * M, b, M);
     int it = 0;
     for (it = 1; it <= SINK_MAXIT; ++it) {
-        for (int j = 0; j < M; ++j) {
-            double s = 0.0;
-            for (int i = 0; i < M; ++i) s += K[i * M + j] * a[i];
-            b[j] = m[j] / s;
-        }
+        kn.lincomb(rowsK, a, M, Kb, M);
+        for (int j = 0; j < M; ++j) b[j] = m[j] / Kb[j];
         for (int i = 0; i < M; ++i) a[i] = m[i] / kn.ddot(K + i * M, b, M);
         scale_kernel(K, a, b, P);
         for (int j = 0; j < M; ++j) c[j] = 0.0;
@@ -564,17 +555,19 @@ double sinkhorn_solve(const Kernels& kn, const Grid& g, const double* S, const d
         double* A = wk.A;
         double sumc = 0.0;
         for (int j = 0; j < M; ++j) sumc += c[j];
-        for (int i = 0; i < MM; ++i) A[i] = 0.0;
+        const double* rowsPw[M];
         for (int i = 0; i < M; ++i) {
-            const double* pi = P + i * M;
-            double* pwi = wk.Pw + i * M;
+            const double* __restrict pi = P + i * M;
+            double* __restrict pwi = wk.Pw + i * M;
             const double ir = 1.0 / rs[i];
             for (int j = 0; j < M; ++j) pwi[j] = pi[j] * ir;
-            for (int aa = 0; aa < M; ++aa) {
-                const double cv = pi[aa];
-                double* Ar = A + aa * M;
-                for (int j = 0; j < M; ++j) Ar[j] += cv * pwi[j];
-            }
+            rowsPw[i] = pwi;
+        }
+        // A = sum_i P[i, aa] * P[i, j] / rs[i], accumulating over i in increasing order.
+        double col[M];
+        for (int aa = 0; aa < M; ++aa) {
+            for (int i = 0; i < M; ++i) col[i] = P[i * M + aa];
+            kn.lincomb(rowsPw, col, M, A + aa * M, M);
         }
         for (int i = 0; i < M; ++i) {
             double* Ar = A + i * M;
@@ -732,15 +725,9 @@ double Fitter::model(const double* phi, const double* b_in) {
 void Fitter::gradient(const double* P, const double* phi, double* g) {
     const Basis& bs = bs_;
     double* TE = w_.TE;
-    for (int i = 0; i < KE * M; ++i) TE[i] = 0.0;
-    for (int a = 0; a < M; ++a) {
-        const double* pa = P + a * M;
-        for (int i = 0; i < KE; ++i) {
-            const double c = bs.E[i][a];
-            double* t = TE + i * M;
-            for (int b = 0; b < M; ++b) t[b] += c * pa[b];
-        }
-    }
+    const double* rowsP[M];
+    for (int a = 0; a < M; ++a) rowsP[a] = P + a * M;
+    for (int i = 0; i < KE; ++i) kn_.lincomb(rowsP, bs.E[i], M, TE + i * M, M);
     double gt[KE * KE], ga[NATOMS];
     for (int i = 0; i < KE; ++i)
         for (int j = 0; j < KE; j += 4)
@@ -760,16 +747,10 @@ void Fitter::hessian(const double* P, double* H) {
     const Basis& bs = bs_;
     const Kernels& kn = kn_;
     double* Y = w_.Y;
-    // Y = EE P (144 x 61)
-    for (int i = 0; i < NEE * M; ++i) Y[i] = 0.0;
-    for (int a = 0; a < M; ++a) {
-        const double* pa = P + a * M;
-        for (int r = 0; r < NEE; ++r) {
-            const double c = bs.EE[r][a];
-            double* y = Y + r * M;
-            for (int b = 0; b < M; ++b) y[b] += c * pa[b];
-        }
-    }
+    // Y = EE P (144 x 61): each row is a linear combination of the rows of P.
+    const double* rowsP[M];
+    for (int a = 0; a < M; ++a) rowsP[a] = P + a * M;
+    for (int r = 0; r < NEE; ++r) kn.lincomb(rowsP, bs.EE[r], M, Y + r * M, M);
     // Htt[(i,j)][(k,l)] = Y[(i,k)] . EE[(j,l)], upper triangle only
     auto htt_rows = [&](int c0, int c1) {
         for (int c = c0; c < c1; ++c) {
@@ -807,20 +788,17 @@ void Fitter::hessian(const double* P, double* H) {
     }
     for (int k = 0; k < NATOMS; ++k) {
         const double* pf = PF + k * MM;
-        for (int i = 0; i < KE * M; ++i) w_.TE[i] = 0.0;
-        for (int a = 0; a < M; ++a) {
-            const double* pfa = pf + a * M;
-            for (int i = 0; i < KE; ++i) {
-                const double c = bs.E[i][a];
-                double* t = w_.TE + i * M;
-                for (int b = 0; b < M; ++b) t[b] += c * pfa[b];
-            }
-        }
+        const double* rowsPF[M];
+        for (int a = 0; a < M; ++a) rowsPF[a] = pf + a * M;
+        for (int i = 0; i < KE; ++i) kn.lincomb(rowsPF, bs.E[i], M, w_.TE + i * M, M);
         for (int i = 0; i < KE; ++i)
-            for (int j = 0; j < KE; ++j) {
-                const double s = kn.ddot(w_.TE + i * M, bs.E[j], M);
-                H[(i * KE + j) * NPHI + NEE + k] = s;
-                H[(NEE + k) * NPHI + (i * KE + j)] = s;
+            for (int j = 0; j < KE; j += 4) {
+                double s[4];
+                kn.ddot4(bs.E[j], bs.E[j + 1], bs.E[j + 2], bs.E[j + 3], w_.TE + i * M, M, s);
+                for (int q = 0; q < 4; ++q) {
+                    H[(i * KE + j + q) * NPHI + NEE + k] = s[q];
+                    H[(NEE + k) * NPHI + (i * KE + j + q)] = s[q];
+                }
             }
     }
     for (int k = 0; k < NATOMS; ++k)
@@ -835,15 +813,7 @@ void Fitter::hessian(const double* P, double* H) {
     for (int a = 0; a < M; ++a)
         for (int i = 0; i < KE; i += 4)
             kn.ddot4(bs.E[i], bs.E[i + 1], bs.E[i + 2], bs.E[i + 3], P + a * M, M, PE + a * KE + i);
-    for (int i = 0; i < KE * M; ++i) EP[i] = 0.0;
-    for (int a = 0; a < M; ++a) {
-        const double* pa = P + a * M;
-        for (int i = 0; i < KE; ++i) {
-            const double c = bs.E[i][a];
-            double* t = EP + i * M;
-            for (int b = 0; b < M; ++b) t[b] += c * pa[b];
-        }
-    }
+    for (int i = 0; i < KE; ++i) kn.lincomb(rowsP, bs.E[i], M, EP + i * M, M);
     double* C = w_.C;
     for (int i = 0; i < KE; ++i)
         for (int j = 0; j < KE; ++j) {
@@ -952,15 +922,9 @@ FitResult Fitter::run(const std::int64_t* N) {
     for (int k = 0; k < NATOMS; ++k) r_[KE * KE + k] = rg;
     // data part of the gradient
     double* TE = w_.TE;
-    for (int i = 0; i < KE * M; ++i) TE[i] = 0.0;
-    for (int a = 0; a < M; ++a) {
-        const double* na = nu.data() + a * M;
-        for (int i = 0; i < KE; ++i) {
-            const double c = bs.E[i][a];
-            double* t = TE + i * M;
-            for (int b = 0; b < M; ++b) t[b] += c * na[b];
-        }
-    }
+    const double* rowsN[M];
+    for (int a = 0; a < M; ++a) rowsN[a] = nu.data() + a * M;
+    for (int i = 0; i < KE; ++i) kn_.lincomb(rowsN, bs.E[i], M, TE + i * M, M);
     for (int i = 0; i < KE; ++i)
         for (int j = 0; j < KE; ++j) lin_[i * KE + j] = kn_.ddot(TE + i * M, bs.E[j], M);
     for (int k = 0; k < NATOMS; ++k) lin_[KE * KE + k] = kn_.ddot(bs.atoms[k], nu.data(), MM);
@@ -974,11 +938,13 @@ FitResult Fitter::run(const std::int64_t* N) {
     std::memcpy(aacc, w_.a, sizeof(double) * M);
     std::memcpy(w_.Pacc, w_.P, sizeof(double) * MM);
     int its = 0;
+    bool grad_current = false;
     double* gr = w_.gr;
     double* S = w_.S;
     double* A = w_.H;
     for (int iter = 0; iter < FIT_MAXIT; ++iter) {
         gradient(w_.Pacc, phi_, gr);
+        grad_current = true;
         double gmax = 0.0;
         for (int i = 0; i < NPHI; ++i) gmax = std::max(gmax, std::fabs(gr[i]));
         if (gmax < GRAD_TOL) break;
@@ -1033,13 +999,14 @@ FitResult Fitter::run(const std::int64_t* N) {
                 std::memcpy(aacc, w_.a, sizeof(double) * M);
                 std::memcpy(w_.Pacc, w_.P, sizeof(double) * MM);
                 obj = obj2;
+                grad_current = false;
                 break;
             }
             t /= 2.0;
         }
         if (!ok) break;
     }
-    gradient(w_.Pacc, phi_, gr);
+    if (!grad_current) gradient(w_.Pacc, phi_, gr);
     double gmax = 0.0;
     for (int i = 0; i < NPHI; ++i) gmax = std::max(gmax, std::fabs(gr[i]));
     hessian(w_.Pacc, w_.H);
@@ -1101,6 +1068,33 @@ FitResult Fitter::run(const std::int64_t* N) {
 }
 
 }  // namespace
+
+RankBins::RankBins(std::size_t n) : idx0_(n), idx1_(n), wt0_(n), wt1_(n) {
+    const Grid& g = basis().g;
+    const double denom = static_cast<double>(n) + 1.0;
+    for (std::size_t r = 0; r < n; ++r) {
+        int idx[2], wt[2];
+        g.quarters((static_cast<double>(r) + 1.0) / denom, idx, wt);
+        idx0_[r] = static_cast<std::uint8_t>(idx[0]);
+        idx1_[r] = static_cast<std::uint8_t>(idx[1]);
+        wt0_[r] = static_cast<std::uint8_t>(wt[0]);
+        wt1_[r] = static_cast<std::uint8_t>(wt[1]);
+    }
+}
+
+void RankBins::counts(const int* ra, const int* rb, std::size_t n, std::int64_t* out) const {
+    std::memset(out, 0, sizeof(std::int64_t) * MM);
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t a = static_cast<std::size_t>(ra[i]);
+        const std::size_t b = static_cast<std::size_t>(rb[i]);
+        const int ia0 = idx0_[a], ia1 = idx1_[a], ib0 = idx0_[b], ib1 = idx1_[b];
+        const int wa0 = wt0_[a], wa1 = wt1_[a], wb0 = wt0_[b], wb1 = wt1_[b];
+        out[ia0 * M + ib0] += static_cast<std::int64_t>(wa0) * wb0;
+        out[ia0 * M + ib1] += static_cast<std::int64_t>(wa0) * wb1;
+        out[ia1 * M + ib0] += static_cast<std::int64_t>(wa1) * wb0;
+        out[ia1 * M + ib1] += static_cast<std::int64_t>(wa1) * wb1;
+    }
+}
 
 // ---- fitted state and evaluation --------------------------------------------------------------
 struct State {
@@ -1280,6 +1274,40 @@ std::shared_ptr<const State> from_sinkhorn(const std::vector<double>& phi) {
     return make_state(r, false);
 }
 
+void validate_settings(const FitSettings& settings) {
+    if (!settings.automatic && !(std::isfinite(settings.lam) && settings.lam >= 0.0 &&
+                                 std::isfinite(settings.q) && settings.q >= 0.0))
+        throw std::invalid_argument("sink4: lam and q must be finite and non-negative");
+}
+
+std::shared_ptr<const State> fit_state_from_counts(const std::int64_t* N, const FitSettings& settings) {
+    validate_settings(settings);
+    const int threads = resolve_threads(settings.num_threads);
+    if (!settings.automatic) {
+        Fitter f(settings.lam, settings.q, settings.atoms, threads);
+        return make_state(f.run(N), true);
+    }
+    // every candidate penalty, in parallel; keep the best AIC = n * mean_loglik - 2 edf
+    constexpr int NC = 6;
+    std::vector<std::unique_ptr<FitResult>> res(NC);
+    parallel_ranges(NC, threads, [&](int lo, int hi) {
+        for (int c = lo; c < hi; ++c) {
+            Fitter f(CANDIDATES[c][0], CANDIDATES[c][1], settings.atoms, 1);
+            res[c] = std::make_unique<FitResult>(f.run(N));
+        }
+    });
+    int best = 0;
+    double best_aic = -std::numeric_limits<double>::infinity();
+    for (int c = 0; c < NC; ++c) {
+        const double aic = res[c]->n * res[c]->mean_loglik - 2.0 * res[c]->edf;
+        if (aic > best_aic) {  // NaN never wins; ties keep the smoother candidate
+            best_aic = aic;
+            best = c;
+        }
+    }
+    return make_state(*res[best], true);
+}
+
 }  // namespace
 
 Copula::Copula() {
@@ -1292,10 +1320,7 @@ Copula Copula::fit(const double* u, const double* v, std::size_t n, const FitSet
     for (std::size_t i = 0; i < n; ++i)
         if (!(u[i] >= 0.0 && u[i] <= 1.0 && v[i] >= 0.0 && v[i] <= 1.0))
             throw std::invalid_argument("sink4: data must be finite pseudo-observations in [0, 1]");
-    if (!settings.automatic && !(std::isfinite(settings.lam) && settings.lam >= 0.0 &&
-                                 std::isfinite(settings.q) && settings.q >= 0.0))
-        throw std::invalid_argument("sink4: lam and q must be finite and non-negative");
-    const int threads = resolve_threads(settings.num_threads);
+    validate_settings(settings);
     std::vector<double> pu(n), pv(n);
     if (settings.rank) {
         pseudo_obs(u, n, pu.data());
@@ -1306,29 +1331,18 @@ Copula Copula::fit(const double* u, const double* v, std::size_t n, const FitSet
     }
     std::vector<std::int64_t> N(MM);
     binned_counts(basis().g, pu.data(), pv.data(), n, N.data());
-    if (!settings.automatic) {
-        Fitter f(settings.lam, settings.q, settings.atoms, threads);
-        return Copula(make_state(f.run(N.data()), true));
+    return Copula(fit_state_from_counts(N.data(), settings));
+}
+
+Copula Copula::fit_counts(const std::int64_t* counts, const FitSettings& settings) {
+    std::int64_t total = 0;
+    for (int i = 0; i < MM; ++i) {
+        if (counts[i] < 0) throw std::invalid_argument("sink4: binned counts must be non-negative");
+        total += counts[i];
     }
-    // every candidate penalty, in parallel; keep the best AIC = n * mean_loglik - 2 edf
-    constexpr int NC = 6;
-    std::vector<std::unique_ptr<FitResult>> res(NC);
-    parallel_ranges(NC, threads, [&](int lo, int hi) {
-        for (int c = lo; c < hi; ++c) {
-            Fitter f(CANDIDATES[c][0], CANDIDATES[c][1], settings.atoms, 1);
-            res[c] = std::make_unique<FitResult>(f.run(N.data()));
-        }
-    });
-    int best = 0;
-    double best_aic = -std::numeric_limits<double>::infinity();
-    for (int c = 0; c < NC; ++c) {
-        const double aic = res[c]->n * res[c]->mean_loglik - 2.0 * res[c]->edf;
-        if (aic > best_aic) {  // NaN never wins; ties keep the smoother candidate
-            best_aic = aic;
-            best = c;
-        }
-    }
-    return Copula(make_state(*res[best], true));
+    if (total <= 0 || total % 16 != 0 || total / 16 < 2)
+        throw std::invalid_argument("sink4: binned counts must sum to 16 * n with n >= 2");
+    return Copula(fit_state_from_counts(counts, settings));
 }
 
 Copula Copula::from_parameters(const std::vector<double>& phi) {
@@ -1354,6 +1368,12 @@ Copula Copula::from_scaling(const std::vector<double>& phi, const std::vector<do
 
 double Copula::pdf(double u, double v) const { return s_->pdf(u, v); }
 double Copula::logpdf(double u, double v) const { return std::log(s_->pdf(u, v)); }
+double Copula::loglik_ranks(const int* ra, const int* rb, const double* u_of, std::size_t n) const {
+    const State& s = *s_;
+    double total = 0.0;
+    for (std::size_t i = 0; i < n; ++i) total += std::log(s.pdf(u_of[ra[i]], u_of[rb[i]]));
+    return total;
+}
 double Copula::cdf(double u, double v) const { return s_->cdf(u, v); }
 double Copula::hfunc1(double u, double v) const { return s_->h(0, u, v); }
 double Copula::hfunc2(double u, double v) const { return s_->h(1, v, u); }
