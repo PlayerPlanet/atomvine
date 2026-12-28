@@ -301,6 +301,55 @@ void build_row_into(const DirCoef& C, int a, double* table, double* row, double*
         for (int m = 0; m < TS; ++m) table[tix(a, b) + m * MS] = row[b * TS + m];
 }
 
+/// Coefficients of row a's linear combination in the fixed 18-row layout used by the batched
+/// table builder: shared rows [lphi, He_0..He_8] followed by the 8 atom rows at this a.
+inline void row_coefs18(const DirCoef& C, int a, double* c18) {
+    const Grid& G = Grid::get();
+    const double* hc = &G.Hc[static_cast<std::size_t>(a) * NH];
+    c18[0] = 1.0;
+    for (int j = 0; j < NH; ++j) {
+        double acc = 0.0;
+        for (int k = 0; k < NH; ++k) acc += hc[k] * C.Th[k][j];
+        c18[1 + j] = acc;
+    }
+    for (int q = 0; q < NATOM; ++q) c18[1 + NH + q] = C.beta[q];
+}
+
+/// Finish one table row from eta (length NR) and deta (length NB): stabilise, exponentiate,
+/// integrate the panel masses, and fill row with (H, g, g') triples. Exact same operations as
+/// the tail of build_row, so batched rows equal build_row_into bitwise.
+inline void finish_row(double* eta, const double* deta, double* row) {
+    const Grid& G = Grid::get();
+    constexpr int L8 = 8;
+    double m8[L8];
+    for (double& x : m8) x = -1e300;
+    int f = 0;
+    for (; f + L8 <= NR; f += L8)
+        for (int k = 0; k < L8; ++k) m8[k] = eta[f + k] > m8[k] ? eta[f + k] : m8[k];
+    for (; f < NR; ++f) m8[0] = std::max(m8[0], eta[f]);
+    double mx = m8[0];
+    for (double x : m8) mx = std::max(mx, x);
+    for (int i = 0; i < NR; ++i) eta[i] -= mx;
+    kernels().vexp(eta, eta, NR);
+    double pm[NT];
+    for (int b = 0; b < NT; ++b) pm[b] = 0.0;
+    for (int j = 0; j < NQT; ++j) {
+        const double wj = G.wq[j];
+        const double* gj = eta + NB + j * NT;
+        for (int b = 0; b < NT; ++b) pm[b] += wj * gj[b];
+    }
+    const double eL = std::exp(-G.lphi[0]), eR = std::exp(-G.lphi[NT]);
+    double cum = eta[0] * eL * G.tail;
+    for (int b = 0; b < NB; ++b) {
+        if (b > 0) cum += pm[b - 1];
+        row[b * TS] = cum;
+        row[b * TS + 1] = eta[b];
+        row[b * TS + 2] = eta[b] * deta[b];
+    }
+    const double inv = 1.0 / (cum + eta[NT] * eR * G.tail);
+    for (int k = 0; k < NB * TS; ++k) row[k] *= inv;
+}
+
 /// Position of the running coordinate: tail (kind -1 / +1, with the uniform r) or panel b at
 /// local t in [0, 1].
 struct RunPos {
@@ -507,46 +556,119 @@ const PairCopula::Tables& PairCopula::tables() const {
 }
 
 void PairCopula::prepare_many(const PairCopula* const* cops, std::size_t n, int num_threads) {
-    // Copulas that still need tables; their coefficients for both directions.
-    std::vector<const PairCopula*> todo;
-    for (std::size_t i = 0; i < n; ++i)
-        if (!cops[i]->indep_ && !cops[i]->tables_ptr_.load(std::memory_order_acquire))
-            todo.push_back(cops[i]);
+    std::vector<unsigned char> one(n, 1);
+    prepare_many_dirs(cops, one.data(), one.data(), n, num_threads, true);
+}
+
+void PairCopula::prepare_many_dirs(const PairCopula* const* cops, const unsigned char* need1,
+                                   const unsigned char* need2, std::size_t n, int num_threads,
+                                   bool with_guides) {
+    struct Task {
+        const PairCopula* cop;
+        bool n1, n2;
+        std::shared_ptr<Tables> T;
+    };
+    std::vector<Task> todo;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (cops[i]->indep_) continue;
+        bool n1 = need1[i] != 0, n2 = need2[i] != 0;
+        if (!n1 && !n2) continue;
+        const Tables* cur = cops[i]->tables_ptr_.load(std::memory_order_acquire);
+        if (cur) {
+            const bool have1 = !cur->h1.empty(), have2 = !cur->h2.empty();
+            if ((!n1 || have1) && (!n2 || have2)) continue;
+            // Rebuild both directions if an existing partial table lacks a requested one.
+            n1 = n2 = true;
+        }
+        todo.push_back({cops[i], n1, n2, nullptr});
+    }
     if (todo.empty()) return;
     Grid::get();
-    std::vector<std::shared_ptr<Tables>> T(todo.size());
-    std::vector<DirCoef> C(2 * todo.size());
-    for (std::size_t i = 0; i < todo.size(); ++i) {
-        T[i] = std::make_shared<Tables>();
-        T[i]->h1.resize(TABLE_SIZE);
-        T[i]->h2.resize(TABLE_SIZE);
-        C[2 * i] = make_coef(todo[i]->theta_, 1);
-        C[2 * i + 1] = make_coef(todo[i]->theta_, 2);
+    for (auto& t : todo) {
+        t.T = std::make_shared<Tables>();
+        if (t.n1) t.T->h1.resize(TABLE_SIZE);
+        if (t.n2) t.T->h2.resize(TABLE_SIZE);
     }
-    // Chunks of 8 grid rows (one 64-byte table line of conditioning columns): for each copula
-    // and direction build all rows of the chunk consecutively so the scattered node-major
-    // writes hit the same cache lines while they are hot, instead of sweeping all copulas
-    // between two rows of one table. The grid rows for a chunk stay in L2 across the copulas.
+    // Flatten the (copula, direction) tasks: coefficient arrays indexed by task index.
+    struct DirTask { int ti; int dir; };  // dir 0 = h1, 1 = h2
+    std::vector<DirTask> tasks;
+    for (int i = 0; i < static_cast<int>(todo.size()); ++i) {
+        if (todo[i].n1) tasks.push_back({i, 0});
+        if (todo[i].n2) tasks.push_back({i, 1});
+    }
+    std::vector<DirCoef> C(tasks.size());
+    for (std::size_t k = 0; k < tasks.size(); ++k)
+        C[k] = make_coef(todo[tasks[k].ti].cop->theta_, tasks[k].dir == 0 ? 1 : 2);
+    // Chunks of 8 grid rows (one 64-byte table line of conditioning columns): for each task
+    // build all rows of the chunk consecutively so the scattered node-major writes hit the
+    // same cache lines while they are hot, and the shared atom grid rows stay in L2 across all
+    // tables in the batch.
     constexpr int CH = 8;
     const int nchunks = (NC + 1 + CH - 1) / CH;
+    const int ntask = static_cast<int>(tasks.size());
+    const Kernels& K = kernels();
+    const Grid& G = Grid::get();
+    constexpr int TBLK = 6;  // tasks finished together over one chunk so table lines stay in L2
     parallel_for(nchunks, num_threads, [&](int k) {
-        std::vector<double> eta(NR), deta(NB), row(static_cast<std::size_t>(NB) * TS);
-        for (std::size_t i = 0; i < todo.size(); ++i)
-            for (int dir = 0; dir < 2; ++dir) {
-                double* table = dir == 0 ? T[i]->h1.data() : T[i]->h2.data();
-                const DirCoef& coef = C[2 * i + dir];
-                for (int a = k * CH; a < std::min(NC + 1, (k + 1) * CH); ++a)
-                    build_row_into(coef, a, table, row.data(), eta.data(), deta.data());
+        const int a0 = k * CH, a1 = std::min(NC + 1, a0 + CH);
+        const int na = a1 - a0;
+        // Scratch layout is task-major [task][chunk row][running node] so a task finishes and
+        // scatters all rows of the chunk consecutively while its table cache lines are hot.
+        std::unique_ptr<double[]> eta(new double[static_cast<std::size_t>(TBLK) * na * NR]);
+        std::unique_ptr<double[]> deta(new double[static_cast<std::size_t>(TBLK) * na * NB]);
+        double coefs[TBLK * (1 + NH + NATOM)];
+        std::unique_ptr<double[]> rowsbuf(new double[static_cast<std::size_t>(na) * NB * TS]);
+        const double* rows[1 + NH + NATOM];
+        const double* drows[1 + NH + NATOM];
+        rows[0] = G.lphi.data();
+        drows[0] = G.dlphiB.data();
+        for (int j = 0; j < NH; ++j) {
+            rows[1 + j] = &G.Hr[static_cast<std::size_t>(j) * NR];
+            drows[1 + j] = &G.HdB[static_cast<std::size_t>(j) * NB];
+        }
+        for (int t0 = 0; t0 < ntask; t0 += TBLK) {
+            const int blk = std::min(TBLK, ntask - t0);
+            for (int al = 0; al < na; ++al) {
+                const int a = a0 + al;
+                for (int q = 0; q < NATOM; ++q) {
+                    rows[1 + NH + q] = &G.At[(static_cast<std::size_t>(a) * NATOM + q) * NR];
+                    drows[1 + NH + q] = &G.AtdB[(static_cast<std::size_t>(a) * NATOM + q) * NB];
+                }
+                for (int ti = 0; ti < blk; ++ti)
+                    row_coefs18(C[t0 + ti], a, &coefs[ti * (1 + NH + NATOM)]);
+                K.lincomb_rows(rows, coefs, 1 + NH + NATOM, blk, eta.get() + al * NR,
+                               na * NR, NR);
+                K.lincomb_rows(drows, coefs, 1 + NH + NATOM, blk, deta.get() + al * NB,
+                               na * NB, NB);
             }
+            for (int ti = 0; ti < blk; ++ti) {
+                Tables& t = *todo[tasks[t0 + ti].ti].T;
+                double* table = tasks[t0 + ti].dir == 0 ? t.h1.data() : t.h2.data();
+                for (int al = 0; al < na; ++al)
+                    finish_row(eta.get() + (static_cast<std::size_t>(ti) * na + al) * NR,
+                               deta.get() + (static_cast<std::size_t>(ti) * na + al) * NB,
+                               &rowsbuf[static_cast<std::size_t>(al) * NB * TS]);
+                // The 8 conditioning nodes of a chunk are contiguous in each table line.
+                // Copy them with contiguous stores so each cache line is written once.
+                for (int b = 0; b < NB; ++b)
+                    for (int m = 0; m < TS; ++m) {
+                        double* dst = table + static_cast<std::size_t>(b) * NS + a0 + m * MS;
+                        for (int al = 0; al < na; ++al)
+                            dst[al] = rowsbuf[(static_cast<std::size_t>(al) * NB + b) * TS + m];
+                    }
+            }
+        }
     });
-    parallel_for(static_cast<int>(2 * todo.size()), num_threads, [&](int k) {
-        Tables& t = *T[k / 2];
-        if (k % 2 == 0)
-            build_guide(t.h1.data(), t.g1);
-        else
-            build_guide(t.h2.data(), t.g2);
-    });
-    for (std::size_t i = 0; i < todo.size(); ++i) todo[i]->install_tables(std::move(T[i]));
+    if (with_guides) {
+        parallel_for(static_cast<int>(tasks.size()), num_threads, [&](int k) {
+            Tables& t = *todo[tasks[k].ti].T;
+            if (tasks[k].dir == 0)
+                build_guide(t.h1.data(), t.g1);
+            else
+                build_guide(t.h2.data(), t.g2);
+        });
+    }
+    for (auto& t : todo) t.cop->install_tables(std::move(t.T));
 }
 
 void PairCopula::release_tables() const {

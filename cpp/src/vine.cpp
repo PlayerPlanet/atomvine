@@ -1,6 +1,8 @@
 #include <atomvine/vine.hpp>
 
 #include <algorithm>
+#include <array>
+#include <map>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -387,16 +389,41 @@ FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
                 next.resize(tree.size());
                 vnext.resize(tree.size());
             }
+            // Directions of the next tree's transform that are actually consumed: an output
+            // column of an edge is only needed when some child edge in the next tree uses its
+            // side, so the table of the other h-function is never built or evaluated.
+            std::vector<unsigned char> need_t1(tree.size(), 0), need_t2(tree.size(), 0);
             if (need_transform) {
+                for (const PlanEdge& ce : plan.trees[lvl + 1]) {
+                    for (int side : {0, 1}) {
+                        const int node = side == 0 ? ce.a : ce.b;
+                        const PlanEdge& pe = pedges[node];
+                        if (ce.s == pe.a)
+                            need_t1[node] = 1;  // side 1 uses rk1 = hfunc1 (table h1)
+                        else
+                            need_t2[node] = 1;  // side 2 uses rk2 = hfunc2 (table h2)
+                    }
+                }
                 std::vector<const PairCopula*> pcs;
-                for (const auto& E : tree)
-                    if (E.family == FAMILY_ATOMS8) pcs.push_back(&E.pc);
-                if (!pcs.empty()) PairCopula::prepare_many(pcs.data(), pcs.size(), 1);
+                std::vector<unsigned char> n1, n2;
+                for (std::size_t e = 0; e < tree.size(); ++e) {
+                    const VineEdge& E = tree[e];
+                    if (E.family != FAMILY_ATOMS8 || E.pc.is_independence()) continue;
+                    if (!need_t1[e] && !need_t2[e]) continue;
+                    pcs.push_back(&E.pc);
+                    n1.push_back(need_t1[e]);
+                    n2.push_back(need_t2[e]);
+                }
+                if (!pcs.empty())
+                    PairCopula::prepare_many_dirs(pcs.data(), n1.data(), n2.data(), pcs.size(), 1,
+                                                  false);
             }
             std::vector<double> h1(n), h2(n);
             for (std::size_t e = 0; e < tree.size(); ++e) {
                 const PlanEdge& pe = pedges[e];
                 const VineEdge& E = tree[e];
+                const bool need1 = need_transform && need_t1[e] != 0;
+                const bool need2 = need_transform && need_t2[e] != 0;
                 if (need_transform) {
                     const int* ra = nullptr;
                     const int* rb = nullptr;
@@ -412,8 +439,8 @@ FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
                     for (std::size_t i = 0; i < n; ++i) {
                         const double u = u_of[ra[i]], v = u_of[rb[i]];
                         const double zu = z_of[ra[i]], zv = z_of[rb[i]];
-                        h1[i] = E.hfunc2_z(u, v, zu, zv);
-                        h2[i] = E.hfunc1_z(u, v, zu, zv);
+                        if (need1) h2[i] = E.hfunc1_z(u, v, zu, zv);
+                        if (need2) h1[i] = E.hfunc2_z(u, v, zu, zv);
                     }
                 }
                 if (val_this) {
@@ -425,16 +452,16 @@ FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
                     if (need_transform) {
                         C = &vnext[e];
                         C->ends = {E.a, E.b};
-                        C->v1.resize(n_val);
-                        C->v2.resize(n_val);
+                        if (need1) C->v1.resize(n_val);
+                        if (need2) C->v2.resize(n_val);
                     }
                     for (std::size_t i = 0; i < n_val; ++i) {
                         const double u = ua[i], v = vb[i];
                         const double zu = norm_quantile(u), zv = norm_quantile(v);
                         val_out[i] += E.logpdf_z(u, v, zu, zv);
                         if (need_transform) {
-                            C->v1[i] = E.hfunc1_z(u, v, zu, zv);
-                            C->v2[i] = E.hfunc2_z(u, v, zu, zv);
+                            if (need1) C->v1[i] = E.hfunc1_z(u, v, zu, zv);
+                            if (need2) C->v2[i] = E.hfunc2_z(u, v, zu, zv);
                         }
                     }
                 }
@@ -442,12 +469,16 @@ FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
                     if (E.family == FAMILY_ATOMS8) E.pc.release_tables();
                     FitNode& nd = next[e];
                     nd.ends = {pe.a, pe.b};
-                    nd.own1.resize(n);
-                    nd.own2.resize(n);
-                    radix_rank(h2, nd.own1);
-                    radix_rank(h1, nd.own2);
-                    nd.rk1 = nd.own1.data();
-                    nd.rk2 = nd.own2.data();
+                    if (need1) {
+                        nd.own1.resize(n);
+                        radix_rank(h2, nd.own1);
+                        nd.rk1 = nd.own1.data();
+                    }
+                    if (need2) {
+                        nd.own2.resize(n);
+                        radix_rank(h1, nd.own2);
+                        nd.rk2 = nd.own2.data();
+                    }
                 }
             }
         }
@@ -456,10 +487,8 @@ FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
         if (need_transform) {
             nodes = std::move(next);
             for (auto& nd : nodes) {
-                if (!nd.own1.empty()) {
-                    nd.rk1 = nd.own1.data();
-                    nd.rk2 = nd.own2.data();
-                }
+                if (!nd.own1.empty()) nd.rk1 = nd.own1.data();
+                if (!nd.own2.empty()) nd.rk2 = nd.own2.data();
             }
             if (score) vcols = std::move(vnext);
         }
@@ -841,7 +870,7 @@ StructureFitBatch Vinecop::fit_structures(const double* data, std::size_t n, int
     StructureFitBatch result;
     if (M == 0) return result;
 
-    // Validate and plan every structure before starting the parallel fits.
+    // Validate and plan every structure before starting the fits.
     std::vector<FixedPlan> plans;
     plans.reserve(M);
     for (const auto& s : structures) plans.push_back(build_fixed_plan(s, d));
@@ -866,52 +895,329 @@ StructureFitBatch Vinecop::fit_structures(const double* data, std::size_t n, int
         radix_rank(col, init_ranks[j]);
     });
 
-    // Tree-1 cache: fit each unordered variable pair used by at least one candidate once.
-    std::vector<int> key_to_cache(static_cast<std::size_t>(d) * d, -1);
-    std::vector<std::pair<int, int>> needed_pairs;
-    if (max_trees > 0) {
-        for (const auto& plan : plans)
-            for (const auto& pe : plan.trees[0]) {
-                const int key = pe.var_a * d + pe.var_b;
-                if (key_to_cache[key] < 0) {
-                    key_to_cache[key] = static_cast<int>(needed_pairs.size());
-                    needed_pairs.push_back({pe.var_a, pe.var_b});
+    const bool score = validation != nullptr && n_val > 0;
+    // Raw validation columns and their normal scores (computed once per variable).
+    std::vector<std::vector<double>> root_v, root_z;
+    if (score) {
+        root_v.resize(d);
+        root_z.resize(d);
+        for (int j = 0; j < d; ++j) {
+            root_v[j].resize(n_val);
+            root_z[j].resize(n_val);
+            for (std::size_t i = 0; i < n_val; ++i) {
+                const double u = validation[i * d + j];
+                root_v[j][i] = u;
+                root_z[j][i] = norm_quantile(u);
+            }
+        }
+    }
+
+    // Fitted edge state shared by all candidate occurrences with the same recursive edge
+    // identity (same pair of parent edge groups and sides, hence the same transformed data).
+    struct GroupState {
+        EdgeFitInfo fit;
+        bool need1 = false, need2 = false;  // forward table h1 / h2 directions needed
+        std::vector<int> rk1, rk2;          // training ranks of side 1 / side 2
+        std::vector<double> v1, v2, z1, z2; // validation columns and their normal scores
+        std::vector<double> loss;           // validation NLL contribution of this edge
+    };
+    struct Occ {
+        int cand = 0, edge = 0;
+        int ga = 0, gb = 0;  // parent group ids (t > 0) or raw variable indices (t == 0)
+        int sa = 0, sb = 0;  // parent sides: 1 or 2 (0 for raw variables)
+        int gid = 0;
+    };
+    struct Candidate {
+        std::vector<std::vector<VineEdge>> trees;
+        std::vector<double> val_out;
+        double train_ll = 0.0;
+        int fits = 0, iters = 0;
+    };
+    std::vector<Candidate> cands(M);
+    for (int m = 0; m < M; ++m) {
+        cands[m].trees.resize(d - 1);
+        if (score) cands[m].val_out.assign(n_val, 0.0);
+    }
+
+    std::vector<GroupState> prev_groups;
+    std::vector<std::vector<int>> prev_occ;
+
+    for (int lvl = 0; lvl < max_trees; ++lvl) {
+        const int m_edges = d - 1 - lvl;
+        const bool need_transform = lvl + 1 < max_trees;
+        // Per-candidate edge directions needed by the next tree.
+        std::vector<std::vector<unsigned char>> need1_c(M), need2_c(M);
+        if (need_transform) {
+            for (int c = 0; c < M; ++c) {
+                need1_c[c].assign(m_edges, 0);
+                need2_c[c].assign(m_edges, 0);
+                const auto& pedges = plans[c].trees[lvl];
+                for (const PlanEdge& ce : plans[c].trees[lvl + 1]) {
+                    for (int side = 0; side < 2; ++side) {
+                        const int node = side == 0 ? ce.a : ce.b;
+                        const PlanEdge& pe = pedges[node];
+                        if (ce.s == pe.a)
+                            need1_c[c][node] = 1;
+                        else
+                            need2_c[c][node] = 1;
+                    }
                 }
             }
-    }
-    std::vector<EdgeFitInfo> cache(needed_pairs.size());
-    if (!needed_pairs.empty())
-        parallel_for(static_cast<int>(needed_pairs.size()), ctl.num_threads, [&](int ci) {
-            const int a = needed_pairs[ci].first, b = needed_pairs[ci].second;
-            cache[ci] = fit_one_edge(init_ranks[a].data(), init_ranks[b].data(), n, u_of.data(),
-                                     z_of.data(), ctl, s4set, nn, pen);
+        }
+
+        std::vector<GroupState> groups;
+        std::vector<int> rep_idx, occ_count;
+        std::vector<Occ> occs;
+        std::vector<std::vector<int>> cur_occ(M);
+        using Key = std::array<long long, 5>;
+        std::map<Key, int> key_to_gid;
+        for (int c = 0; c < M; ++c) {
+            cur_occ[c].resize(m_edges);
+            const auto& pedges = plans[c].trees[lvl];
+            for (int e = 0; e < m_edges; ++e) {
+                const PlanEdge& pe = pedges[e];
+                int ga, gb, sa, sb;
+                if (lvl == 0) {
+                    ga = pe.var_a;
+                    gb = pe.var_b;
+                    sa = sb = 0;
+                } else {
+                    ga = prev_occ[c][pe.a];
+                    gb = prev_occ[c][pe.b];
+                    const auto& prev_pedges = plans[c].trees[lvl - 1];
+                    sa = (pe.s == prev_pedges[pe.a].a) ? 1 : 2;
+                    sb = (pe.s == prev_pedges[pe.b].a) ? 1 : 2;
+                }
+                const Key key{lvl == 0 ? 0LL : 1LL, ga, sa, gb, sb};
+                auto it = key_to_gid.find(key);
+                int gid;
+                if (it == key_to_gid.end()) {
+                    gid = static_cast<int>(groups.size());
+                    key_to_gid.emplace(key, gid);
+                    groups.emplace_back();
+                    rep_idx.push_back(static_cast<int>(occs.size()));
+                    occ_count.push_back(0);
+                } else {
+                    gid = it->second;
+                }
+                cur_occ[c][e] = gid;
+                ++occ_count[gid];
+                Occ o{c, e, ga, gb, sa, sb, gid};
+                occs.push_back(o);
+                if (need_transform) {
+                    if (need1_c[c][e]) groups[gid].need1 = true;
+                    if (need2_c[c][e]) groups[gid].need2 = true;
+                }
+            }
+        }
+        const int G = static_cast<int>(groups.size());
+
+        // Fit each unique edge once (parallel across unique edges).
+        parallel_for(G, ctl.num_threads, [&](int g) {
+            GroupState& gs = groups[g];
+            const Occ* rep = &occs[rep_idx[g]];
+            const int* ra = nullptr;
+            const int* rb = nullptr;
+            if (lvl == 0) {
+                ra = init_ranks[rep->ga].data();
+                rb = init_ranks[rep->gb].data();
+            } else {
+                const GroupState& PA = prev_groups[rep->ga];
+                const GroupState& PB = prev_groups[rep->gb];
+                ra = (rep->sa == 1 ? PA.rk1 : PA.rk2).data();
+                rb = (rep->sb == 1 ? PB.rk1 : PB.rk2).data();
+            }
+            EdgeFitInfo info = fit_one_edge(ra, rb, n, u_of.data(), z_of.data(), ctl, s4set, nn, pen);
+            if (ctl.indep_criterion > 0) {
+                const double gain = nn * info.edge.mean_loglik();
+                const double cost =
+                    ctl.indep_criterion == 2 ? 0.5 * info.edge.edf() * std::log(nn) : info.edge.edf();
+                if (gain <= cost) {
+                    info.edge.family = FAMILY_ATOMS8;
+                    info.edge.s4 = sink4::Copula();
+                    info.edge.s4_edf = info.edge.s4_mean_loglik = 0.0;
+                    info.edge.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+                }
+            }
+            gs.fit = std::move(info);
         });
 
-    const bool score = validation != nullptr && n_val > 0;
+        // Validation loss of each unique edge (no h-tables needed for logpdf_z).
+        if (score) {
+            parallel_for(G, ctl.num_threads, [&](int g) {
+                GroupState& gs = groups[g];
+                const Occ* rep = &occs[rep_idx[g]];
+                const double *ua, *za, *ub, *zb;
+                if (lvl == 0) {
+                    ua = root_v[rep->ga].data();
+                    za = root_z[rep->ga].data();
+                    ub = root_v[rep->gb].data();
+                    zb = root_z[rep->gb].data();
+                } else {
+                    const GroupState& PA = prev_groups[rep->ga];
+                    const GroupState& PB = prev_groups[rep->gb];
+                    ua = (rep->sa == 1 ? PA.v1 : PA.v2).data();
+                    za = (rep->sa == 1 ? PA.z1 : PA.z2).data();
+                    ub = (rep->sb == 1 ? PB.v1 : PB.v2).data();
+                    zb = (rep->sb == 1 ? PB.z1 : PB.z2).data();
+                }
+                const VineEdge& E = gs.fit.edge;
+                gs.loss.assign(n_val, 0.0);
+                for (std::size_t i = 0; i < n_val; ++i)
+                    gs.loss[i] += E.logpdf_z(ua[i], ub[i], za[i], zb[i]);
+            });
+        }
+
+        // Build tables per batch of unique edges (reusing the atom grid across the batch), then
+        // compute the next-tree training ranks and validation columns of every edge.
+        if (need_transform) {
+            const int batch_size = 64;
+            for (int b0 = 0; b0 < G; b0 += batch_size) {
+                const int b1 = std::min(G, b0 + batch_size);
+                std::vector<const PairCopula*> pcs;
+                std::vector<unsigned char> n1, n2;
+                std::vector<int> gids;
+                for (int g = b0; g < b1; ++g) {
+                    GroupState& gs = groups[g];
+                    const VineEdge& E = gs.fit.edge;
+                    if (E.family != FAMILY_ATOMS8 || E.pc.is_independence()) continue;
+                    if (!gs.need1 && !gs.need2) continue;
+                    pcs.push_back(&E.pc);
+                    n1.push_back(gs.need1 ? 1 : 0);
+                    n2.push_back(gs.need2 ? 1 : 0);
+                    gids.push_back(g);
+                }
+                if (!pcs.empty())
+                    PairCopula::prepare_many_dirs(pcs.data(), n1.data(), n2.data(), pcs.size(),
+                                                  ctl.num_threads, false);
+                parallel_for(b1 - b0, ctl.num_threads, [&](int gi) {
+                    const int g = b0 + gi;
+                    GroupState& gs = groups[g];
+                    const Occ* rep = &occs[rep_idx[g]];
+                    const int* ra = nullptr;
+                    const int* rb = nullptr;
+                    const double *ua = nullptr, *za = nullptr, *ub = nullptr, *zb = nullptr;
+                    if (lvl == 0) {
+                        ra = init_ranks[rep->ga].data();
+                        rb = init_ranks[rep->gb].data();
+                        if (score) {
+                            ua = root_v[rep->ga].data();
+                            za = root_z[rep->ga].data();
+                            ub = root_v[rep->gb].data();
+                            zb = root_z[rep->gb].data();
+                        }
+                    } else {
+                        const GroupState& PA = prev_groups[rep->ga];
+                        const GroupState& PB = prev_groups[rep->gb];
+                        ra = (rep->sa == 1 ? PA.rk1 : PA.rk2).data();
+                        rb = (rep->sb == 1 ? PB.rk1 : PB.rk2).data();
+                        if (score) {
+                            ua = (rep->sa == 1 ? PA.v1 : PA.v2).data();
+                            za = (rep->sa == 1 ? PA.z1 : PA.z2).data();
+                            ub = (rep->sb == 1 ? PB.v1 : PB.v2).data();
+                            zb = (rep->sb == 1 ? PB.z1 : PB.z2).data();
+                        }
+                    }
+                    const VineEdge& E = gs.fit.edge;
+                    if (gs.need1) {
+                        std::vector<double> h(n);
+                        for (std::size_t i = 0; i < n; ++i)
+                            h[i] = E.hfunc1_z(u_of[ra[i]], u_of[rb[i]], z_of[ra[i]], z_of[rb[i]]);
+                        radix_rank(h, gs.rk1);
+                    }
+                    if (gs.need2) {
+                        std::vector<double> h(n);
+                        for (std::size_t i = 0; i < n; ++i)
+                            h[i] = E.hfunc2_z(u_of[ra[i]], u_of[rb[i]], z_of[ra[i]], z_of[rb[i]]);
+                        radix_rank(h, gs.rk2);
+                    }
+                    if (score) {
+                        if (gs.need1) {
+                            gs.v1.resize(n_val);
+                            gs.z1.resize(n_val);
+                            for (std::size_t i = 0; i < n_val; ++i) {
+                                gs.v1[i] = E.hfunc1_z(ua[i], ub[i], za[i], zb[i]);
+                                gs.z1[i] = norm_quantile(gs.v1[i]);
+                            }
+                        }
+                        if (gs.need2) {
+                            gs.v2.resize(n_val);
+                            gs.z2.resize(n_val);
+                            for (std::size_t i = 0; i < n_val; ++i) {
+                                gs.v2[i] = E.hfunc2_z(ua[i], ub[i], za[i], zb[i]);
+                                gs.z2[i] = norm_quantile(gs.v2[i]);
+                            }
+                        }
+                    }
+                });
+                for (int g : gids) groups[g].fit.edge.pc.release_tables();
+            }
+        }
+
+        // Attach edge fits to the candidate trees, accumulate train loglik / counts / losses.
+        std::vector<int> remaining = occ_count;
+        for (int c = 0; c < M; ++c) {
+            auto& tree = cands[c].trees[lvl];
+            tree.resize(m_edges);
+            const auto& pedges = plans[c].trees[lvl];
+            for (int e = 0; e < m_edges; ++e) {
+                const int gid = cur_occ[c][e];
+                GroupState& gs = groups[gid];
+                const PlanEdge& pe = pedges[e];
+                const bool last_occ = (--remaining[gid] == 0);
+                VineEdge E = last_occ ? std::move(gs.fit.edge) : gs.fit.edge;
+                E.a = pe.a;
+                E.b = pe.b;
+                E.s = pe.s;
+                E.var_a = pe.var_a;
+                E.var_b = pe.var_b;
+                E.conditioning = pe.conditioning;
+                cands[c].fits += gs.fit.fits;
+                cands[c].iters += gs.fit.iterations;
+                cands[c].train_ll += E.mean_loglik();
+                if (score)
+                    for (std::size_t i = 0; i < n_val; ++i) cands[c].val_out[i] += gs.loss[i];
+                tree[e] = std::move(E);
+            }
+        }
+        prev_groups = std::move(groups);
+        prev_occ = std::move(cur_occ);
+    }
+
     result.vines.resize(M);
     if (score) result.losses.assign(static_cast<std::size_t>(n_val) * M, 0.0);
-    std::vector<std::exception_ptr> errs(M);
-    parallel_for(M, ctl.num_threads, [&](int m) {
-        try {
-            FittedPlan fp = fit_fixed_plan(plans[m], d, n, init_ranks, u_of, z_of, ctl, s4set, nn, pen,
-                                           cache, key_to_cache, validation, n_val);
-            Vinecop v;
-            v.d_ = d;
-            v.trunc_lvl_ = max_trees;
-            v.trees_ = std::move(fp.trees);
-            v.train_ll_ = fp.train_ll;
-            v.fits_ = fp.fits;
-            v.iters_ = fp.iters;
-            if (score)
-                for (std::size_t i = 0; i < n_val; ++i)
-                    result.losses[i * static_cast<std::size_t>(M) + m] = fp.losses[i];
-            result.vines[m] = std::move(v);
-        } catch (...) {
-            errs[m] = std::current_exception();
+    for (int c = 0; c < M; ++c) {
+        // Trees above the truncation level are filled with independence edges.
+        for (int lvl = max_trees; lvl < d - 1; ++lvl) {
+            const auto& pedges = plans[c].trees[lvl];
+            auto& tree = cands[c].trees[lvl];
+            tree.resize(pedges.size());
+            for (std::size_t e = 0; e < pedges.size(); ++e) {
+                const PlanEdge& pe = pedges[e];
+                VineEdge E;
+                E.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+                E.a = pe.a;
+                E.b = pe.b;
+                E.s = pe.s;
+                E.var_a = pe.var_a;
+                E.var_b = pe.var_b;
+                E.conditioning = pe.conditioning;
+                cands[c].train_ll += E.mean_loglik();
+                tree[e] = std::move(E);
+            }
         }
-    });
-    for (const auto& e : errs)
-        if (e) std::rethrow_exception(e);
+        Vinecop v;
+        v.d_ = d;
+        v.trunc_lvl_ = max_trees;
+        v.trees_ = std::move(cands[c].trees);
+        v.train_ll_ = cands[c].train_ll;
+        v.fits_ = cands[c].fits;
+        v.iters_ = cands[c].iters;
+        if (score)
+            for (std::size_t i = 0; i < n_val; ++i)
+                result.losses[i * static_cast<std::size_t>(M) + c] = -cands[c].val_out[i];
+        result.vines[c] = std::move(v);
+    }
     return result;
 }
 
