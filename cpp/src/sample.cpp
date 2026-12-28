@@ -8,6 +8,7 @@
 // outputs of h-functions that feed later steps do.
 #include <algorithm>
 #include <atomvine/vine.hpp>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -20,23 +21,42 @@
 namespace atomvine {
 
 namespace {
-// Rows per block. Each step sweeps a whole block through one pair copula's table (2.4 MB per
-// direction), so small blocks evict the table between steps: at d = 10, 256-row blocks were 2.4x
-// slower on one thread than whole-column steps. Blocks of n / (2 threads) rows, clamped to
-// [1024, 16384], keep several blocks per thread for balance and bound the scratch at
-// slots * 16384 * 16 bytes per thread.
-std::size_t block_rows(std::size_t n, int num_threads) {
+// Rows per block. Each step sweeps a whole block through one pair copula's table (about 2.4 MB
+// per direction), so every block reloads the tables from memory. Small blocks therefore scale
+// poorly: at d = 10, 256-row blocks were 2.4x slower on one thread than whole-column steps.
+// Give each worker one block (n / threads rows, at most 131072) so a table is loaded once per
+// pass over that worker's rows, bounded by 64 MiB of scratch per block (slots * rows * 16 bytes
+// for the uniform and score arrays). Blocks stay multiples of 4 (the AVX2 lane count): the
+// batch kernels handle a block's last n % 4 rows with scalar code, so every row takes the same
+// path whatever the thread count and the results do not depend on it.
+std::size_t block_rows(std::size_t n, int nslots, int num_threads) {
     int nt = num_threads;
 #if !defined(ATOMVINE_NO_THREADS)
     if (nt <= 0) nt = static_cast<int>(std::thread::hardware_concurrency());
 #endif
     nt = std::max(1, nt);
-    // A multiple of 4 (the AVX2 lane count): the batch kernels treat a block's last n % 4 rows
-    // with the scalar code, so this keeps every row on the same path whatever the number of
-    // threads, and the results independent of it.
-    const std::size_t rows = std::clamp<std::size_t>((n + 2 * nt - 1) / (2 * nt), 1024, 16384);
-    return (rows + 3) / 4 * 4;
+    const std::size_t per_thread = (n + static_cast<std::size_t>(nt) - 1) / static_cast<std::size_t>(nt);
+    constexpr std::size_t SCRATCH_CAP = std::size_t{64} << 20;
+    const std::size_t slots = static_cast<std::size_t>(std::max(1, nslots));
+    const std::size_t memory_cap = std::max<std::size_t>(1024, SCRATCH_CAP / (16 * slots));
+    const std::size_t rows = std::min({per_thread, memory_cap, std::size_t{131072}});
+    return std::max<std::size_t>(1024, (rows + 3) / 4 * 4);
 }
+
+// Per-thread plan scratch, reused across the blocks a worker handles (and across calls on the
+// calling thread). Raw arrays are default-initialised, not zeroed: every live slot is written
+// before it is read, and zeroing tens of MB per block cost a measurable part of small plans.
+struct PlanScratch {
+    std::unique_ptr<double[]> U, Z;
+    std::size_t cap = 0;
+    void ensure(std::size_t n) {
+        if (n > cap) {
+            U.reset(new double[n]);
+            Z.reset(new double[n]);
+            cap = n;
+        }
+    }
+};
 
 }  // namespace
 
@@ -69,14 +89,17 @@ std::vector<double> Vinecop::run_plan(const std::vector<PlanOp>& ops, int nslots
     }
     std::vector<double> out(n * static_cast<std::size_t>(d));
     const auto score = detail::table_kernels().score;
-    const std::size_t BLOCK = block_rows(n, num_threads);
+    const std::size_t BLOCK = block_rows(n, nslots, num_threads);
+    const std::size_t stride = std::min(BLOCK, std::max<std::size_t>(1, n));
     const int nblocks = static_cast<int>((n + BLOCK - 1) / BLOCK);
     parallel_for(nblocks, num_threads, [&](int bi) {
+        thread_local PlanScratch scratch;
+        scratch.ensure(static_cast<std::size_t>(nslots) * stride);
+        double* const U = scratch.U.get();
+        double* const Z = scratch.Z.get();
         const std::size_t lo = static_cast<std::size_t>(bi) * BLOCK, k = std::min(n, lo + BLOCK) - lo;
-        std::vector<double> U(static_cast<std::size_t>(nslots) * BLOCK),
-            Z(static_cast<std::size_t>(nslots) * BLOCK);
-        auto u = [&](int s) { return U.data() + static_cast<std::size_t>(s) * BLOCK; };
-        auto z = [&](int s) { return Z.data() + static_cast<std::size_t>(s) * BLOCK; };
+        auto u = [&](int s) { return U + static_cast<std::size_t>(s) * stride; };
+        auto z = [&](int s) { return Z + static_cast<std::size_t>(s) * stride; };
         for (int j = 0; j < d; ++j) {
             double* uj = u(j);
             for (std::size_t i = 0; i < k; ++i) uj[i] = data[(lo + i) * d + j];
