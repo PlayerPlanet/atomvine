@@ -113,9 +113,9 @@ table and stage breakdown.
 
 ### Differentiable torch primitives (experimental)
 
-Pair-level ATOMS8 log-densities, h-functions and their inverses are available as
-ordinary PyTorch operations, so autograd differentiates them in `u`, `v` and the
-52 natural parameters:
+Pair-level ATOMS8 log-densities, h-functions and their inverses, and a whole
+fitted vine are available as ordinary PyTorch operations, so autograd
+differentiates them in the data and in every free edge parameter:
 
 ```bash
 pip install "atomvine[torch]"
@@ -123,7 +123,7 @@ pip install "atomvine[torch]"
 
 ```python
 import torch
-from atomvine.torch import Bicop, hinv1, logpdf
+from atomvine.torch import Bicop, Vinecop, hinv1, logpdf
 
 theta = torch.tensor(fitted.parameters, dtype=torch.float64, requires_grad=True)
 lp = logpdf(u[:, 0], u[:, 1], theta)      # recomputes A(theta)
@@ -132,14 +132,20 @@ lp.sum().backward()                        # theta.grad, grad wrt u/v
 b = Bicop(theta, recompute_normalizer=True)
 b.hfunc1(u[:, 0], u[:, 1])
 hinv1(u[:, 0], u[:, 1], theta)
+
+tv = Vinecop.from_vinecop(vine)            # structure and parameters of a fit
+tv.parameters.requires_grad_(True)
+tv.loglik(u).backward()                    # gradient in data and edge parameters
+vine2 = tv.to_vinecop()                    # hand current parameters to CPU path
 ```
 
 The h-functions integrate the running normal score with composite Gauss–Legendre
 quadrature and closed-form clipped tails, agreeing with the CPU exact path to
 about 1e-13 on fitted copulas. The inverses use bracketed Newton with the
-implicit-function-theorem gradient. The pair-level slice is the first layer of
-the `atomvine.torch` backend; a differentiable vine graph and torchvinecopulib
-interop are still future work. See
+implicit-function-theorem gradient. `Vinecop` composes the pair primitives into
+the vine recursion, with optional per-edge gradient checkpointing and
+`to_vinecop()` export. Differentiable Rosenblatt transforms and
+torchvinecopulib interop are still future work. See
 [`docs/design/torch-autograd.md`](docs/design/torch-autograd.md).
 
 ### Coming from pyvinecopulib
