@@ -152,4 +152,3 @@ int main() {
     if (fail) std::printf("FAIL code %d\n", fail);
     return fail;
 }
-}
