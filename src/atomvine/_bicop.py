@@ -116,21 +116,22 @@ class Bicop:
         """Copula distribution function C(u1, u2)."""
         return self._c.cdf(as_unit_array(u, 2))
 
-    def hfunc1(self, u: np.ndarray, method: str = "table") -> np.ndarray:
+    def hfunc1(self, u: np.ndarray, method: str = "table", num_threads: int = 1) -> np.ndarray:
         """h(u2 | u1) = P(U2 <= u2 | U1 = u1).
 
         h-functions are the normalised conditional distribution functions,
         ``int_0^u2 c(u1, t) dt / int_0^1 c(u1, t) dt``. ``method="table"`` (default) evaluates
         tables built once per copula, accurate to about 1e-7; ``method="exact"`` integrates
-        each point by quadrature (about 1e-12, roughly 100 times slower).
+        each point by quadrature (about 1e-12, roughly 100 times slower). ``num_threads``
+        (table method; 0 = all hardware threads) splits large inputs over threads.
         """
         u = as_unit_array(u, 2)
-        return self._c.hfunc1_exact(u) if _method(method) else self._c.hfunc1(u)
+        return self._c.hfunc1_exact(u) if _method(method) else self._c.hfunc1(u, num_threads)
 
-    def hfunc2(self, u: np.ndarray, method: str = "table") -> np.ndarray:
-        """h(u1 | u2) = P(U1 <= u1 | U2 = u2); see :meth:`hfunc1` for ``method``."""
+    def hfunc2(self, u: np.ndarray, method: str = "table", num_threads: int = 1) -> np.ndarray:
+        """h(u1 | u2) = P(U1 <= u1 | U2 = u2); see :meth:`hfunc1` for the arguments."""
         u = as_unit_array(u, 2)
-        return self._c.hfunc2_exact(u) if _method(method) else self._c.hfunc2(u)
+        return self._c.hfunc2_exact(u) if _method(method) else self._c.hfunc2(u, num_threads)
 
     # ---- gradients (exact path) --------------------------------------------------------
     def hfunc1_grad(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -156,13 +157,13 @@ class Bicop:
         """
         return self._c.logpdf_grad(as_unit_array(u, 2))
 
-    def hinv1(self, u: np.ndarray) -> np.ndarray:
-        """Inverse of :meth:`hfunc1` in the second argument."""
-        return self._c.hinv1(as_unit_array(u, 2))
+    def hinv1(self, u: np.ndarray, num_threads: int = 1) -> np.ndarray:
+        """Inverse of :meth:`hfunc1` in the second argument (``num_threads``: 0 = all)."""
+        return self._c.hinv1(as_unit_array(u, 2), num_threads)
 
-    def hinv2(self, u: np.ndarray) -> np.ndarray:
-        """Inverse of :meth:`hfunc2` in the first argument."""
-        return self._c.hinv2(as_unit_array(u, 2))
+    def hinv2(self, u: np.ndarray, num_threads: int = 1) -> np.ndarray:
+        """Inverse of :meth:`hfunc2` in the first argument (``num_threads``: 0 = all)."""
+        return self._c.hinv2(as_unit_array(u, 2), num_threads)
 
     def loglik(self, u: np.ndarray) -> float:
         """Total log-likelihood of the data."""
@@ -175,16 +176,21 @@ class Bicop:
         n = np.asarray(u).shape[0]
         return -2.0 * self.loglik(u) + np.log(n) * NPARS
 
-    def simulate(self, n: int, seeds: Sequence[int] = ()) -> np.ndarray:
-        """Draw ``n`` samples by inverting the conditional distribution."""
+    def simulate(self, n: int, seeds: Sequence[int] = (), num_threads: int = 1) -> np.ndarray:
+        """Draw ``n`` samples by inverting the conditional distribution.
+
+        ``num_threads`` (0 = all hardware threads) splits the inversion over threads; the
+        samples do not depend on it.
+        """
         rng = np.random.default_rng(list(seeds) if seeds else None)
         w = rng.random((n, 2))
-        u2 = self._c.hinv1(np.ascontiguousarray(w))
-        return np.column_stack([w[:, 0], u2])
+        u2 = self._c.hinv1(w, num_threads)
+        w[:, 1] = u2
+        return w
 
-    def sample(self, n: int, seeds: Sequence[int] = ()) -> np.ndarray:
+    def sample(self, n: int, seeds: Sequence[int] = (), num_threads: int = 1) -> np.ndarray:
         """Alias of :meth:`simulate` (pyvinecopulib >= 1.0 name)."""
-        return self.simulate(n, seeds)
+        return self.simulate(n, seeds, num_threads)
 
     def density_grid(self) -> np.ndarray:
         """Density on the 256 x 256 midpoint grid (row = u1 cell, column = u2 cell)."""

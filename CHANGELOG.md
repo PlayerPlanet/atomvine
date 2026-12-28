@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Faster sampling. `Vinecop.inverse_rosenblatt`, `rosenblatt`, `simulate` and `sample` run a
+  compiled step plan in C++ over row blocks, with AVX2 batch kernels for the table h-function,
+  its inverse and the normal quantile, and take `num_threads` (0 = all cores). `Bicop.hfunc1`,
+  `hfunc2`, `hinv1`, `hinv2`, `simulate` and `sample` take `num_threads` (default 1). The
+  h-inverse starts from a per-column guide and a cubic inverse guess and polishes with two
+  Newton steps. Results agree with the previous path to about 1e-11 (see
+  `docs/design/fast-sampling.md`).
+- `benchmarks/sampling.py`: CPU sampling benchmark against pyvinecopulib, results in
+  `benchmarks/results/sampling.{jsonl,md}`.
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
