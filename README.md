@@ -8,8 +8,7 @@ atomvine fits vine copulas with one flexible pair-copula family, ATOMS8, instead
 family for every edge. Each pair copula is an exponential family: Hermite polynomial terms up to
 total degree 8 for the body of the distribution, plus eight tail "atoms" (Clayton and Gumbel
 log-densities reflected into the four corners) for tail dependence. Fitting one pair is a
-convex problem solved by a few Newton steps, so a whole vine fits in about the time
-pyvinecopulib needs for a few edges.
+convex problem solved by a few Newton steps whose cost does not grow with the sample size.
 
 The Python interface follows [pyvinecopulib](https://github.com/vinecopulib/pyvinecopulib),
 and fitted models convert to pyvinecopulib objects.
@@ -105,6 +104,15 @@ a maximum spanning tree. atomvine makes each fit cheap:
   time, with a portable fallback.
 - h-functions come from 256 × 256 cumulative tables built once per pair copula.
 
+The timings below are for **atomvine 0.1.0 against pyvinecopulib 1.0.1** and have not been rerun
+for 0.2.0. Two things have changed since:
+
+- The more accurate h-function tables of 0.2.0 cost more to build. On another machine, a d = 10
+  vine on 10 threads takes 0.32 s instead of 0.17 s at n = 1000, and 0.74 s instead of 0.48 s at
+  n = 100 000.
+- A much faster `tll` is in development in vinecopulib, so expect the gap to `tll` to shrink a
+  lot, and `tll` to be the faster one in small samples.
+
 On a 10-core Intel Core Ultra 5 225 (Linux, AVX2, 10 threads for every method):
 
 | d = 10, n = 100 000 (full selection and fit) | atomvine | pyvinecopulib `tll` | pyvinecopulib parametric |
@@ -117,8 +125,8 @@ On a 10-core Intel Core Ultra 5 225 (Linux, AVX2, 10 threads for every method):
 | --- | --- | --- | --- |
 | n = 100 000 | **16 ms** | 1.3 s | 12.8 s |
 
-Across the 24 vine settings of the benchmark (d = 5, 10, 20; n = 10³, 10⁴, 10⁵; three models),
-atomvine is 5× faster than `tll` in the median (up to 136×) and 113× faster than parametric
+Across the 24 vine settings of that benchmark (d = 5, 10, 20; n = 10³, 10⁴, 10⁵; three models),
+atomvine 0.1.0 is 5× faster than `tll` in the median (up to 136×) and 113× faster than parametric
 selection (8× to 1038×). At n = 1000 `tll` is as fast or up to 1.7× faster, because each
 atomvine fit has a fixed Newton cost. A 100-dimensional vine at n = 10 000 takes 9.7 s.
 The d = 10, n = 100 000 fit takes 0.85 s on one thread (4.2× slower than on 10), and the

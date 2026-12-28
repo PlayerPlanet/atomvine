@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "atomvine"
-version = "0.1.0"
+version = "0.2.0"
 description = "Fast vine copulas from exponential-family pair copulas with tail atoms, with a pyvinecopulib-compatible API"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -15,7 +15,7 @@ from ._util import to_pseudo_obs
 from ._vinecop import Vinecop
 from .compat import to_pyvinecopulib
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = [
     "NPARS",
     "Bicop",
