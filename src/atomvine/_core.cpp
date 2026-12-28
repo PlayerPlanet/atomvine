@@ -40,10 +40,10 @@ using Arr1 = nb::ndarray<nb::numpy, double, nb::ndim<1>>;
 using Arr2 = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
 
 // Build a copula's h-tables on all threads (a single build is split over grid rows).
-void prepare_parallel(const PairCopula& c) {
+void prepare_parallel(const PairCopula& c, int dir_mask) {
     const PairCopula* p = &c;
     nb::gil_scoped_release release;
-    PairCopula::prepare_many(&p, 1, 0);
+    PairCopula::prepare_many(&p, 1, 0, dir_mask);
 }
 
 void check_unit(const double* x, std::size_t n) {
@@ -259,40 +259,64 @@ NB_MODULE(_core, m) {
             nb::arg("u"), nb::arg("options") = FitOptions{})
         .def("logpdf",
              [](const PairCopula& c, const CArray2& u) {
-                 return map_pairs(u, [&](double a, double b) { return c.logpdf(a, b); });
+                 if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+                 const std::size_t n = u.shape(0);
+                 check_unit(u.data(), 2 * n);
+                 std::vector<double> out(n), a(n), b(n);
+                 for (std::size_t i = 0; i < n; ++i) {
+                     a[i] = u.data()[2 * i];
+                     b[i] = u.data()[2 * i + 1];
+                 }
+                 {
+                     nb::gil_scoped_release release;
+                     c.logpdf_batch(a.data(), b.data(), out.data(), n);
+                 }
+                 return to_numpy(std::move(out));
              })
         .def(
             "hfunc1",
             [](const PairCopula& c, const CArray2& u, int num_threads) {
-                prepare_parallel(c);
+                prepare_parallel(c, 1);
                 return map_pairs_table<PairOp::Hfunc1>(c, u, num_threads);
             },
             nb::arg("u"), nb::arg("num_threads") = 1)
         .def(
             "hfunc2",
             [](const PairCopula& c, const CArray2& u, int num_threads) {
-                prepare_parallel(c);
+                prepare_parallel(c, 2);
                 return map_pairs_table<PairOp::Hfunc2>(c, u, num_threads);
             },
             nb::arg("u"), nb::arg("num_threads") = 1)
         .def(
             "hinv1",
             [](const PairCopula& c, const CArray2& u, int num_threads) {
-                prepare_parallel(c);
+                prepare_parallel(c, 1);
                 return map_pairs_table<PairOp::Hinv1>(c, u, num_threads);
             },
             nb::arg("u"), nb::arg("num_threads") = 1)
         .def(
             "hinv2",
             [](const PairCopula& c, const CArray2& u, int num_threads) {
-                prepare_parallel(c);
+                prepare_parallel(c, 2);
                 return map_pairs_table<PairOp::Hinv2>(c, u, num_threads);
             },
             nb::arg("u"), nb::arg("num_threads") = 1)
         .def("cdf",
              [](const PairCopula& c, const CArray2& u) {
-                 prepare_parallel(c);
-                 return map_pairs(u, [&](double a, double b) { return c.cdf(a, b); });
+                 if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+                 const std::size_t n = u.shape(0);
+                 check_unit(u.data(), 2 * n);
+                 prepare_parallel(c, 1);
+                 std::vector<double> out(n), a(n), b(n);
+                 for (std::size_t i = 0; i < n; ++i) {
+                     a[i] = u.data()[2 * i];
+                     b[i] = u.data()[2 * i + 1];
+                 }
+                 {
+                     nb::gil_scoped_release release;
+                     c.cdf_batch(a.data(), b.data(), out.data(), n);
+                 }
+                 return to_numpy(std::move(out));
              })
         .def("hfunc1_exact",
              [](const PairCopula& c, const CArray2& u) {
