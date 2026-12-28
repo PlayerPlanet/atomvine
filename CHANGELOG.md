@@ -43,6 +43,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while the per-tree h-tables are already built. `Vinecop.from_data(..., structure=...)` accepts
   an `RVineStructure` (or a `pyvinecopulib.RVineStructure`); `matrix=` remains available.
   Added `benchmarks/structure_search.py` and tests.
+- Experimental `atomvine.gpu`: batched PyTorch selection of an R-vine's full tree sequence,
+  with a CPU fallback and an optional `gpu` dependency extra. `max_trees` can truncate early;
+  the remaining trees are completed with independence. Per-edge AIC/BIC/loglik independence is
+  applied before each level's h-transform, matching the C++ selector, and results convert to an
+  `atomvine.Vinecop` with `SelectionResult.to_vinecop()`. Degenerate numerically tied structures
+  fall back to the C++ selector by default (`fallback="cpu"`).
+- `atomvine-gpu` command line entry point and `python -m atomvine.gpu` for demo and benchmark
+  runs, including an optional `--compare-cpu` check.
+- NumPy float64 reference implementation of the pair-copula data pass and Newton solver in
+  `atomvine.gpu._reference`, used by tests and debugging.
+- Experimental `atomvine.torch`: differentiable pair-level ATOMS8 `logpdf`, `log_partition`,
+  `hfunc1` and `hfunc2`, plus a small `Bicop` wrapper. Inputs, parameters and a recomputed
+  log-partition all support autograd. The optional extra is `atomvine[torch]`.
+- Differentiable `hinv1` and `hinv2` in `atomvine.torch`, solved by bracketed Newton with the
+  gradient of the implicit function theorem (first derivatives only).
+- Experimental `atomvine.torch.Vinecop`: a whole fitted vine as torch operations, with
+  `logpdf` and `loglik` differentiable in the data and in every free edge parameter, optional
+  per-edge checkpointing to bound memory, and `to_vinecop()` to hand the current parameters
+  back to the CPU path.
+- Differentiable `Vinecop.rosenblatt` and `Vinecop.inverse_rosenblatt` in `atomvine.torch`,
+  following the CPU sampling order and supporting full and truncated vines; the inverse uses
+  the implicit-function gradient of the h-function inverses (first derivatives only).
+- One-way `torchvinecopulib` interoperability: `atomvine.torch.Vinecop.to_torchvinecopulib()`
+  exports the fitted R-vine structure and ATOMS8 density/h-function grids as a
+  `torchvinecopulib.VineCop`, with an optional `atomvine[interop]` extra and optional interop
+  tests. The reverse conversion remains future work (documented in `docs/design/torch-autograd.md`).
+- Reproducible GPU benchmark script `benchmarks/gpu_backend.py` covering selection against the
+  C++ and torch-CPU paths, edge/parameter/log-density parity, and differentiable torch
+  operations on CPU and CUDA, with results in `benchmarks/results/gpu_backend.jsonl`.
+- CUDA validation and documented tolerances for both `atomvine.gpu` selection and
+  `atomvine.torch`: CUDA runs match the CPU torch path to floating-point round-off (~1e-14;
+  gradients ~1e-11) and match the CPU selector's edge sets and independence decisions across
+  d ∈ {5, 10, 20}, n ∈ {10³, 10⁴, 10⁵}, with per-edge parameter differences ≤ ~2e-4 and
+  per-row log-density differences ≤ ~1e-3 in the tested range. `atomvine.torch` also supports
+  float32 parameters (with a dtype-aware h-function inverse tolerance) and rejects other dtypes.
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - sink4 edges in vines (experimental): `FitControlsVinecop(family_set=...)` chooses each edge's
   family from ATOMS8 only (the default, unchanged), sink4 only, or both by `selection_criterion`
@@ -116,6 +151,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fixed structures use spare threads inside automatic sink4 fits. `Vinecop.logpdf` and the
   selection transforms skip the normal-score transform for sink4 and independence edges and
   balance evaluation blocks across threads.
+- GPU selector speed: eager atom-statistics chunks now evaluate their actual length instead of
+  padding every tree to `chunk_pairs` (about sevenfold redundant atom work at d=20), the fixed
+  model constants and rank-indexed tables are cached per device/n instead of being copied from
+  NumPy at every level, per-level host transfers are batched, and the Newton line-search common
+  path avoids per-row selects. On an RTX 3080 with torch 2.14.1+cu130, full-depth selection at
+  d=20, n=100 000 takes about 0.38 s versus 1.52 s for `Vinecop.from_data` on 8 CPU threads
+  (4.0×), and the torch CPU fallback takes about 11.3 s (29× slower than CUDA). `torch.compile`
+  remains opt-in; compiled and eager selections agree within the documented tolerance.
+- The `atomvine.torch` h-functions integrate the running normal score with a composite
+  Gauss-Legendre rule and closed-form clipped tails, replacing the fixed 256-point uniform grid.
+  They now agree with `Bicop.hfunc1(u, method="exact")` to 1e-13 for fitted copulas (was about
+  1e-2 near the corners) and are cheaper per point. The `n_grid` argument is replaced by
+  `n_panels` and `n_nodes`.
 - Vine results change: the more accurate, normalised h-functions give different
   pseudo-observations for trees 2 and beyond, so refitting can select slightly different
   parameters (or structures) there, and `loglik`, `simulate` and the Rosenblatt transforms of a

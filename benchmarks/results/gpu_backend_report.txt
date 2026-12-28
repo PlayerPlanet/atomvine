@@ -1,0 +1,39 @@
+### R-vine selection (seconds, median)
+
+| d | n | CUDA | C++ CPU | speedup | torch CPU | fallback | edges | max \|dtheta\| | max \|dlogpdf\| |
+|---:|---:|---:|---:|---:|---:|:---:|:---:|---:|---:|
+| 5 | 1000 | 0.0324 | 0.0439 | 1.35x | 0.0914 | False | True | 6.59e-06 | 1.04e-04 |
+| 5 | 10000 | 0.0386 | 0.0421 | 1.09x | 0.1023 | False | True | 6.29e-05 | 1.48e-04 |
+| 5 | 100000 | 0.0390 | 0.1163 | 2.98x | 0.4208 | False | True | 9.70e-05 | 1.71e-05 |
+| 10 | 1000 | 0.0865 | 0.1073 | 1.24x | 0.2225 | False | True | 6.76e-06 | 1.08e-04 |
+| 10 | 10000 | 0.0884 | 0.1261 | 1.43x | 0.3412 | False | True | 6.23e-05 | 1.50e-04 |
+| 10 | 100000 | 0.1199 | 0.4037 | 3.37x | 2.1978 | False | True | 1.59e-04 | 2.84e-05 |
+| 20 | 1000 | 0.2121 | 0.3959 | 1.87x | 0.8189 | False | True | 7.75e-06 | 1.08e-04 |
+| 20 | 10000 | 0.2261 | 0.5253 | 2.32x | 1.4552 | False | True | 6.26e-05 | 1.81e-04 |
+| 20 | 100000 | 0.3817 | 1.5228 | 3.99x | 11.2526 | False | True | 1.10e-04 | 3.68e-05 |
+
+### Differentiable torch operations (seconds, median)
+
+| op | n | CPU | CUDA | speedup | max diff CUDA vs CPU |
+|---|---:|---:|---:|---:|---:|
+| pair_hfunc1 | 1000 | 0.1991 | 0.0211 | 9.4x | 7.77e-16 |
+| pair_hfunc1 | 10000 | 2.3104 | 0.1001 | 23.1x | 1.22e-15 |
+| pair_hfunc1 | 100000 | - | 0.9330 | - | - |
+| pair_hinv1 | 1000 | 0.4542 | 0.0694 | 6.5x | 3.22e-15 |
+| pair_hinv1 | 10000 | - | 0.3644 | - | - |
+| pair_hinv1 | 100000 | - | 3.4914 | - | - |
+| pair_logpdf | 1000 | 0.0026 | 0.0015 | 1.7x | 8.88e-16 |
+| pair_logpdf | 10000 | 0.0064 | 0.0014 | 4.5x | 1.33e-15 |
+| pair_logpdf | 100000 | 0.0413 | 0.0029 | 14.3x | 3.77e-15 |
+| pair_logpdf_backward | 1000 | 0.0065 | 0.0088 | 0.7x | 4.55e-13 |
+| pair_logpdf_backward | 10000 | 0.0166 | 0.0093 | 1.8x | 1.23e-11 |
+| pair_logpdf_backward | 100000 | - | 0.0065 | - | - |
+| vine_inverse_rosenblatt | 100 | 0.3241 | 0.2705 | 1.2x | 1.44e-15 |
+| vine_inverse_rosenblatt | 1000 | - | 0.4163 | - | - |
+| vine_loglik_backward | 100 | 0.2584 | 0.0994 | 2.6x | 2.84e-14 |
+| vine_loglik_backward | 1000 | - | 0.1069 | - | - |
+| vine_logpdf | 100 | 0.1422 | 0.0732 | 1.9x | 5.55e-16 |
+| vine_logpdf | 1000 | 1.4061 | 0.1185 | 11.9x | 3.55e-15 |
+| vine_logpdf | 10000 | - | 0.7541 | - | - |
+| vine_rosenblatt | 100 | 0.1842 | 0.0632 | 2.9x | 7.77e-16 |
+| vine_rosenblatt | 1000 | - | 0.0994 | - | - |

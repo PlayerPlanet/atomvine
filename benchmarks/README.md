@@ -14,6 +14,7 @@ Everything the white paper reports comes from the scripts in this folder.
 | `vine_odd_shapes.py` | Vine-level comparison on true odd-shaped edges with the structure fixed for every method (8-d D-vine; ATOMS8, sink4, mixed-AIC, TLL and parametric itau). |
 | `vine_standard.py` | Standard-suite comparison (Gaussian AR(1), Gaussian mixture, random parametric R-vine) with full structure selection: ATOMS8-only, mixed AIC/BIC, TLL and parametric (itau). |
 | `vine_mixed_threads.py` | Thread scaling of mixed-family selection, fixed-structure fitting and `logpdf`. |
+| `gpu_backend.py` | Batched CUDA/CPU-torch R-vine selection against the C++ selector (parity + timings), and differentiable `atomvine.torch` pair/vine operations on CPU and CUDA. |
 | `hfunc_accuracy.py`, `hfunc_vine_impact.py`, `sink4_rank_step.py` | Supporting studies for the h-function tables and the sink4 rank step. |
 
 ```bash
@@ -81,6 +82,8 @@ python benchmarks/vine_standard.py --out benchmarks/results/vine_standard_mixed.
 python benchmarks/vine_standard.py --report benchmarks/results/vine_standard_mixed.jsonl
 python benchmarks/vine_mixed_threads.py --out benchmarks/results/vine_mixed_threads.jsonl
 python benchmarks/vine_mixed_threads.py --report benchmarks/results/vine_mixed_threads.jsonl
+python benchmarks/gpu_backend.py --out benchmarks/results/gpu_backend.jsonl
+python benchmarks/gpu_backend.py --report benchmarks/results/gpu_backend.jsonl
 ```
 
 `odd_shapes.py --shape-set` selects `core` (the original six Gaussian mixtures), `paper`

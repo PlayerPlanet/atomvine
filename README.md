@@ -175,6 +175,91 @@ lp = vine_logpdf(vine, u)                     # works with jit, grad and NumPyro
 See [`examples/bayesian/`](examples/bayesian/) for a copula-residual regression fitted with
 PyMC and the smoke tests in [`tests/test_bayes_ops.py`](tests/test_bayes_ops.py).
 
+### GPU-assisted selection (experimental)
+
+The Dissmann loop can run as batched PyTorch kernels on CUDA (or CPU), all the
+way to the last tree. This is optional and needs the `gpu` extra:
+
+```bash
+pip install "atomvine[gpu]"
+atomvine-gpu --d 100 --n 100000 --compare-cpu
+```
+
+```python
+from atomvine.gpu import GpuSelector
+
+result = GpuSelector(device="cuda").select(u)   # all d-1 trees
+print(result.summary())
+vine = result.to_vinecop()          # AIC independence decisions from selection
+```
+
+`GpuSelector(max_trees=k)` truncates after `k` trees and completes the rest with
+independence edges. `selection_criterion="aic"`, `"bic"` or `"loglik"` controls
+the per-edge fit/independence decision. If numerically tied weights produce an
+incomplete GPU structure, the default `fallback="cpu"` reruns the C++ selector
+and sets `SelectionResult.fallback`; use `fallback="raise"` to fail instead.
+The CPU core remains the reference implementation; GPU results are numerically
+close, not bitwise identical. On an RTX 3080 with torch 2.14.1+cu130, full-depth
+selection at `d=20, n=100 000` takes 0.38 s versus 1.52 s on 8 CPU threads
+(4.0×), and at `d=10, n=100 000` 0.12 s versus 0.40 s (3.3×); the CUDA path is
+within about 1.1–1.4× of the C++ core at `d=5–10, n=10³–10⁴` and the CPU torch
+fallback is much slower than either. Selected edge sets and independence
+decisions match the CPU reference across the benchmark grid; per-edge
+parameters agree to ~2e-4 and per-row log-density to ~1e-3 (see the documented
+tolerance and `stat_dtype="float64"` option in the design note). Reproduce the
+numbers with `python benchmarks/gpu_backend.py --out benchmarks/out/gpu.jsonl`.
+See [`docs/design/gpu-selection.md`](docs/design/gpu-selection.md) for the full
+table, tolerance and stage breakdown.
+
+### Differentiable torch primitives (experimental)
+
+Pair-level ATOMS8 log-densities, h-functions and their inverses, and a whole
+fitted vine are available as ordinary PyTorch operations, so autograd
+differentiates them in the data and in every free edge parameter:
+
+```bash
+pip install "atomvine[torch]"
+```
+
+```python
+import torch
+from atomvine.torch import Bicop, Vinecop, hinv1, logpdf
+
+theta = torch.tensor(fitted.parameters, dtype=torch.float64, requires_grad=True)
+lp = logpdf(u[:, 0], u[:, 1], theta)      # recomputes A(theta)
+lp.sum().backward()                        # theta.grad, grad wrt u/v
+
+b = Bicop(theta, recompute_normalizer=True)
+b.hfunc1(u[:, 0], u[:, 1])
+hinv1(u[:, 0], u[:, 1], theta)
+
+tv = Vinecop.from_vinecop(vine)            # structure and parameters of a fit
+tv.parameters.requires_grad_(True)
+tv.loglik(u).backward()                    # gradient in data and edge parameters
+w = tv.rosenblatt(u)                       # independent uniforms, differentiable
+u_back = tv.inverse_rosenblatt(w)          # differentiable in w and the parameters
+vine2 = tv.to_vinecop()                    # hand current parameters to CPU path
+```
+
+The h-functions integrate the running normal score with composite Gauss–Legendre
+quadrature and closed-form clipped tails, agreeing with the CPU exact path to
+about 1e-13 on fitted copulas. The inverses use bracketed Newton with the
+implicit-function-theorem gradient. `Vinecop` composes the pair primitives into
+the vine recursion, with optional per-edge gradient checkpointing, differentiable
+Rosenblatt and inverse Rosenblatt transforms, and `to_vinecop()` export.
+Everything runs on CPU or CUDA (float64 default, float32 supported); CUDA and
+CPU torch values agree to round-off (~1e-14, gradients ~1e-11) and the CUDA
+h-functions are an order of magnitude faster in batch. A fitted vine can also
+be exported to an optional `torchvinecopulib` object:
+
+```python
+vc = tv.to_torchvinecopulib(num_step_grid=128, n_obs=len(u))  # pip install "atomvine[interop]"
+lp = vc.log_pdf(torch.tensor(u[:64]))
+```
+See [`docs/design/torch-autograd.md`](docs/design/torch-autograd.md) for
+measured accuracy, CUDA timings and the interop limitations (export is
+grid-approximate and one-way).
+
 ### Coming from pyvinecopulib
 
 | pyvinecopulib | atomvine |
