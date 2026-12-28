@@ -20,6 +20,19 @@ class DGP:
     sample: Callable[[int, int], np.ndarray]
     logpdf: Callable[[np.ndarray], np.ndarray]
     note: str
+    #: R-vine matrix (vinecopulib convention) of the generating / natural structure, when known.
+    matrix: np.ndarray | None = None
+
+
+def dvine_matrix(d: int) -> np.ndarray:
+    """vinecopulib-convention R-vine matrix of the D-vine on the order 1..d."""
+    M = np.zeros((d, d), dtype=np.int64)
+    for e in range(d - 1):
+        M[d - 1 - e, e] = e + 1
+        for t in range(d - 1 - e):
+            M[t, e] = e + 2 + t
+    M[0, d - 1] = d
+    return M
 
 
 def _gauss_copula_logpdf(u: np.ndarray, R: np.ndarray) -> np.ndarray:
@@ -50,6 +63,7 @@ def gaussian_ar1(d: int, rho: float = 0.6) -> DGP:
         sample,
         lambda u: _gauss_copula_logpdf(u, R),
         f"Gaussian copula, AR(1) correlation rho={rho}",
+        matrix=dvine_matrix(d),
     )
 
 
@@ -83,6 +97,7 @@ def gaussian_mixture(d: int, rho: float = 0.8, w: float = 0.5) -> DGP:
         sample,
         logpdf,
         f"Mixture of AR({rho}) and AR(-{rho}) Gaussian copulas, weights {w}/{1 - w}",
+        matrix=dvine_matrix(d),
     )
 
 
@@ -138,6 +153,7 @@ def parametric_vine(d: int, seed: int = 0) -> DGP:
         sample,
         lambda u: np.log(vine.pdf(u)),
         "Random R-vine, mixed parametric families and rotations",
+        matrix=np.asarray(structure.matrix, dtype=np.int64),
     )
 
 
