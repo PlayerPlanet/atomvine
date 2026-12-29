@@ -107,6 +107,18 @@ def gauss_mixture_copula(d: int, n: int, seed: int = 101) -> np.ndarray:
     return np.ascontiguousarray(av.to_pseudo_obs(z))
 
 
+def gauss_copula(d: int, n: int, seed: int = 101, rho: float = 0.6) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    i = np.arange(d)
+    R = rho ** np.abs(i[:, None] - i[None, :])
+    z = rng.standard_normal((n, d)) @ np.linalg.cholesky(R).T
+    return np.ascontiguousarray(av.to_pseudo_obs(z))
+
+
+def vine_data(kind: str, d: int, n: int) -> np.ndarray:
+    return gauss_mixture_copula(d, n) if kind == "mixture" else gauss_copula(d, n)
+
+
 def dvine_matrix(d: int) -> np.ndarray:
     M = np.zeros((d, d), dtype=np.int64)
     for e in range(d - 1):
@@ -260,8 +272,28 @@ def run_case(args) -> dict:
         )
         return out
 
+    if case == "pair_fit_core":
+        x = pair_data(args.n)
+        b0 = Sink4Bicop()
+        del b0
+        s = FitControlsSink4(auto=False, num_threads=1)._to_core()
+        s.rank = bool(args.rank)
+        import atomvine._core as core
+
+        before = rss_bytes()
+        with RssSampler() as samp:
+            t0 = time.perf_counter()
+            c = core.Sink4Copula.fit(x, s)
+            secs = time.perf_counter() - t0
+        out.update(
+            n=args.n, rank=int(args.rank), rss_before=before, rss_after=rss_bytes(),
+            peak_sampled=samp.peak, hwm=hwm_bytes(), seconds=secs,
+        )
+        return out
+
     if case == "pair_simulate":
         b = Sink4Bicop()
+        np.random.default_rng(0).random((2, 2))  # pay numpy RNG one-time setup
         n = args.n
         before = rss_bytes()
         with RssSampler() as s:
@@ -297,12 +329,12 @@ def run_case(args) -> dict:
         return out
 
     if case == "vine_setup":
-        u = gauss_mixture_copula(args.d, args.n)
-        out.update(d=args.d, n=args.n, rss=rss_bytes(), u_bytes=u.nbytes)
+        u = vine_data(args.data, args.d, args.n)
+        out.update(d=args.d, n=args.n, data=args.data, rss=rss_bytes(), u_bytes=u.nbytes)
         return out
 
     if case == "vine_fixed_fit":
-        u = gauss_mixture_copula(args.d, args.n)
+        u = vine_data(args.data, args.d, args.n)
         M = dvine_matrix(args.d)
         fams = ("sink4",) if args.family == "sink4" else ("atoms8", "sink4")
         before = rss_bytes()
@@ -327,7 +359,7 @@ def run_case(args) -> dict:
         return out
 
     if case == "vine_select":
-        u = gauss_mixture_copula(args.d, args.n)
+        u = vine_data(args.data, args.d, args.n)
         fams = ("sink4",) if args.family == "sink4" else ("atoms8", "sink4")
         ctl = av.FitControlsVinecop(family_set=fams, num_threads=args.threads)
         if args.criterion:
@@ -352,7 +384,7 @@ def run_case(args) -> dict:
         return out
 
     if case == "vine_eval":
-        u = gauss_mixture_copula(args.d, args.n)
+        u = vine_data(args.data, args.d, args.n)
         M = dvine_matrix(args.d)
         fams = ("sink4",) if args.family == "sink4" else ("atoms8", "sink4")
         v = av.Vinecop.from_data(
@@ -376,7 +408,7 @@ def run_case(args) -> dict:
         return out
 
     if case == "vine_dict":
-        u = gauss_mixture_copula(args.d, args.n)
+        u = vine_data(args.data, args.d, args.n)
         M = dvine_matrix(args.d)
         fams = ("sink4",) if args.family == "sink4" else ("atoms8", "sink4")
         v = av.Vinecop.from_data(
@@ -407,7 +439,7 @@ def run_case(args) -> dict:
         return out
 
     if case == "vine_rosenblatt":
-        u = gauss_mixture_copula(args.d, args.n)
+        u = vine_data(args.data, args.d, args.n)
         M = dvine_matrix(args.d)
         v = av.Vinecop.from_data(
             u,
@@ -479,6 +511,8 @@ def driver(which: str) -> None:
             results.append(run_one("pair_setup", n=n))
             for auto in (0, 1):
                 results.append(run_one("pair_fit", n=n, auto=auto, threads=1))
+        for rank in (1, 0):
+            results.append(run_one("pair_fit_core", n=500000, rank=rank))
         results.append(run_one("pair_fit_repeated", n=5000, count=10))
     elif which == "eval":
         for op in ("logpdf", "hfunc1", "hinv1", "cdf", "loglik"):
@@ -497,8 +531,18 @@ def driver(which: str) -> None:
             results.append(
                 run_one("vine_select", d=8, n=2000, family="sink4", threads=threads)
             )
-        results.append(run_one("vine_select", d=8, n=2000, family="mixed", threads=1))
-        results.append(run_one("vine_select", d=8, n=2000, family="mixed", threads=16))
+            results.append(
+                run_one("vine_select", d=8, n=2000, family="mixed", threads=threads)
+            )
+        results.append(
+            run_one("vine_fixed_fit", d=8, n=2000, data="gauss", family="mixed", threads=1)
+        )
+        results.append(
+            run_one(
+                "vine_select", d=8, n=2000, data="mixture", family="mixed", threads=1,
+                criterion="loglik",
+            )
+        )
         results.append(run_one("vine_select", d=10, n=2000, family="sink4", threads=1))
         results.append(run_one("vine_select", d=10, n=2000, family="mixed", threads=1))
     elif which == "vine_eval":
@@ -536,13 +580,15 @@ def main() -> None:
     ap.add_argument("--count", type=int, default=10)
     ap.add_argument("--family", default="sink4")
     ap.add_argument("--criterion", default="")
+    ap.add_argument("--data", default="mixture")
+    ap.add_argument("--rank", type=int, default=1)
     ap.add_argument("--op", default="logpdf")
     ap.add_argument("--params", default="")
     a = ap.parse_args()
     if a.list:
-        print("cases: import indep sizes states_from_dict pair_setup pair_fit pair_fit_repeated "
-              "pair_eval pair_simulate pair_dict vine_setup vine_fixed_fit vine_select vine_eval "
-              "vine_dict vine_rosenblatt")
+        print("cases: import indep sizes states_from_dict pair_setup pair_fit pair_fit_core "
+              "pair_fit_repeated pair_eval pair_simulate pair_dict vine_setup vine_fixed_fit "
+              "vine_select vine_eval vine_dict vine_rosenblatt")
         return
     if a.driver:
         driver(a.driver)
