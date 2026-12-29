@@ -246,7 +246,7 @@ class Sink4Bicop:
 
     def loglik(self, u: np.ndarray) -> float:
         """Total log-likelihood of the data."""
-        return float(np.sum(self.logpdf(u)))
+        return float(self._c.sum_logpdf(as_unit_array(u, 2)))
 
     def aic(self, u: np.ndarray) -> float:
         """``-2 loglik + 2 npars`` with :attr:`npars` the effective degrees of freedom."""
@@ -263,8 +263,8 @@ class Sink4Bicop:
             raise ValueError("n must be non-negative")
         rng = np.random.default_rng(list(seeds) if seeds else None)
         w = rng.random((n, 2))
-        u2 = self._c.hinv1(np.ascontiguousarray(w))
-        return np.column_stack([w[:, 0], u2])
+        w[:, 1] = self._c.hinv1(w)
+        return w
 
     def sample(self, n: int, seeds: Sequence[int] = ()) -> np.ndarray:
         """Alias of :meth:`simulate`."""

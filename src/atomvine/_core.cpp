@@ -411,13 +411,8 @@ NB_MODULE(_core, m) {
                 if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
                 const std::size_t n = u.shape(0);
                 check_unit(u.data(), 2 * n);
-                std::vector<double> a(n), b(n);
-                for (std::size_t i = 0; i < n; ++i) {
-                    a[i] = u.data()[2 * i];
-                    b[i] = u.data()[2 * i + 1];
-                }
                 nb::gil_scoped_release release;
-                return sink4::Copula::fit(a.data(), b.data(), n, settings);
+                return sink4::Copula::fit_interleaved(u.data(), n, settings);
             },
             nb::arg("u"), nb::arg("settings") = sink4::FitSettings{})
         .def_static("from_parameters", &sink4::Copula::from_parameters, nb::arg("parameters"))
@@ -430,7 +425,15 @@ NB_MODULE(_core, m) {
             return map_pairs(u, [&](double a, double b) { return c.logpdf(a, b); });
         })
         .def("cdf", [](const sink4::Copula& c, const CArray2& u) {
-            return map_pairs(u, [&](double a, double b) { return c.cdf(a, b); });
+            if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+            const std::size_t n = u.shape(0);
+            check_unit(u.data(), 2 * n);
+            std::vector<double> out(n);
+            {
+                nb::gil_scoped_release release;
+                c.cdf_batch(u.data(), out.data(), n);
+            }
+            return to_numpy(std::move(out));
         })
         .def("hfunc1", [](const sink4::Copula& c, const CArray2& u) {
             return map_pairs(u, [&](double a, double b) { return c.hfunc1(a, b); });
@@ -442,7 +445,22 @@ NB_MODULE(_core, m) {
             return map_pairs(u, [&](double a, double p) { return c.hinv1(a, p); });
         })
         .def("hinv2", [](const sink4::Copula& c, const CArray2& u) {
-            return map_pairs(u, [&](double p, double b) { return c.hinv2(p, b); });
+            if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+            const std::size_t n = u.shape(0);
+            check_unit(u.data(), 2 * n);
+            std::vector<double> out(n);
+            {
+                nb::gil_scoped_release release;
+                c.hinv2_batch(u.data(), out.data(), n);
+            }
+            return to_numpy(std::move(out));
+        })
+        .def("sum_logpdf", [](const sink4::Copula& c, const CArray2& u) {
+            if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+            const std::size_t n = u.shape(0);
+            check_unit(u.data(), 2 * n);
+            nb::gil_scoped_release release;
+            return c.sum_logpdf(u.data(), n);
         })
         .def_prop_ro("parameters", &sink4::Copula::parameters)
         .def_prop_ro("scaling_a", &sink4::Copula::scaling_a)

@@ -168,6 +168,57 @@ def test_fit_uses_ranks():
     assert a.penalty == b.penalty
 
 
+def test_fit_interleaved_rank_paths_and_ties():
+    rng = np.random.default_rng(7)
+    base = rng.random((600, 2))
+    # repeated rows, exact 0/1 and mixed ranks exercise bucket ties and both grid ends
+    ties = np.array(
+        [[0.5, 0.5]] * 40
+        + [[0.1, 0.9]] * 15
+        + [[0.0, 1.0], [1.0, 0.0], [0.0, 0.0], [1.0, 1.0]] * 4
+        + [[0.2, 0.3]] * 8,
+        dtype=float,
+    )
+    u = np.ascontiguousarray(np.vstack([base, ties]))
+    ctl = FitControlsSink4(auto=False, lam=1.0, q=2.0)
+    a = Sink4Bicop.from_data(u, ctl)
+    s = ctl._to_core()
+    direct = _core.Sink4Copula.fit(u, s)
+    np.testing.assert_array_equal(a.parameters, np.asarray(direct.parameters))
+    assert a.edf == direct.edf
+    # On pseudo-observations, rank=True passes through unchanged; rank=False bins the input
+    # directly. Both core paths must produce the same fit.
+    po = av.to_pseudo_obs(rng.standard_normal((700, 2)) + rng.standard_normal((700, 2)))
+    s_rank = ctl._to_core()
+    s_no_rank = ctl._to_core()
+    s_no_rank.rank = False
+    c_rank = _core.Sink4Copula.fit(np.ascontiguousarray(po), s_rank)
+    c_no_rank = _core.Sink4Copula.fit(np.ascontiguousarray(po), s_no_rank)
+    np.testing.assert_array_equal(np.asarray(c_rank.parameters), np.asarray(c_no_rank.parameters))
+    assert c_rank.edf == c_no_rank.edf
+
+
+def test_loglik_matches_logpdf_sum(gauss_fit):
+    _, b = gauss_fit
+    v = gaussian(3000, 123)
+    assert b.loglik(v) == pytest.approx(float(np.sum(b.logpdf(v))), rel=1e-12, abs=1e-9)
+    assert b.loglik(np.zeros((0, 2))) == 0.0
+
+
+def test_lazy_cdf_concurrent_and_exact(cluster_fit):
+    from concurrent.futures import ThreadPoolExecutor
+
+    _, b = cluster_fit
+    x = grid_points(7)
+    expected = b.cdf(x)
+    # Build a fresh state so the lazy Icum table is initialized concurrently.
+    fresh = Sink4Bicop.from_dict(json.loads(json.dumps(b.to_dict())))
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        out = list(ex.map(lambda _: fresh.cdf(x), range(8)))
+    for arr in out:
+        np.testing.assert_array_equal(arr, expected)
+
+
 def test_simulate_reproducible(cluster_fit):
     _, b = cluster_fit
     s1 = b.simulate(4000, seeds=[1, 2])
@@ -184,6 +235,12 @@ def test_simulate_reproducible(cluster_fit):
     u, _ = cluster_fit
     assert b.logpdf(s1).mean() == pytest.approx(b.logpdf(u).mean(), abs=0.1)
     assert b.simulate(0).shape == (0, 2)
+    # simulate writes the inverse h-function into the second column in place
+    assert s1.flags.c_contiguous and s1.flags.writeable
+    rng = np.random.default_rng([1, 2])
+    w = rng.random((4000, 2))
+    np.testing.assert_array_equal(s1[:, 0], w[:, 0])
+    np.testing.assert_array_equal(s1[:, 1], b.hinv1(w))
 
 
 def test_to_dict_round_trip(cluster_fit):

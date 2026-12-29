@@ -81,6 +81,9 @@ class Copula {
     /// Fit to n pairs (u[i], v[i]) (their ranks, see above).
     static Copula fit(const double* u, const double* v, std::size_t n, const FitSettings& settings);
 
+    /// Fit to n interleaved pairs (u[2i], v[2i]); same as fit() on separate columns.
+    static Copula fit_interleaved(const double* uv, std::size_t n, const FitSettings& settings);
+
     /// Fit from binned counts (M x M, units of 1/16, sum = 16 * n with n >= 2), as built by
     /// RankBins. Equivalent to fit() on the same pseudo-observations.
     static Copula fit_counts(const std::int64_t* counts, const FitSettings& settings);
@@ -104,7 +107,12 @@ class Copula {
                     std::size_t n, bool add_logpdf = false) const;
     /// Sum of logpdf(u_of[ra[i]], u_of[rb[i]]) over i in order (for a vine's rank columns).
     double loglik_ranks(const int* ra, const int* rb, const double* u_of, std::size_t n) const;
+    /// Sum of logpdf(uv[2i], uv[2i + 1]) over interleaved pairs, without materializing a vector.
+    double sum_logpdf(const double* uv, std::size_t n) const;
     double cdf(double u, double v) const;
+    /// Batch cdf / h-inverse over interleaved pairs, fetching lazily built tables once.
+    void cdf_batch(const double* uv, double* out, std::size_t n) const;
+    void hinv2_batch(const double* pv, double* out, std::size_t n) const;
     double hfunc1(double u, double v) const;  // P(V <= v | U = u)
     double hfunc2(double u, double v) const;  // P(U <= u | V = v)
     double hinv1(double u, double p) const;   // v with hfunc1(u, v) = p

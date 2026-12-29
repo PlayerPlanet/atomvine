@@ -5,6 +5,7 @@
 // products that dominate the fit go through the dispatched kernels (kernels.hpp), so the
 // AVX2/FMA path and the portable path are chosen at run time like the rest of atomvine.
 #include <algorithm>
+#include <atomic>
 #include <atomvine/kernels.hpp>
 #include <atomvine/sink4.hpp>
 #include <cmath>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 
@@ -367,10 +369,26 @@ void scale_kernel(const double* K, const double* a, const double* b, double* P) 
     kernels().scale_both(P, K, a, b, M);
 }
 
+constexpr int SINKWORK_DOUBLES = 2 * MM + 6 * M;
+
+// Views a caller-owned buffer, so the fitting scratch can overlay it with other phases.
 struct SinkWork {
-    double K[MM], A[MM];
-    double c[M], rs[M], gc[M], da[M], db[M], Kb[M];
+    double *K, *A;
+    double *c, *rs, *gc, *da, *db, *Kb;
 };
+
+SinkWork make_sinkwork(double* p) {
+    SinkWork w;
+    w.K = p; p += MM;
+    w.A = p; p += MM;
+    w.c = p; p += M;
+    w.rs = p; p += M;
+    w.gc = p; p += M;
+    w.da = p; p += M;
+    w.db = p; p += M;
+    w.Kb = p;
+    return w;
+}
 
 // Sinkhorn-Newton scaling of exp(S) to the margins m (prototype sink4.sinkhorn): one Sinkhorn
 // sweep and one damped Newton step on the dual potentials per iteration. Returns the shift;
@@ -451,37 +469,59 @@ double sinkhorn_solve(const Kernels& kn, const Grid& g, const double* S, const d
     return shift;
 }
 
-// Pseudo-observations (rank + 1) / (n + 1) of x in [0, 1], ties ranked by index (as
-// atomvine.to_pseudo_obs). The profiled objective of the fit is the likelihood only when the
-// binned data have the grid masses as margins; raw uniforms with sampling noise in their
-// margins let weakly penalised fits run off along margin directions. Pseudo-observations pass
-// through bit for bit. A bucket sort keeps this O(n) for spread-out data.
-void pseudo_obs(const double* x, std::size_t n, double* out) {
-    std::vector<std::size_t> start(n + 1, 0), order(n);
+// Ranks of x in [0, 1], ties ranked by index (as atomvine.to_pseudo_obs), stored as the
+// 0-based sorted position of each observation: pseudo-observation = (rank + 1) / (n + 1).
+// The profiled objective of the fit is the likelihood only when the binned data have the grid
+// masses as margins; raw uniforms with sampling noise in their margins let weakly penalised
+// fits run off along margin directions. Pseudo-observations pass through bit for bit. A bucket
+// sort keeps this O(n) for spread-out data; reusing the prefix table as the placement cursor
+// avoids a third n-sized buffer.
+template <class Index>
+void pseudo_obs_ranks(const double* x, std::size_t stride, std::size_t n, Index* ranks) {
+    std::vector<Index> start(n + 1, 0), order(n);
     auto bucket = [n](double v) {
         return std::min(n - 1, static_cast<std::size_t>(v * static_cast<double>(n)));
     };
-    for (std::size_t i = 0; i < n; ++i) ++start[bucket(x[i]) + 1];
+    for (std::size_t i = 0; i < n; ++i) ++start[bucket(x[i * stride]) + 1];
     for (std::size_t k = 0; k < n; ++k) start[k + 1] += start[k];
-    std::vector<std::size_t> fill(start.begin(), start.end() - 1);
-    for (std::size_t i = 0; i < n; ++i) order[fill[bucket(x[i])]++] = i;  // index order within a bucket
+    for (std::size_t i = 0; i < n; ++i)
+        order[start[bucket(x[i * stride])]++] = static_cast<Index>(i);  // index order in a bucket
     for (std::size_t k = 0; k < n; ++k) {
-        const std::size_t lo = start[k], hi = start[k + 1];
+        const std::size_t lo = (k == 0) ? 0 : start[k - 1], hi = start[k];
         if (hi - lo > 1)
             std::stable_sort(order.begin() + lo, order.begin() + hi,
-                             [x](std::size_t a, std::size_t b) { return x[a] < x[b]; });
+                             [x, stride](Index a, Index b) {
+                                 return x[static_cast<std::size_t>(a) * stride] <
+                                        x[static_cast<std::size_t>(b) * stride];
+                             });
     }
-    const double denom = static_cast<double>(n) + 1.0;
-    for (std::size_t r = 0; r < n; ++r) out[order[r]] = (static_cast<double>(r) + 1.0) / denom;
+    for (std::size_t r = 0; r < n; ++r) ranks[order[r]] = static_cast<Index>(r);
 }
 
 // binned counts in units of 1/16 (sums to 16 n); input already validated
-void binned_counts(const Grid& g, const double* u, const double* v, std::size_t n, std::int64_t* N) {
+void binned_counts_strided(const Grid& g, const double* u, std::size_t ustride, const double* v,
+                           std::size_t vstride, std::size_t n, std::int64_t* N) {
     std::memset(N, 0, sizeof(std::int64_t) * MM);
     for (std::size_t i = 0; i < n; ++i) {
         int ia[2], ib[2], wa[2], wb[2];
-        g.quarters(u[i], ia, wa);
-        g.quarters(v[i], ib, wb);
+        g.quarters(u[i * ustride], ia, wa);
+        g.quarters(v[i * vstride], ib, wb);
+        N[ia[0] * M + ib[0]] += static_cast<std::int64_t>(wa[0]) * wb[0];
+        N[ia[0] * M + ib[1]] += static_cast<std::int64_t>(wa[0]) * wb[1];
+        N[ia[1] * M + ib[0]] += static_cast<std::int64_t>(wa[1]) * wb[0];
+        N[ia[1] * M + ib[1]] += static_cast<std::int64_t>(wa[1]) * wb[1];
+    }
+}
+
+template <class Index>
+void binned_counts_ranks(const Grid& g, const Index* ru, const Index* rv, std::size_t n,
+                         std::int64_t* N) {
+    const double denom = static_cast<double>(n) + 1.0;
+    std::memset(N, 0, sizeof(std::int64_t) * MM);
+    for (std::size_t i = 0; i < n; ++i) {
+        int ia[2], ib[2], wa[2], wb[2];
+        g.quarters((static_cast<double>(ru[i]) + 1.0) / denom, ia, wa);
+        g.quarters((static_cast<double>(rv[i]) + 1.0) / denom, ib, wb);
         N[ia[0] * M + ib[0]] += static_cast<std::int64_t>(wa[0]) * wb[0];
         N[ia[0] * M + ib[1]] += static_cast<std::int64_t>(wa[0]) * wb[1];
         N[ia[1] * M + ib[0]] += static_cast<std::int64_t>(wa[1]) * wb[0];
@@ -492,30 +532,54 @@ void binned_counts(const Grid& g, const double* u, const double* v, std::size_t 
 // ---- fit ------------------------------------------------------------------------------------
 struct FitResult {
     double phi[NPHI];
-    double P[MM];
     double a[M], b[M];
     double objective = NaN, grad_inf = NaN, edf = NaN, mean_loglik = NaN;
     int iterations = 0, sweeps = 0, n = 0;
     double lam = NaN, q = NaN;
 };
 
+// Overlaid fitting workspace. The accepted density Pacc, the Hessian H (kept across the
+// deterministic auto-penalty chain) and the Cholesky factor Lfac (also reused for the edf
+// factor) persist across phases; model(), trust-region and Hessian temporaries share `work`
+// because their lifetimes do not overlap.
+constexpr int MODEL_S = 0;
+constexpr int MODEL_P = MODEL_S + MM;
+constexpr int MODEL_TE = MODEL_P + MM;
+constexpr int MODEL_SW = MODEL_TE + KE * M;
+constexpr int MODEL_A = MODEL_SW + SINKWORK_DOUBLES;
+constexpr int MODEL_B = MODEL_A + M;
+constexpr int MODEL_NU = MODEL_B + M;
+constexpr int MODEL_DOUBLES = MODEL_NU + MM;
+constexpr int HESS_BIG = NPHI * NMM;  // 18544 doubles for C / ZT
+constexpr int HESS_TMP = 32 * NPHI;  // one Schur block product
+constexpr int WORK_DOUBLES = 2 * HESS_BIG + HESS_TMP;
+static_assert(MODEL_DOUBLES <= WORK_DOUBLES, "model scratch fits in the overlay arena");
+static_assert(HESS_BIG >= NEE * M, "Htt Y fits in a big region");
+static_assert(NMM * NMM <= HESS_BIG, "Schur margin matrix fits in a big region");
+
 struct Scratch {
-    double S[MM], P[MM], TE[KE * M];
-    SinkWork sw;
-    double a[M], b[M];
     double Pacc[MM];  // P of the accepted parameters (P is overwritten by line-search trials)
-    double Y[NEE * M];
     double H[NPHI * NPHI];
-    double PF[NATOMS * MM];
-    double PE[M * KE], EP[KE * M], C[NMM * NPHI];  // C: (NMM x NPHI) transposed RHS/solution
-    double Mm[NMM * NMM], ZT[NPHI * NMM];
-    double Lc[NPHI * NPHI], Linv[NPHI * NPHI];
-    double Binv[NPHI * NPHI];
+    double Lfac[NPHI * NPHI];  // quasi Cholesky factor; reused as edf factor Lc
     double gr[NPHI];
+    alignas(64) double work[WORK_DOUBLES];
+    // Model/line-search view inside `work` (dead whenever the Hessian workspace is active).
+    double *S, *P, *TE, *a, *b, *nu;
+    SinkWork sw;
+
+    Scratch() {
+        S = work + MODEL_S;
+        P = work + MODEL_P;
+        TE = work + MODEL_TE;
+        a = work + MODEL_A;
+        b = work + MODEL_B;
+        nu = work + MODEL_NU;
+        sw = make_sinkwork(work + MODEL_SW);
+    }
 };
 
 Scratch& scratch() {
-    // about 1.3 MB per thread that fits; reused across fits on the same thread
+    // shared per fitting thread; reused across fits on the same thread
     static thread_local std::unique_ptr<Scratch> s(new Scratch);
     return *s;
 }
@@ -529,6 +593,9 @@ class Fitter {
     FitResult run(const std::int64_t* N, const double* phi_init = nullptr,
                   const double* b_init = nullptr, bool quasi = false,
                   bool reuse_factor = false, bool exact_final = true);
+    // Accepted node-probability matrix of the finished fit (valid until the next fit on this
+    // thread). The State::build step consumes it without keeping a copy in the fit result.
+    const double* fitted_P() const { return w_.Pacc; }
 
    private:
     const Basis& bs_;
@@ -579,18 +646,25 @@ void Fitter::gradient(const double* P, const double* phi, double* g) {
 void Fitter::hessian(const double* P, double* H) {
     const Basis& bs = bs_;
     const Kernels& kn = kn_;
-    double* Y = w_.Y;
+    // Overlay layout (all scratch temporaries are dead outside this call):
+    //   big0 (HESS_BIG): Htt Y / Htt G / C (NMM x NPHI)
+    //   big1 (HESS_BIG): Ysub / atom PF / PTR / Mm / ZT
+    //   small (HESS_TMP): PET, EP, then the Schur block product Tmp
+    double* big0 = w_.work;
+    double* big1 = w_.work + HESS_BIG;
+    double* small = w_.work + 2 * HESS_BIG;
+    double* Y = big0;
     // Y = EE P (144 x 61), a dense product of fixed basis rows with P.
     kn.dgemm(Y, M, &bs.EE[0][0], M, P, M, NEE, M, M);
     // Htt[(i,j)][(k,l)] = Y[(i,k)] . EE[(j,l)]: the upper triangle only needs the 78 rows
     // (i,k) with k >= i; compact them and do one dgemm against EET.
     {
-        double* Ysub = w_.ZT;
+        double* Ysub = big1;
         int rr = 0;
         for (int i = 0; i < KE; ++i)
             for (int k = i; k < KE; ++k, ++rr)
                 std::memcpy(Ysub + rr * M, Y + (i * KE + k) * M, sizeof(double) * M);
-        double* G = w_.C;  // 78 x NEE fits in the C scratch
+        double* G = big0;  // 78 x NEE fits in a big region; Y is dead after compaction
         kn.dgemm(G, NEE, Ysub, M, &bs.EET[0][0], NEE, (KE * (KE + 1)) / 2, NEE, M);
         rr = 0;
         for (int i = 0; i < KE; ++i)
@@ -608,17 +682,15 @@ void Fitter::hessian(const double* P, double* H) {
             }
     }
     // Hta (144 x 8), Haa (8 x 8) and the atom margin rows of C.
-    double* PF = w_.PF;
-    double* Catom = w_.C;
-    double* PE = w_.PE;
-    double* EP = w_.EP;
-    (void)PE; (void)EP;
+    double* C = big0;  // (NMM x NPHI) transposed layout for the triangular solve
+    double* Catom = C;
+    double* PF = big1;
     double ht[KE * KE];
     double row[M], col[M];
     double te[KE * M];
     for (int k = 0; k < NATOMS; ++k) {
         const double* at = bs.atoms[k];
-        double* pf = PF + k * MM;
+        double* pf = PF;  // one atom product at a time
         for (int idx = 0; idx < MM; ++idx) pf[idx] = P[idx] * at[idx];
         kn.row_sums(pf, M, row);
         kn.col_sums(pf, M, col);
@@ -637,30 +709,30 @@ void Fitter::hessian(const double* P, double* H) {
                 H[r * NPHI + NEE + k] = val;
                 H[(NEE + k) * NPHI + r] = val;
             }
-    }
-    for (int k = 0; k < NATOMS; ++k)
+        // Atom-atom block rows are complete for l >= k while PF_k is live.
         for (int l = k; l < NATOMS; ++l) {
-            const double val = kn.ddot(PF + k * MM, bs.atoms[l], MM);
+            const double val = kn.ddot(pf, bs.atoms[l], MM);
             H[(NEE + k) * NPHI + NEE + l] = val;
             H[(NEE + l) * NPHI + NEE + k] = val;
         }
+    }
     // Schur complement of the margin potentials
-    double* PTR = w_.ZT;  // (M x M) transpose of P
+    double* PTR = big1;  // (M x M) transpose of P
     for (int a = 0; a < M; ++a)
         for (int b = 0; b < M; ++b) PTR[b * M + a] = P[a * M + b];
     // P E^T stored transposed as (KE x M): PET[j, a] = sum_b P[a,b] E[j,b]
-    double* PET = w_.PE;  // (KE x M), same 732 doubles as PE
+    double* PET = small;  // (KE x M), 732 doubles
     kn.dgemm(PET, M, &bs.E[0][0], M, PTR, M, KE, M, M);
     // EP = E P (KE x M)
-    kn.dgemm(w_.EP, M, &bs.E[0][0], M, P, M, KE, M, M);
-    double* C = w_.C;  // (NMM x NPHI) transposed layout for the triangular solve
+    double* EP = small + KE * M;
+    kn.dgemm(EP, M, &bs.E[0][0], M, P, M, KE, M, M);
     for (int i = 0; i < KE; ++i) {
         const double* Ei = bs.E[i];
         for (int j = 0; j < KE; ++j) {
             const int f = i * KE + j;
             const double* Ej = bs.E[j];
             const double* PEj = PET + j * M;
-            const double* EPi = w_.EP + i * M;
+            const double* EPi = EP + i * M;
             for (int a = 0; a < M; ++a) {
                 C[a * NPHI + f] = Ei[a] * PEj[a];
                 C[(M + a) * NPHI + f] = EPi[a] * Ej[a];
@@ -668,7 +740,7 @@ void Fitter::hessian(const double* P, double* H) {
         }
     }
     // margins of the current P (the prototype uses P.sum(axis=1) / P.sum(axis=0))
-    double* Mm = w_.Mm;
+    double* Mm = big1;  // reuses PTR's region
     for (int i = 0; i < NMM * NMM; ++i) Mm[i] = 0.0;
     for (int i = 0; i < M; ++i) {
         double* mi = Mm + i * NMM;
@@ -695,10 +767,10 @@ void Fitter::hessian(const double* P, double* H) {
     if (chol_factor(kn, Mm, NMM)) {
         // Solve L X = C (X = ZT^T), then H -= ZT ZT^T = X^T X, upper blocks only.
         kn.trsm_lower(Mm, NMM, C, NPHI);
-        double* ZT = w_.ZT;
+        double* ZT = big1;  // reuses Mm's region after the triangular solve
         for (int a = 0; a < NMM; ++a)
             for (int f = 0; f < NPHI; ++f) ZT[f * NMM + a] = C[a * NPHI + f];
-        double* Tmp = w_.Linv;
+        double* Tmp = small;  // reuses PET/EP after C is built
         constexpr int BLK = 32;
         for (int f0 = 0; f0 < NPHI; f0 += BLK) {
             const int rows = std::min(BLK, NPHI - f0);
@@ -734,7 +806,7 @@ FitResult Fitter::run(const std::int64_t* N, const double* phi_init,
     double total = 0.0;
     for (int i = 0; i < MM; ++i) total += static_cast<double>(N[i]);
     const double nobs = std::round(total / 16.0);
-    std::vector<double> nu(MM);
+    double* nu = w_.nu;
     for (int i = 0; i < MM; ++i) nu[i] = N[i] / total;
     for (int i = 0; i < KE; ++i)
         for (int j = 0; j < KE; ++j)
@@ -744,11 +816,11 @@ FitResult Fitter::run(const std::int64_t* N, const double* phi_init,
     // data part of the gradient
     double* TE = w_.TE;
     const double* rowsN[M];
-    for (int a = 0; a < M; ++a) rowsN[a] = nu.data() + a * M;
+    for (int a = 0; a < M; ++a) rowsN[a] = nu + a * M;
     for (int i = 0; i < KE; ++i) kn_.lincomb(rowsN, bs.E[i], M, TE + i * M, M);
     for (int i = 0; i < KE; ++i)
         for (int j = 0; j < KE; ++j) lin_[i * KE + j] = kn_.ddot(TE + i * M, bs.E[j], M);
-    for (int k = 0; k < NATOMS; ++k) lin_[KE * KE + k] = kn_.ddot(bs.atoms[k], nu.data(), MM);
+    for (int k = 0; k < NATOMS; ++k) lin_[KE * KE + k] = kn_.ddot(bs.atoms[k], nu, MM);
 
     if (phi_init)
         std::memcpy(phi_, phi_init, sizeof(phi_));
@@ -769,7 +841,7 @@ FitResult Fitter::run(const std::int64_t* N, const double* phi_init,
     double* gr = w_.gr;
     double* S = w_.S;
     double* A = w_.H;
-    double* Lfac = w_.Binv;
+    double* Lfac = w_.Lfac;
     bool have_factor = false;
     bool factor_pd = false;
     constexpr int refresh = 5;
@@ -885,9 +957,9 @@ FitResult Fitter::run(const std::int64_t* N, const double* phi_init,
     }
     double edf = NaN;
     {
-        // trace((H + R)^{-1} H) = NPHI - 2 sum_i r_i ((H + R)^{-1})_ii, from the Cholesky factor
-        double* Lc = w_.Lc;
-        double* Linv = w_.Linv;
+        // trace((H + R)^{-1} H) = NPHI - 2 sum_i r_i ((H + R)^{-1})_ii, from the Cholesky factor.
+        // Lc shares the quasi factor buffer: when the existing factor is reused no copy is needed.
+        double* Lc = Lfac;
         bool pd = false;
         if (use_exact) {
             std::memcpy(Lc, w_.H, sizeof(double) * NPHI * NPHI);
@@ -902,34 +974,28 @@ FitResult Fitter::run(const std::int64_t* N, const double* phi_init,
                 pd = chol_factor(kn_, Lc, NPHI);
             }
         } else {
-            std::memcpy(Lc, Lfac, sizeof(double) * NPHI * NPHI);
             pd = true;
         }
         if (pd) {
-            for (int i = 0; i < NPHI; ++i) {
-                double* out = Linv + i * NPHI;
-                const double* li = Lc + i * NPHI;
-                for (int j = 0; j < i; ++j) out[j] = 0.0;
-                for (int k = 0; k < i; ++k) {
-                    const double c = li[k];
-                    const double* lk = Linv + k * NPHI;
-                    for (int j = 0; j <= k; ++j) out[j] += c * lk[j];
-                }
-                const double inv = 1.0 / li[i];
-                for (int j = 0; j < i; ++j) out[j] = -out[j] * inv;
-                out[i] = inv;
-            }
+            // Only the diagonal of Linv^T Linv is needed: form one column of Linv at a time.
+            double col[NPHI];
             edf = static_cast<double>(NPHI);
             for (int i = 0; i < NPHI; ++i) {
+                col[i] = 1.0 / Lc[i * NPHI + i];
+                for (int k = i + 1; k < NPHI; ++k) {
+                    const double* lk = Lc + k * NPHI;
+                    double s = 0.0;
+                    for (int m = i; m < k; ++m) s += lk[m] * col[m];
+                    col[k] = (-s) * (1.0 / lk[k]);
+                }
                 double d = 0.0;
-                for (int k = i; k < NPHI; ++k) d += Linv[k * NPHI + i] * Linv[k * NPHI + i];
+                for (int k = i; k < NPHI; ++k) d += col[k] * col[k];
                 edf -= 2.0 * r_[i] * d;
             }
         }
     }
     FitResult res;
     std::memcpy(res.phi, phi_, sizeof(phi_));
-    std::memcpy(res.P, w_.Pacc, sizeof(double) * MM);
     std::memcpy(res.a, aacc, sizeof(double) * M);
     std::memcpy(res.b, bstate_, sizeof(double) * M);
     res.objective = obj;
@@ -977,44 +1043,93 @@ void RankBins::counts(const int* ra, const int* rb, std::size_t n, std::int64_t*
 }
 
 // ---- fitted state and evaluation --------------------------------------------------------------
+double margin_error_of(const double* P) {
+    const double* m = basis().g.m;
+    double err = 0.0;
+    for (int i = 0; i < M; ++i) {
+        double rs = 0.0, cs = 0.0;
+        for (int j = 0; j < M; ++j) {
+            rs += P[i * M + j];
+            cs += P[j * M + i];
+        }
+        err = std::max(err, std::max(std::fabs(rs - m[i]), std::fabs(cs - m[i])) / m[i]);
+    }
+    return std::isfinite(err) ? err : std::numeric_limits<double>::infinity();
+}
+
+// The reverse-direction tables are exact transposes of the forward ones:
+//   Dt1[i,j] = P[jj,ii] / (m_jj m_ii) = Dt0[j,i]
+//   cum1[i,j] = trapezoid_j(Dt1[i,:]) = Id[j,i]
+// (identical arithmetic order), so only the forward tables are stored. The double cumulative
+// needed by cdf() and the contiguous reversed cumulative needed by hinv2() are built lazily
+// on first use, keeping the persistent state compact for the fitting/evaluation/vine paths
+// (which use Dt/cum/Id/eval_batch directly). The node-density matrix P is consumed while
+// building and not retained.
 struct State {
     FitResult r;
     bool fitted = false;
-    double Dt[2][MPM];   // padded node densities, one table per conditioning direction
-    double cum[2][MPM];  // cumulative trapezoid along the second argument
-    double Icum[MPM];    // cumulative trapezoid of cum[0] along the first argument (for the cdf)
-    double Id[MPM];      // cumulative trapezoid of Dt[0] along the first argument
+    double margin_err = NaN;
+    double Dt[MPM];  // padded node densities
+    double cum[MPM]; // cumulative trapezoid of Dt along the second argument
+    double Id[MPM];  // cumulative trapezoid of Dt along the first argument
+    mutable std::once_flag icum_once, cum1_once;
+    mutable std::unique_ptr<double[]> Icum;  // cumulative trapezoid of cum along the first argument
+    mutable std::unique_ptr<double[]> Cum1;  // transpose layout of Id: Cum1[i,j] = Id[j,i]
+    mutable std::atomic<const double*> Icum_fast{nullptr};
+    mutable std::atomic<const double*> Cum1_fast{nullptr};
 
-    void build() {
+    void build(const double* P) {
         const Grid& g = basis().g;
         const double* m = g.m;
-        const double* P = r.P;
+        margin_err = margin_error_of(P);
         for (int i = 0; i < MP; ++i) {
             const int ii = std::min(std::max(i - 1, 0), M - 1);
             for (int j = 0; j < MP; ++j) {
                 const int jj = std::min(std::max(j - 1, 0), M - 1);
-                Dt[0][i * MP + j] = P[ii * M + jj] / (m[ii] * m[jj]);
-                Dt[1][i * MP + j] = P[jj * M + ii] / (m[jj] * m[ii]);
+                Dt[i * MP + j] = P[ii * M + jj] / (m[ii] * m[jj]);
             }
         }
-        for (int k = 0; k < 2; ++k) {
-            for (int i = 0; i < MP; ++i) {
-                double* cc = cum[k] + i * MP;
-                const double* dd = Dt[k] + i * MP;
-                cc[0] = 0.0;
-                for (int j = 0; j < MP - 1; ++j) cc[j + 1] = cc[j] + g.w[j] * (dd[j] + dd[j + 1]) / 2;
-            }
+        for (int i = 0; i < MP; ++i) {
+            double* cc = cum + i * MP;
+            const double* dd = Dt + i * MP;
+            cc[0] = 0.0;
+            for (int j = 0; j < MP - 1; ++j) cc[j + 1] = cc[j] + g.w[j] * (dd[j] + dd[j + 1]) / 2;
         }
-        for (int j = 0; j < MP; ++j) {
-            Icum[j] = 0.0;
-            Id[j] = 0.0;
-        }
+        for (int j = 0; j < MP; ++j) Id[j] = 0.0;
         for (int i = 0; i < MP - 1; ++i)
             for (int j = 0; j < MP; ++j) {
                 const int a = i * MP + j, b = (i + 1) * MP + j;
-                Icum[b] = Icum[a] + g.w[i] * (cum[0][a] + cum[0][b]) / 2;
-                Id[b] = Id[a] + g.w[i] * (Dt[0][a] + Dt[0][b]) / 2;
+                Id[b] = Id[a] + g.w[i] * (Dt[a] + Dt[b]) / 2;
             }
+    }
+
+    const double* icum() const {
+        if (const double* p = Icum_fast.load(std::memory_order_acquire)) return p;
+        std::call_once(icum_once, [this] {
+            const Grid& g = basis().g;
+            std::unique_ptr<double[]> t(new double[MPM]);
+            for (int j = 0; j < MP; ++j) t[j] = 0.0;
+            for (int i = 0; i < MP - 1; ++i)
+                for (int j = 0; j < MP; ++j) {
+                    const int a = i * MP + j, b = (i + 1) * MP + j;
+                    t[b] = t[a] + g.w[i] * (cum[a] + cum[b]) / 2;
+                }
+            Icum = std::move(t);
+            Icum_fast.store(Icum.get(), std::memory_order_release);
+        });
+        return Icum_fast.load(std::memory_order_acquire);
+    }
+
+    const double* cum1() const {
+        if (const double* p = Cum1_fast.load(std::memory_order_acquire)) return p;
+        std::call_once(cum1_once, [this] {
+            std::unique_ptr<double[]> t(new double[MPM]);
+            for (int i = 0; i < MP; ++i)
+                for (int j = 0; j < MP; ++j) t[i * MP + j] = Id[j * MP + i];
+            Cum1 = std::move(t);
+            Cum1_fast.store(Cum1.get(), std::memory_order_release);
+        });
+        return Cum1_fast.load(std::memory_order_acquire);
     }
 
     double pdf(double u, double v) const {
@@ -1024,7 +1139,7 @@ struct State {
         double s, t;
         g.locate(u, i, s);
         g.locate(v, j, t);
-        const double* d = Dt[0] + i * MP + j;
+        const double* d = Dt + i * MP + j;
         return (1 - s) * ((1 - t) * d[0] + t * d[1]) + s * ((1 - t) * d[MP] + t * d[MP + 1]);
     }
 
@@ -1036,11 +1151,22 @@ struct State {
         double s, t;
         g.locate(x, i, s);
         g.locate(y, j, t);
-        const double* d = Dt[k];
-        const double* cm = cum[k];
-        const double c0 = (1 - s) * cm[i * MP + j] + s * cm[(i + 1) * MP + j];
-        const double d0 = (1 - s) * d[i * MP + j] + s * d[(i + 1) * MP + j];
-        const double d1 = (1 - s) * d[i * MP + j + 1] + s * d[(i + 1) * MP + j + 1];
+        double c0, d0, d1;
+        if (k == 0) {
+            const double* d = Dt;
+            const double* cm = cum;
+            c0 = (1 - s) * cm[i * MP + j] + s * cm[(i + 1) * MP + j];
+            d0 = (1 - s) * d[i * MP + j] + s * d[(i + 1) * MP + j];
+            d1 = (1 - s) * d[i * MP + j + 1] + s * d[(i + 1) * MP + j + 1];
+        } else {
+            // Dt1[i,j] = Dt[j,i], cum1[i,j] = Id[j,i]
+            const double* idj = Id + j * MP;
+            const double* dj = Dt + j * MP;
+            const double* dj1 = Dt + (j + 1) * MP;
+            c0 = (1 - s) * idj[i] + s * idj[i + 1];
+            d0 = (1 - s) * dj[i] + s * dj[i + 1];
+            d1 = (1 - s) * dj1[i] + s * dj1[i + 1];
+        }
         // Clamped to [0, 1]: rounding can leave the row total a few ulp off 1, and vine
         // recursions feed h-values back in as arguments (NaN passes through).
         const double hv = c0 + g.w[j] * (d0 * t + (d1 - d0) * t * t / 2);
@@ -1056,9 +1182,41 @@ struct State {
         double s;
         g.locate(x, i, s);
         q = std::min(std::max(q, 0.0), 1.0);
-        const double* d = Dt[k];
-        const double* c0 = cum[k] + i * MP;
-        const double* c1 = cum[k] + (i + 1) * MP;
+        int lo = 0, hi = MP;  // last index with the interpolated row <= q
+        if (k == 0) {
+            const double* c0 = cum + i * MP;
+            const double* c1 = cum + (i + 1) * MP;
+            while (hi - lo > 1) {
+                const int mid = (lo + hi) >> 1;
+                if ((1 - s) * c0[mid] + s * c1[mid] <= q)
+                    lo = mid;
+                else
+                    hi = mid;
+            }
+            const int j = std::min(lo, M);
+            const double rowj = (1 - s) * c0[j] + s * c1[j];
+            const double* d = Dt;
+            const double d0 = (1 - s) * d[i * MP + j] + s * d[(i + 1) * MP + j];
+            const double d1 = (1 - s) * d[i * MP + j + 1] + s * d[(i + 1) * MP + j + 1];
+            const double rhs = std::max(q - rowj, 0.0) / g.w[j];
+            const double disc = std::sqrt(std::max(d0 * d0 + 2.0 * (d1 - d0) * rhs, 0.0));
+            const double den = d0 + disc;
+            double t = (den > 0.0) ? 2.0 * rhs / den : 0.0;
+            t = std::min(std::max(t, 0.0), 1.0);
+            return g.ut[j] + g.w[j] * t;
+        }
+        return hinv1_with(x, q, cum1());
+    }
+
+    double hinv1_with(double x, double q, const double* cm) const {
+        if (std::isnan(x) || std::isnan(q)) return NaN;
+        const Grid& g = basis().g;
+        int i;
+        double s;
+        g.locate(x, i, s);
+        q = std::min(std::max(q, 0.0), 1.0);
+        const double* c0 = cm + i * MP;
+        const double* c1 = cm + (i + 1) * MP;
         int lo = 0, hi = MP;  // last index with the interpolated row <= q
         while (hi - lo > 1) {
             const int mid = (lo + hi) >> 1;
@@ -1069,8 +1227,10 @@ struct State {
         }
         const int j = std::min(lo, M);
         const double rowj = (1 - s) * c0[j] + s * c1[j];
-        const double d0 = (1 - s) * d[i * MP + j] + s * d[(i + 1) * MP + j];
-        const double d1 = (1 - s) * d[i * MP + j + 1] + s * d[(i + 1) * MP + j + 1];
+        const double* dj = Dt + j * MP;
+        const double* dj1 = Dt + (j + 1) * MP;
+        const double d0 = (1 - s) * dj[i] + s * dj[i + 1];
+        const double d1 = (1 - s) * dj1[i] + s * dj1[i + 1];
         const double rhs = std::max(q - rowj, 0.0) / g.w[j];
         const double disc = std::sqrt(std::max(d0 * d0 + 2.0 * (d1 - d0) * rhs, 0.0));
         const double den = d0 + disc;
@@ -1079,11 +1239,18 @@ struct State {
         return g.ut[j] + g.w[j] * t;
     }
 
+    void hinv2_batch(const double* pv, double* out, std::size_t n) const {
+        if (n == 0) return;
+        const double* cm = cum1();
+        for (std::size_t k = 0; k < n; ++k)
+            out[k] = hinv1_with(pv[2 * k + 1], pv[2 * k], cm);
+    }
+
     // C(u, v) = int_0^u int_0^v c: the density is bilinear on every cell, so the double
     // integral is exact. With G_l(v) = int_0^v of padded row l,
     //   C = sum_{l<i} w_l (G_l + G_{l+1}) / 2 + w_i ((s - s^2/2) G_i + s^2/2 G_{i+1}),
     // and the first sum is read from the tables Icum and Id.
-    double cdf(double u, double v) const {
+    double cdf_with(double u, double v, const double* ic) const {
         if (std::isnan(u) || std::isnan(v)) return NaN;
         const Grid& g = basis().g;
         int i, j;
@@ -1093,22 +1260,31 @@ struct State {
         const double ct0 = t - t * t / 2, ct1 = t * t / 2;
         const double wj = g.w[j];
         auto G = [&](int l) {
-            const double* d = Dt[0] + l * MP + j;
-            return cum[0][l * MP + j] + wj * (ct0 * d[0] + ct1 * d[1]);
+            const double* d = Dt + l * MP + j;
+            return cum[l * MP + j] + wj * (ct0 * d[0] + ct1 * d[1]);
         };
         const int ij = i * MP + j;
-        const double below = Icum[ij] + wj * (ct0 * Id[ij] + ct1 * Id[ij + 1]);
+        const double below = ic[ij] + wj * (ct0 * Id[ij] + ct1 * Id[ij + 1]);
         const double c = below + g.w[i] * ((s - s * s / 2) * G(i) + (s * s / 2) * G(i + 1));
         return std::min(std::max(c, 0.0), 1.0);
+    }
+
+    double cdf(double u, double v) const {
+        if (std::isnan(u) || std::isnan(v)) return NaN;
+        return cdf_with(u, v, icum());
+    }
+
+    void cdf_batch(const double* uv, double* out, std::size_t n) const {
+        if (n == 0) return;
+        const double* ic = icum();
+        for (std::size_t k = 0; k < n; ++k) out[k] = cdf_with(uv[2 * k], uv[2 * k + 1], ic);
     }
 
     void eval_batch(const double* u, const double* v, double* lp, double* h1, double* h2,
                     std::size_t n, bool add_logpdf) const {
         const Grid& g = basis().g;
-        const double* d0 = Dt[0];
-        const double* d1 = Dt[1];
-        const double* cm0 = cum[0];
-        const double* cm1 = cum[1];
+        const double* d0 = Dt;
+        const double* cm0 = cum;
         for (std::size_t k = 0; k < n; ++k) {
             const double x = u[k], y = v[k];
             if (std::isnan(x) || std::isnan(y)) {
@@ -1137,9 +1313,10 @@ struct State {
                 h1[k] = std::min(std::max(hv, 0.0), 1.0);
             }
             if (h2) {
-                const double c0 = (1 - t) * cm1[j * MP + i] + t * cm1[(j + 1) * MP + i];
-                const double dd0 = (1 - t) * d1[j * MP + i] + t * d1[(j + 1) * MP + i];
-                const double dd1 = (1 - t) * d1[j * MP + i + 1] + t * d1[(j + 1) * MP + i + 1];
+                // Dt1[j,i] = Dt[i,j], cum1[j,i] = Id[i,j]
+                const double c0 = (1 - t) * Id[i * MP + j] + t * Id[i * MP + j + 1];
+                const double dd0 = (1 - t) * d0[i * MP + j] + t * d0[i * MP + j + 1];
+                const double dd1 = (1 - t) * d0[(i + 1) * MP + j] + t * d0[(i + 1) * MP + j + 1];
                 const double hv = c0 + g.w[i] * (dd0 * s + (dd1 - dd0) * s * s / 2);
                 h2[k] = std::min(std::max(hv, 0.0), 1.0);
             }
@@ -1149,26 +1326,12 @@ struct State {
 
 namespace {
 
-std::shared_ptr<const State> make_state(const FitResult& r, bool fitted) {
+std::shared_ptr<const State> make_state(const FitResult& r, const double* P, bool fitted) {
     auto st = std::make_shared<State>();
     st->r = r;
     st->fitted = fitted;
-    st->build();
+    st->build(P);
     return st;
-}
-
-double margin_error_of(const double* P) {
-    const double* m = basis().g.m;
-    double err = 0.0;
-    for (int i = 0; i < M; ++i) {
-        double rs = 0.0, cs = 0.0;
-        for (int j = 0; j < M; ++j) {
-            rs += P[i * M + j];
-            cs += P[j * M + i];
-        }
-        err = std::max(err, std::max(std::fabs(rs - m[i]), std::fabs(cs - m[i])) / m[i]);
-    }
-    return std::isfinite(err) ? err : std::numeric_limits<double>::infinity();
 }
 
 void check_phi(const std::vector<double>& phi) {
@@ -1186,16 +1349,17 @@ FitResult unfitted_result(const std::vector<double>& phi) {
 
 std::shared_ptr<const State> from_sinkhorn(const std::vector<double>& phi) {
     FitResult r = unfitted_result(phi);
-    std::vector<double> TE(KE * M), S(MM);
+    std::vector<double> TE(KE * M), S(MM), P(MM);
     compute_S(basis(), r.phi, TE.data(), S.data());
     std::vector<double> ones(M, 1.0);
-    auto wk = std::make_unique<SinkWork>();
+    std::vector<double> swmem(SINKWORK_DOUBLES);
+    SinkWork wk = make_sinkwork(swmem.data());
     int iters = 0;
-    sinkhorn_solve(kernels(), basis().g, S.data(), ones.data(), *wk, r.P, r.a, r.b, iters);
+    sinkhorn_solve(kernels(), basis().g, S.data(), ones.data(), wk, P.data(), r.a, r.b, iters);
     r.sweeps = iters;
-    if (!(margin_error_of(r.P) <= 1e-8))
+    if (!(margin_error_of(P.data()) <= 1e-8))
         throw std::invalid_argument("sink4: Sinkhorn did not converge for these parameters (too extreme)");
-    return make_state(r, false);
+    return make_state(r, P.data(), false);
 }
 
 void validate_settings(const FitSettings& settings) {
@@ -1208,7 +1372,8 @@ std::shared_ptr<const State> fit_state_from_counts(const std::int64_t* N, const 
     validate_settings(settings);
     if (!settings.automatic) {
         Fitter f(settings.lam, settings.q, settings.atoms);
-        return make_state(f.run(N), true);
+        FitResult r = f.run(N);
+        return make_state(r, f.fitted_P(), true);
     }
     // The smooth default candidate (lam=3, q=4) is fitted with the exact Newton path, the
     // same path as a fixed-penalty fit, so if it wins it is returned without a second fit.
@@ -1217,20 +1382,21 @@ std::shared_ptr<const State> fit_state_from_counts(const std::int64_t* N, const 
     // the last factor. The winner (and any candidate within a small AIC margin) is then
     // verified with an exact fit, so stored outputs match the fixed-penalty path bit for bit.
     constexpr int NC = 6;
-    std::vector<std::unique_ptr<FitResult>> res(NC);
+    FitResult res[NC];
+    std::vector<double> res0_P(MM);
     {
         Fitter f(CANDIDATES[0][0], CANDIDATES[0][1], settings.atoms);
-        res[0] = std::make_unique<FitResult>(f.run(N));
+        res[0] = f.run(N);
+        std::memcpy(res0_P.data(), f.fitted_P(), sizeof(double) * MM);
     }
     for (int c = 1; c < NC; ++c) {
         Fitter f(CANDIDATES[c][0], CANDIDATES[c][1], settings.atoms);
-        res[c] = std::make_unique<FitResult>(
-            f.run(N, res[c - 1]->phi, res[c - 1]->b, true, true, false));
+        res[c] = f.run(N, res[c - 1].phi, res[c - 1].b, true, true, false);
     }
     double score[NC];
     int approx_best = 0;
     for (int c = 0; c < NC; ++c) {
-        score[c] = res[c]->n * res[c]->mean_loglik - 2.0 * res[c]->edf;
+        score[c] = res[c].n * res[c].mean_loglik - 2.0 * res[c].edf;
         if (score[c] > score[approx_best]) approx_best = c;
     }
     // Exact verification bit for bit; the threshold is wide compared with the observed edf
@@ -1239,25 +1405,54 @@ std::shared_ptr<const State> fit_state_from_counts(const std::int64_t* N, const 
     const double threshold = score[approx_best] - kFallbackMargin;
     int best = -1;
     double best_aic = -std::numeric_limits<double>::infinity();
-    std::unique_ptr<FitResult> best_res;
+    FitResult best_res;
+    std::vector<double> best_P(MM);
     for (int c = 0; c < NC; ++c) {
         if (score[c] < threshold) continue;
         FitResult exact;
+        const double* exact_P = nullptr;
         if (c == 0) {
-            exact = *res[0];
+            exact = res[0];
+            exact_P = res0_P.data();
         } else {
             Fitter f(CANDIDATES[c][0], CANDIDATES[c][1], settings.atoms);
             exact = f.run(N);
+            exact_P = f.fitted_P();
         }
         const double aic = exact.n * exact.mean_loglik - 2.0 * exact.edf;
         if (aic > best_aic) {  // NaN never wins; ties keep the smoother candidate
             best_aic = aic;
             best = c;
-            best_res = std::make_unique<FitResult>(std::move(exact));
+            best_res = exact;
+            std::memcpy(best_P.data(), exact_P, sizeof(double) * MM);
         }
     }
     (void)best;
-    return make_state(*best_res, true);
+    return make_state(best_res, best_P.data(), true);
+}
+
+std::shared_ptr<const State> fit_from_columns(const double* u, std::size_t ustride, const double* v,
+                                              std::size_t vstride, std::size_t n,
+                                              const FitSettings& settings) {
+    std::vector<std::int64_t> N(MM);
+    if (!settings.rank) {
+        binned_counts_strided(basis().g, u, ustride, v, vstride, n, N.data());
+        return fit_state_from_counts(N.data(), settings);
+    }
+    constexpr std::size_t kMax32 =
+        static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()) - 1;
+    if (n <= kMax32) {
+        std::vector<std::uint32_t> ru(n), rv(n);
+        pseudo_obs_ranks(u, ustride, n, ru.data());
+        pseudo_obs_ranks(v, vstride, n, rv.data());
+        binned_counts_ranks(basis().g, ru.data(), rv.data(), n, N.data());
+    } else {
+        std::vector<std::size_t> ru(n), rv(n);
+        pseudo_obs_ranks(u, ustride, n, ru.data());
+        pseudo_obs_ranks(v, vstride, n, rv.data());
+        binned_counts_ranks(basis().g, ru.data(), rv.data(), n, N.data());
+    }
+    return fit_state_from_counts(N.data(), settings);
 }
 
 }  // namespace
@@ -1273,17 +1468,16 @@ Copula Copula::fit(const double* u, const double* v, std::size_t n, const FitSet
         if (!(u[i] >= 0.0 && u[i] <= 1.0 && v[i] >= 0.0 && v[i] <= 1.0))
             throw std::invalid_argument("sink4: data must be finite pseudo-observations in [0, 1]");
     validate_settings(settings);
-    std::vector<double> pu(n), pv(n);
-    if (settings.rank) {
-        pseudo_obs(u, n, pu.data());
-        pseudo_obs(v, n, pv.data());
-    } else {
-        std::copy(u, u + n, pu.begin());
-        std::copy(v, v + n, pv.begin());
-    }
-    std::vector<std::int64_t> N(MM);
-    binned_counts(basis().g, pu.data(), pv.data(), n, N.data());
-    return Copula(fit_state_from_counts(N.data(), settings));
+    return Copula(fit_from_columns(u, 1, v, 1, n, settings));
+}
+
+Copula Copula::fit_interleaved(const double* uv, std::size_t n, const FitSettings& settings) {
+    if (n < 2) throw std::invalid_argument("sink4: need at least 2 observations");
+    for (std::size_t i = 0; i < n; ++i)
+        if (!(uv[2 * i] >= 0.0 && uv[2 * i] <= 1.0 && uv[2 * i + 1] >= 0.0 && uv[2 * i + 1] <= 1.0))
+            throw std::invalid_argument("sink4: data must be finite pseudo-observations in [0, 1]");
+    validate_settings(settings);
+    return Copula(fit_from_columns(uv, 2, uv + 1, 2, n, settings));
 }
 
 Copula Copula::fit_counts(const std::int64_t* counts, const FitSettings& settings) {
@@ -1308,14 +1502,14 @@ Copula Copula::from_scaling(const std::vector<double>& phi, const std::vector<do
     if (a.size() != static_cast<std::size_t>(M) || b.size() != static_cast<std::size_t>(M))
         throw std::invalid_argument("sink4: scaling vectors must have 61 entries");
     FitResult r = unfitted_result(phi);
-    std::vector<double> TE(KE * M), S(MM), K(MM);
+    std::vector<double> TE(KE * M), S(MM), K(MM), P(MM);
     compute_S(basis(), r.phi, TE.data(), S.data());
     exp_kernel(S.data(), K.data());
     std::copy(a.begin(), a.end(), r.a);
     std::copy(b.begin(), b.end(), r.b);
-    scale_kernel(K.data(), r.a, r.b, r.P);
-    if (!(margin_error_of(r.P) <= 1e-8)) return from_parameters(phi);
-    return Copula(make_state(r, false));
+    scale_kernel(K.data(), r.a, r.b, P.data());
+    if (!(margin_error_of(P.data()) <= 1e-8)) return from_parameters(phi);
+    return Copula(make_state(r, P.data(), false));
 }
 
 double Copula::pdf(double u, double v) const { return s_->pdf(u, v); }
@@ -1330,7 +1524,19 @@ double Copula::loglik_ranks(const int* ra, const int* rb, const double* u_of, st
     for (std::size_t i = 0; i < n; ++i) total += std::log(s.pdf(u_of[ra[i]], u_of[rb[i]]));
     return total;
 }
+double Copula::sum_logpdf(const double* uv, std::size_t n) const {
+    const State& s = *s_;
+    double total = 0.0;
+    for (std::size_t i = 0; i < n; ++i) total += std::log(s.pdf(uv[2 * i], uv[2 * i + 1]));
+    return total;
+}
 double Copula::cdf(double u, double v) const { return s_->cdf(u, v); }
+void Copula::cdf_batch(const double* uv, double* out, std::size_t n) const {
+    s_->cdf_batch(uv, out, n);
+}
+void Copula::hinv2_batch(const double* pv, double* out, std::size_t n) const {
+    s_->hinv2_batch(pv, out, n);
+}
 double Copula::hfunc1(double u, double v) const { return s_->h(0, u, v); }
 double Copula::hfunc2(double u, double v) const { return s_->h(1, v, u); }
 double Copula::hinv1(double u, double p) const { return s_->hinv(0, u, p); }
@@ -1339,7 +1545,7 @@ double Copula::hinv2(double p, double v) const { return s_->hinv(1, v, p); }
 std::vector<double> Copula::parameters() const { return {s_->r.phi, s_->r.phi + NPHI}; }
 std::vector<double> Copula::scaling_a() const { return {s_->r.a, s_->r.a + M}; }
 std::vector<double> Copula::scaling_b() const { return {s_->r.b, s_->r.b + M}; }
-double Copula::margin_error() const { return margin_error_of(s_->r.P); }
+double Copula::margin_error() const { return s_->margin_err; }
 
 bool Copula::fitted() const { return s_->fitted; }
 double Copula::lam() const { return s_->r.lam; }
