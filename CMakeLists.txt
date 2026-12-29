@@ -18,6 +18,7 @@ add_library(atomvine_core STATIC
   cpp/src/hfunc.cpp
   cpp/src/pair.cpp
   cpp/src/sink4.cpp
+  cpp/src/stats.cpp
   cpp/src/vine.cpp)
 target_include_directories(atomvine_core PUBLIC cpp/include)
 if(MSVC)

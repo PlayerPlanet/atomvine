@@ -379,6 +379,7 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     };
     double f0 = objective(theta, A);
     int iters = 0;
+    int status = FIT_MAX_ITER;
     for (int it = 0; it < opts.max_iter; ++it) {
         std::fill(mu.begin(), mu.end(), 0.0);
         for (int i = 0; i < NG; ++i) {
@@ -391,7 +392,10 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
             grad[p] = mu[p] - mhat[p] + 2.0 * ridge[p] * theta[p];
             gmax = std::max(gmax, std::fabs(grad[p]));
         }
-        if (gmax < opts.grad_tol) break;
+        if (gmax < opts.grad_tol) {
+            status = FIT_GRAD_TOL;
+            break;
+        }
         for (int i = 0; i < NG; ++i) {
             const float se = static_cast<float>(std::sqrt(std::max(e[i], 0.0)));
             const float* src = &M.PhiF[static_cast<std::size_t>(i) * PP];
@@ -421,7 +425,10 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
                 L[static_cast<std::size_t>(i) * PF + j] = acc / dd;
             }
         }
-        if (!ok) break;
+        if (!ok) {
+            status = FIT_CHOLESKY;
+            break;
+        }
         for (int i = 0; i < PF; ++i) {
             double acc = grad[i];
             for (int k = 0; k < i; ++k) acc -= L[static_cast<std::size_t>(i) * PF + k] * step[k];
@@ -447,20 +454,31 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
         }
         if (!improved) {  // restore weights for the current theta and stop
             objective(theta, A);
+            status = FIT_LINE_SEARCH;
             break;
         }
         theta = th_new;
         ++iters;
-        if (f_prev - f0 < 1e-14 * (1.0 + std::fabs(f0))) break;
+        if (f_prev - f0 < 1e-14 * (1.0 + std::fabs(f0))) {
+            status = FIT_STALLED;
+            break;
+        }
     }
     // Effective degrees of freedom at the optimum: tr((H + 2R)^{-1} H) = sum_p (1 - 2 r_p [(H + 2R)^{-1}]_pp),
     // with H the Hessian of A (the Fisher information). The weights e belong to the final theta.
     double edf = 0.0;
+    auto info = std::make_shared<FitInfo>();
     {
         std::fill(mu.begin(), mu.end(), 0.0);
         for (int i = 0; i < NG; ++i) {
             const float* row = &M.PhiF[static_cast<std::size_t>(i) * PP];
             for (int p = 0; p < PF; ++p) mu[p] += e[i] * static_cast<double>(row[p]);
+        }
+        // Gradient of the objective at the returned theta (the convergence certificate).
+        info->grad.resize(PF);
+        for (int p = 0; p < PF; ++p) {
+            info->grad[p] = mu[p] - mhat[p] + 2.0 * ridge[p] * theta[p];
+            info->grad_max = std::max(info->grad_max, std::fabs(info->grad[p]));
         }
         for (int i = 0; i < NG; ++i) {
             const float se = static_cast<float>(std::sqrt(std::max(e[i], 0.0)));
@@ -513,6 +531,12 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     pc.A_ = A;
     pc.ll_ = dot - A;
     pc.iters_ = iters;
+    info->n = n;
+    info->mhat = std::move(mhat);
+    info->ridge = std::move(ridge);
+    info->grad_tol = opts.grad_tol;
+    info->status = status;
+    pc.info_ = std::move(info);
     return pc;
 }
 
@@ -534,7 +558,8 @@ double PairCopula::logpdf(double u, double v) const {
 }
 
 PairCopula::PairCopula(const PairCopula& o)
-    : theta_(o.theta_), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_), indep_(o.indep_) {
+    : theta_(o.theta_), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_), indep_(o.indep_),
+      info_(o.info_) {
     if (o.tables_ptr_.load(std::memory_order_acquire)) {
         tables_ = o.tables_;
         tables_ptr_.store(tables_.get(), std::memory_order_release);
@@ -547,7 +572,8 @@ PairCopula::PairCopula(const PairCopula& o)
 
 PairCopula::PairCopula(PairCopula&& o) noexcept
     : theta_(std::move(o.theta_)), A_(o.A_), ll_(o.ll_), edf_(o.edf_), iters_(o.iters_),
-      indep_(o.indep_), tables_(std::move(o.tables_)), cdf_(std::move(o.cdf_)) {
+      indep_(o.indep_), info_(std::move(o.info_)), tables_(std::move(o.tables_)),
+      cdf_(std::move(o.cdf_)) {
     tables_ptr_.store(tables_.get(), std::memory_order_release);
     o.tables_ptr_.store(nullptr, std::memory_order_release);
     cdf_ptr_.store(cdf_.get(), std::memory_order_release);
@@ -570,6 +596,7 @@ PairCopula& PairCopula::operator=(PairCopula&& o) noexcept {
         edf_ = o.edf_;
         iters_ = o.iters_;
         indep_ = o.indep_;
+        info_ = std::move(o.info_);
         tables_ = std::move(o.tables_);
         tables_ptr_.store(tables_.get(), std::memory_order_release);
         o.tables_ptr_.store(nullptr, std::memory_order_release);
