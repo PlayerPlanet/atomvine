@@ -51,6 +51,11 @@ def test_threads_do_not_change_results(vine):
     np.testing.assert_array_equal(
         vine.simulate(5000, seeds=[7], num_threads=1), vine.simulate(5000, seeds=[7], num_threads=2)
     )
+    # Many more blocks than active workers: block boundaries and reuse of the call-local scratch
+    # pool must not change any row, and a repeated call must agree with the first one.
+    np.testing.assert_array_equal(a, vine.inverse_rosenblatt(w, num_threads=64))
+    np.testing.assert_array_equal(r1, vine.rosenblatt(a, num_threads=64))
+    np.testing.assert_array_equal(a, vine.inverse_rosenblatt(w, num_threads=64))
 
 
 def test_plan_reuses_slots(vine):

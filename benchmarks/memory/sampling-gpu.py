@@ -144,7 +144,8 @@ def block_rows(n: int, nslots: int, num_threads: int) -> tuple[int, int, int]:
     per_thread = (n + nt - 1) // nt
     slots = max(1, nslots)
     memory_cap = max(1024, (64 * MIB) // (16 * slots))
-    rows = min(per_thread, memory_cap, 131072)
+    total_cap = max(1024, (256 * MIB) // (16 * slots * nt))
+    rows = min(per_thread, memory_cap, total_cap, 131072)
     block = max(1024, (rows + 3) // 4 * 4)
     stride = min(block, max(1, n))
     nblocks = (n + block - 1) // block
@@ -194,7 +195,8 @@ def cpu_child(args) -> None:
     trim()
     rss_retained = rss()
 
-    # Worst-case plan (inverse) scratch prediction.
+    # Worst-case plan scratch prediction (block schedule in cpp/src/sample.cpp: per-block 64 MiB
+    # and total 256 MiB across active workers; scratch is call-local and released on return).
     inv_stats = stats["inverse"]
     fwd_stats = stats["forward"]
     which = "forward" if op == "rosenblatt" else "inverse"
