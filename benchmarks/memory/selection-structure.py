@@ -72,10 +72,20 @@ def dvine_matrix(d: int) -> np.ndarray:
     return M
 
 
-def make_data(d: int, n: int, seed: int = 0, rho: float = 0.6) -> np.ndarray:
-    """Gaussian AR(1) copula pseudo-observations, generated one column at a time."""
+def make_data(d: int, n: int, seed: int = 0, rho: float = 0.6, kind: str = "ar1") -> np.ndarray:
+    """Gaussian AR(1) or equicorrelated copula pseudo-observations (NumPy only)."""
     rng = np.random.default_rng(seed)
     u = np.empty((n, d), dtype=np.float64)
+    if kind == "equicorr":
+        rho = min(abs(rho), 0.999999)
+        f = rng.standard_normal(n)
+        sf = float(np.sqrt(rho))
+        se = float(np.sqrt(1.0 - rho))
+        for j in range(d):
+            x = sf * f + se * rng.standard_normal(n)
+            ranks = np.argsort(np.argsort(x, kind="stable"), kind="stable")
+            u[:, j] = (ranks + 1.0) / float(n + 1)
+        return u
     prev = None
     s = float(np.sqrt(1.0 - rho * rho))
     for j in range(d):
@@ -169,7 +179,7 @@ def case_from_data(case: str, params: dict) -> dict:
     rec = base_record(case, params)
     d, n, thr = int(params["d"]), int(params["n"]), int(params["threads"])
     fixed = params.get("mode") == "fixed"
-    u = make_data(d, n)
+    u = make_data(d, n, kind=params.get("data_kind", "ar1"))
     rss_data = rss_mib()
     ctl = av.FitControlsVinecop(num_threads=thr)
     matrix = dvine_matrix(d) if fixed else None
@@ -193,9 +203,12 @@ def case_search(case: str, params: dict) -> dict:
         int(params["threads"]),
         int(params["M"]),
     )
-    u = make_data(d, n)
+    u = make_data(d, n, kind=params.get("data_kind", "ar1"))
     rss_data = rss_mib()
-    ctl = av.FitControlsVinecop(num_threads=thr)
+    ctl = av.FitControlsVinecop(
+        num_threads=thr,
+        selection_criterion=params.get("criterion", "aic"),
+    )
     t0 = time.perf_counter()
     res = av.select_structure(
         u,
@@ -233,7 +246,7 @@ def case_core_fit(case: str, params: dict) -> dict:
         int(params["threads"]),
         int(params["M"]),
     )
-    u = make_data(d, n)
+    u = make_data(d, n, kind=params.get("data_kind", "ar1"))
     n_val = int(round(float(params.get("holdout", 0.25)) * n))
     u_train = np.ascontiguousarray(u[: n - n_val])
     u_val = np.ascontiguousarray(u[n - n_val :]) if n_val else np.empty((0, d), dtype=np.float64)
@@ -248,7 +261,23 @@ def case_core_fit(case: str, params: dict) -> dict:
     if params.get("same"):
         plans = plans * M
         structures = structures * M
-    ctl_py = FitControlsVinecop(num_threads=thr, trunc_lvl=params.get("trunc_lvl"))
+    fams = tuple(params.get("families", "atoms8").split("+"))
+    if "sink4" in fams:
+        import warnings
+
+        warnings.filterwarnings("ignore")
+        from atomvine.experimental import FitControlsSink4
+
+        s4 = FitControlsSink4(auto=False, lam=3.0, q=4.0)
+    else:
+        s4 = None
+    ctl_py = FitControlsVinecop(
+        num_threads=thr,
+        trunc_lvl=params.get("trunc_lvl"),
+        family_set=fams,
+        sink4_controls=s4,
+        selection_criterion=params.get("criterion", "aic"),
+    )
     ctl_core = ctl_py._to_core_vine()
     rss_data = rss_mib()
     t0 = time.perf_counter()
@@ -278,7 +307,7 @@ def case_mixed(case: str, params: dict) -> dict:
     fams = tuple(params["families"].split("+"))
     mode = params.get("mode", "fixed")
     M = int(params.get("M", 1))
-    u = make_data(d, n)
+    u = make_data(d, n, kind=params.get("data_kind", "equicorr"), rho=0.5)
     rss_data = rss_mib()
     s4 = FitControlsSink4(auto=False, lam=3.0, q=4.0) if "sink4" in fams else None
     ctl = av.FitControlsVinecop(
@@ -286,6 +315,7 @@ def case_mixed(case: str, params: dict) -> dict:
         family_set=fams,
         sink4_controls=s4,
         trunc_lvl=params.get("trunc_lvl"),
+        selection_criterion=params.get("criterion", "aic"),
     )
     t0 = time.perf_counter()
     if mode == "fixed":
@@ -420,13 +450,17 @@ def define_cases() -> dict:
         (5, 1000, 4, 20),
         (10, 1000, 4, 20),
         (10, 1000, 4, 50),
+        (10, 1000, 4, 100),
         (10, 10000, 4, 10),
         (10, 10000, 4, 20),
         (10, 10000, 4, 50),
+        (10, 10000, 4, 100),
         (10, 100000, 4, 10),
         (20, 1000, 4, 10),
+        (20, 1000, 4, 100),
         (20, 10000, 4, 10),
         (20, 10000, 4, 20),
+        (20, 10000, 4, 100),
         (20, 100000, 4, 10),
     ]
     for d, n, thr, M in search_cfgs:
@@ -459,6 +493,28 @@ def define_cases() -> dict:
             "include_dissmann": False,
         },
     )
+    cases["search_d10_n10000_M50_t4_loglik_equi"] = (
+        case_search,
+        {
+            "d": 10,
+            "n": 10000,
+            "threads": 4,
+            "M": 50,
+            "criterion": "loglik",
+            "data_kind": "equicorr",
+        },
+    )
+    cases["search_d10_n10000_M100_t4_loglik_equi"] = (
+        case_search,
+        {
+            "d": 10,
+            "n": 10000,
+            "threads": 4,
+            "M": 100,
+            "criterion": "loglik",
+            "data_kind": "equicorr",
+        },
+    )
 
     # Direct core fit_structures controls: validation on/off, M scaling, same/distinct.
     for M in (1, 10, 20, 50):
@@ -479,6 +535,23 @@ def define_cases() -> dict:
             case_core_fit,
             {"d": 10, "n": 10000, "threads": 4, "M": 20, "trunc_lvl": k},
         )
+    for M in (1, 10, 50, 100):
+        cases[f"core_d10_n10000_M{M}_t4_trunc1"] = (
+            case_core_fit,
+            {"d": 10, "n": 10000, "threads": 4, "M": M, "trunc_lvl": 1},
+        )
+    for M in (20, 50):
+        cases[f"core_d10_n10000_M{M}_t4_loglik_equi"] = (
+            case_core_fit,
+            {
+                "d": 10,
+                "n": 10000,
+                "threads": 4,
+                "M": M,
+                "criterion": "loglik",
+                "data_kind": "equicorr",
+            },
+        )
     cases["core_d20_n10000_M10_t4_val"] = (
         case_core_fit,
         {"d": 20, "n": 10000, "threads": 4, "M": 10},
@@ -491,18 +564,100 @@ def define_cases() -> dict:
         case_core_fit,
         {"d": 20, "n": 10000, "threads": 4, "M": 10, "same": True},
     )
+    cases["core_d20_n100000_M10_t4_val"] = (
+        case_core_fit,
+        {"d": 20, "n": 100000, "threads": 4, "M": 10},
+    )
+    cases["core_d20_n100000_M10_t4_noval"] = (
+        case_core_fit,
+        {"d": 20, "n": 100000, "threads": 4, "M": 10, "holdout": 0.0},
+    )
+    cases["core_d10_n100000_M10_t4_val"] = (
+        case_core_fit,
+        {"d": 10, "n": 100000, "threads": 4, "M": 10},
+    )
+    cases["core_d10_n100000_M10_t4_noval"] = (
+        case_core_fit,
+        {"d": 10, "n": 100000, "threads": 4, "M": 10, "holdout": 0.0},
+    )
+    # sink4 batch path in fit_structures vs the fixed-select RankBins path.
+    for fams, tag in [("atoms8", "atoms8"), ("sink4", "sink4")]:
+        cases[f"core_d4_n100000_M1_t4_{tag}_loglik"] = (
+            case_core_fit,
+            {
+                "d": 4,
+                "n": 100000,
+                "threads": 4,
+                "M": 1,
+                "families": fams,
+                "criterion": "loglik",
+            },
+        )
+        cases[f"core_d4_n100000_M1_t1_{tag}_loglik"] = (
+            case_core_fit,
+            {
+                "d": 4,
+                "n": 100000,
+                "threads": 1,
+                "M": 1,
+                "families": fams,
+                "criterion": "loglik",
+            },
+        )
+        cases[f"core_d8_n20000_M10_t4_{tag}_loglik"] = (
+            case_core_fit,
+            {
+                "d": 8,
+                "n": 20000,
+                "threads": 4,
+                "M": 10,
+                "families": fams,
+                "criterion": "loglik",
+            },
+        )
 
-    # Mixed-family and sink4 edge state.
+    # Mixed-family and sink4 edge state (equicorrelated data, all trees dependent).
+    for d, n in [(8, 5000), (4, 100000)]:
+        for fams, tag in [("atoms8", "atoms8"), ("sink4", "sink4"), ("atoms8+sink4", "mixed")]:
+            cases[f"mixed_fixed_d{d}_n{n}_t4_{tag}_loglik"] = (
+                case_mixed,
+                {
+                    "d": d,
+                    "n": n,
+                    "threads": 4,
+                    "families": fams,
+                    "mode": "fixed",
+                    "criterion": "loglik",
+                    "data_kind": "equicorr",
+                },
+            )
     for fams, tag in [("atoms8", "atoms8"), ("sink4", "sink4"), ("atoms8+sink4", "mixed")]:
-        cases[f"mixed_fixed_d6_n2000_t4_{tag}"] = (
+        cases[f"mixed_search_d8_n2000_M20_t4_{tag}_loglik"] = (
             case_mixed,
-            {"d": 6, "n": 2000, "threads": 4, "families": fams, "mode": "fixed"},
+            {
+                "d": 8,
+                "n": 2000,
+                "threads": 4,
+                "M": 20,
+                "families": fams,
+                "mode": "search",
+                "criterion": "loglik",
+                "data_kind": "equicorr",
+            },
         )
-    for fams, tag in [("atoms8", "atoms8"), ("sink4", "sink4"), ("atoms8+sink4", "mixed")]:
-        cases[f"mixed_search_d5_n1000_M4_t4_{tag}"] = (
-            case_mixed,
-            {"d": 5, "n": 1000, "threads": 4, "M": 4, "families": fams, "mode": "search"},
-        )
+    cases["mixed_search_d8_n2000_M20_t4_aic_mixed"] = (
+        case_mixed,
+        {
+            "d": 8,
+            "n": 2000,
+            "threads": 4,
+            "M": 20,
+            "families": "atoms8+sink4",
+            "mode": "search",
+            "criterion": "aic",
+            "data_kind": "equicorr",
+        },
+    )
 
     cases["python_d20_n100000_M100"] = (
         case_python,
