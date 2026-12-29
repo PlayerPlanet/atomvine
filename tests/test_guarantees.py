@@ -304,6 +304,62 @@ def test_rank_correction_removes_marginal_variance():
     assert psi[:, marg].var(axis=0).max() < 0.05 * f[:, marg].var(axis=0).min()
 
 
+def test_rank_corrected_scores_subset_and_covariance_consistency():
+    u = gauss(600, 0.5, 18)
+    u[20:25, 0] = u[20, 0]  # ties exercise the stable ordering / equal-x suffix sums
+    u[40:44, 1] = u[40, 1]
+    f, psi = inf.rank_corrected_scores(u)
+    cols = np.array([1, 5, 9, 17, 33, 40, 44, 51])
+    fs, psis = inf.rank_corrected_scores(u, cols)
+    np.testing.assert_array_equal(fs, f[:, cols])
+    np.testing.assert_allclose(psis, psi[:, cols], rtol=1e-12, atol=1e-11)
+
+    b = av.Bicop.from_data(u)
+    psi_c = psi - psi.mean(axis=0)
+    _, _, cov = inf.model_moments(b.parameters)
+    H = cov + np.diag(2.0 * b._state.ridge)
+    Hi = np.linalg.inv(H)
+    V = Hi @ (psi_c.T @ psi_c / b._state.n) @ Hi / b._state.n
+    V = 0.5 * (V + V.T)
+    np.testing.assert_allclose(b.covariance(margins="ranks"), V, rtol=1e-11, atol=1e-12)
+
+    # The symmetry statistic uses the same rank-corrected scores restricted to its columns.
+    L = inf._symmetry_rows("exchangeability", 4)
+    cols_s = np.flatnonzero(np.any(L != 0, axis=0))
+    f_s, psi_s = inf.rank_corrected_scores(u, cols_s)
+    X = psi_s @ L[:, cols_s].T
+    expected = inf._quadratic_form(L[:, cols_s] @ f_s.mean(axis=0), X.T @ X / len(u) / len(u))
+    got = inf._symmetry_statistic(u, L)
+    assert got[0] == pytest.approx(expected[0], rel=1e-12, abs=1e-12)
+    assert got[1] == expected[1]
+
+
+def test_fit_data_retention_options():
+    rng = np.random.default_rng(19)
+    z = rng.standard_normal((400, 2))
+    z[:, 1] = 0.5 * z[:, 0] + 0.8 * z[:, 1]
+    u = av.to_pseudo_obs(z)
+    b = av.Bicop.from_data(u)
+    assert b._state.data is u  # already C-contiguous float64: no duplicate copy
+    assert b.covariance().shape == (52, 52)
+    b.drop_fit_data()
+    assert b._state.data is None
+    with pytest.raises(ValueError, match="data"):
+        b.covariance()
+    with pytest.raises(ValueError, match="data"):
+        b.test_exchangeability()
+    with pytest.raises(ValueError, match="data"):
+        b.mi_lower_bound()
+    assert b.fit_diagnostics().n == len(u)  # diagnostics still work without fit data
+
+    b2 = av.Bicop.from_data(u, keep_data=False)
+    assert b2._state is not None and b2._state.data is None
+    assert b2.fit_diagnostics().n == len(u)
+    b2.refine(max_iter=1)
+    with pytest.raises(ValueError, match="data"):
+        b2.standard_errors()
+
+
 def test_wald_api(clayton_fit):
     u, b = clayton_fit
     V = b.covariance()

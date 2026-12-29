@@ -17,6 +17,11 @@ from ._util import as_unit_array
 #: Number of natural parameters of an ATOMS8 pair copula.
 NPARS = 52
 
+#: Rows per chunk when evaluating only the data gradient of ``logpdf_grad``. The C++ binding
+#: always allocates the ``n x 52`` parameter gradient; chunking bounds that temporary to
+#: ``chunk * 52`` doubles instead of ``n * 52``.
+_LOGPDF_GRAD_CHUNK = 8192
+
 
 def _method(method: str) -> bool:
     """True for the exact (quadrature) path, False for tables."""
@@ -28,9 +33,14 @@ def _method(method: str) -> bool:
 @dataclass
 class _FitState:
     """What a fit keeps for inference: the data, the controls and the fit's sufficient
-    statistic (copied out of the C++ FitInfo)."""
+    statistic (copied out of the C++ FitInfo).
 
-    data: np.ndarray
+    ``data`` is the validated contiguous float64 array (shared with the input when it was
+    already in that form, unless ``keep_data=False``); it may be ``None`` when fit data were
+    not kept or were dropped with :meth:`Bicop.drop_fit_data`.
+    """
+
+    data: np.ndarray | None
     controls: FitControlsBicop
     n: int
     mhat: np.ndarray
@@ -82,14 +92,38 @@ class Bicop:
 
     # ---- construction ----------------------------------------------------------------
     @classmethod
-    def from_data(cls, data: np.ndarray, controls: FitControlsBicop | None = None) -> Bicop:
-        """Fit to an ``n x 2`` array of pseudo-observations in ``[0, 1]``."""
+    def from_data(
+        cls,
+        data: np.ndarray,
+        controls: FitControlsBicop | None = None,
+        *,
+        keep_data: bool = True,
+    ) -> Bicop:
+        """Fit to an ``n x 2`` array of pseudo-observations in ``[0, 1]``.
+
+        ``keep_data=False`` does not retain the fitting data for the inference helpers that
+        need it (:meth:`covariance`, symmetry tests, cross-fitted :meth:`mi_lower_bound`);
+        calling them then raises a clear ``ValueError``.
+        """
         b = cls()
-        b.fit(data, controls)
+        b.fit(data, controls, keep_data=keep_data)
         return b
 
-    def fit(self, data: np.ndarray, controls: FitControlsBicop | None = None) -> None:
-        """Fit in place to an ``n x 2`` array of pseudo-observations."""
+    def fit(
+        self,
+        data: np.ndarray,
+        controls: FitControlsBicop | None = None,
+        *,
+        keep_data: bool = True,
+    ) -> None:
+        """Fit in place to an ``n x 2`` array of pseudo-observations.
+
+        With ``keep_data=True`` (default) the validated data array is kept for the inference
+        helpers and is shared with the caller's array when it is already a C-contiguous
+        float64 array; callers that mutate that array after fitting should pass a copy or
+        use ``keep_data=False``. ``keep_data=False`` frees that memory; :meth:`fit_diagnostics`
+        and :meth:`refine` still work, while data-dependent inference methods raise.
+        """
         u = as_unit_array(data, 2)
         if u.shape[0] < 2:
             raise ValueError("need at least 2 observations")
@@ -97,7 +131,7 @@ class Bicop:
         self._c = _core.PairCopula.fit(u, controls._to_core())
         info = self._c.fit_info
         self._state = _FitState(
-            data=np.array(u, copy=True),
+            data=u if keep_data else None,
             controls=controls,
             n=int(info.n),
             mhat=np.asarray(info.mhat),
@@ -107,6 +141,15 @@ class Bicop:
             iterations=int(self._c.iterations),
             edf=float(self._c.edf),
         )
+
+    def drop_fit_data(self) -> None:
+        """Release the fitting data kept for inference, without changing the fitted copula.
+
+        Afterwards the methods that need per-observation fitting data raise ``ValueError``;
+        :meth:`fit_diagnostics`, :meth:`refine` and all evaluation/simulation methods keep
+        working.
+        """
+        self._fitted().data = None
 
     # ---- properties --------------------------------------------------------------------
     @property
@@ -241,15 +284,35 @@ class Bicop:
         """:meth:`hfunc2` by quadrature with its gradient; see :meth:`hfunc1_grad`."""
         return self._c.hfunc2_grad(as_unit_array(u, 2))
 
-    def logpdf_grad(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def logpdf_grad(
+        self, u: np.ndarray, *, wrt_theta: bool = True
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray]:
         """:meth:`logpdf` with its gradient ``(logpdf, grad_u, grad_theta)``, shaped as in
         :meth:`hfunc1_grad`.
 
         ``grad_theta`` differentiates ``theta . f(u) - A(theta)``, with ``A`` the model's
         log-partition (equal to :attr:`log_normalizer` for a fitted copula), so its mean over
         the fitting data is the gradient of the mean log-likelihood.
+
+        With ``wrt_theta=False`` returns only ``(logpdf, grad_u)`` and skips the large
+        ``n x 52`` parameter-gradient output, evaluating in chunks to bound the temporary
+        allocation (the interface matches :meth:`Vinecop.logpdf_grad`).
         """
-        return self._c.logpdf_grad(as_unit_array(u, 2))
+        u = as_unit_array(u, 2)
+        if wrt_theta:
+            return self._c.logpdf_grad(u)
+        n = u.shape[0]
+        lp = np.empty(n, dtype=np.float64)
+        gu = np.empty((n, 2), dtype=np.float64)
+        for start in range(0, n, _LOGPDF_GRAD_CHUNK):
+            stop = min(start + _LOGPDF_GRAD_CHUNK, n)
+            # Row slices of the C-contiguous array are contiguous views; each call's
+            # discarded n x 52 parameter gradient is bounded by the chunk size.
+            lpc, guc, gtc = self._c.logpdf_grad(u[start:stop])
+            lp[start:stop] = lpc
+            gu[start:stop] = guc
+            del gtc
+        return lp, gu
 
     def hinv1(self, u: np.ndarray, num_threads: int = 1) -> np.ndarray:
         """Inverse of :meth:`hfunc1` in the second argument (``num_threads``: 0 = all)."""
@@ -291,6 +354,15 @@ class Bicop:
                 "(copulas built from parameters, transformed or loaded carry no fit data)"
             )
         return self._state
+
+    def _fit_data(self) -> np.ndarray:
+        st = self._fitted()
+        if st.data is None:
+            raise ValueError(
+                "the fitting data were not kept (fit with keep_data=False or "
+                "drop_fit_data() was called); refit to use data-dependent inference"
+            )
+        return st.data
 
     def fit_diagnostics(self) -> FitDiagnostics:
         """Convergence certificate of the fit.
@@ -391,13 +463,14 @@ class Bicop:
         if estimator == "hessian":
             J = cov
         elif estimator == "sandwich":
+            data = self._fit_data()
             if margins == "ranks":
-                _, psi = _inf.rank_corrected_scores(st.data)
+                psi = _inf._rank_corrected_psi(data)
             elif margins == "known":
-                psi = _core.features(st.data)
+                psi = _core.features(data)
             else:
                 raise ValueError(f"margins must be 'ranks' or 'known', got {margins!r}")
-            psi = psi - psi.mean(axis=0)
+            psi -= psi.mean(axis=0)
             J = psi.T @ psi / st.n
         else:
             raise ValueError(f"estimator must be 'sandwich' or 'hessian', got {estimator!r}")
@@ -453,16 +526,14 @@ class Bicop:
         terms, equal weights for the atoms that swap) with a parametric-bootstrap p-value from
         the symmetry-constrained fit. See :func:`atomvine.symmetry_test` for the arguments.
         """
-        st = self._fitted()
-        return _inf.symmetry_test(st.data, "exchangeability", max_degree, n_boot, seed)
+        return _inf.symmetry_test(self._fit_data(), "exchangeability", max_degree, n_boot, seed)
 
     def test_radial_symmetry(
         self, max_degree: int = 4, n_boot: int = 199, seed: int | None = 0
     ) -> TestResult:
         """Test ``c(u, v) = c(1 - u, 1 - v)`` on the fitting data (odd-degree dependence terms
         vanish, opposite atoms equal); see :meth:`test_exchangeability`."""
-        st = self._fitted()
-        return _inf.symmetry_test(st.data, "radial", max_degree, n_boot, seed)
+        return _inf.symmetry_test(self._fit_data(), "radial", max_degree, n_boot, seed)
 
     # ---- symmetries of the square ---------------------------------------------------------
     def _transformed(self, ops: tuple[str, ...]) -> Bicop:
@@ -543,6 +614,7 @@ class Bicop:
             method = "holdout"
         else:
             st = self._fitted()
+            data = self._fit_data()
             if folds < 2:
                 raise ValueError("folds must be at least 2")
             fold = np.random.default_rng(seed).permutation(st.n) % folds
@@ -550,8 +622,8 @@ class Bicop:
                 raise ValueError("too few observations for this many folds")
             groups = []
             for k in range(folds):
-                bk = Bicop.from_data(st.data[fold != k], st.controls)
-                groups.append(bk._dv_terms(st.data[fold == k]))
+                bk = Bicop.from_data(data[fold != k], st.controls)
+                groups.append(bk._dv_terms(data[fold == k]))
             method = "crossfit"
         n = sum(len(g) for g in groups)
         est = float(sum(g.sum() for g in groups) / n)

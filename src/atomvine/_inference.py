@@ -329,6 +329,72 @@ def apply_chain(theta: np.ndarray, op_chain: tuple[str, ...]) -> np.ndarray:
 # ----------------------------------------------------------------------------- covariance
 
 
+#: Columns processed together in the rank correction; bounds the chunk temporaries to
+#: ``O(n * _RANK_COLS_CHUNK)`` instead of several full ``n x 52`` arrays.
+_RANK_COLS_CHUNK = 5
+
+
+def _features_grad_subset(
+    u: np.ndarray, cols: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``_core.features_grad(u)``, optionally restricted to ``cols``.
+
+    The C++ binding always returns the three full ``n x 52`` arrays. When only a subset
+    of columns is needed, copy one subset at a time and drop each full array immediately,
+    so the full arrays and their subsets do not coexist longer than one copy.
+    """
+    f_full, du_full, dv_full = _core.features_grad(np.ascontiguousarray(u, dtype=float))
+    if cols is None:
+        return f_full, du_full, dv_full
+    if not isinstance(cols, slice):
+        cols = np.asarray(cols, dtype=np.intp)
+    f = np.ascontiguousarray(f_full[:, cols])
+    del f_full
+    du = np.ascontiguousarray(du_full[:, cols])
+    del du_full
+    dv = np.ascontiguousarray(dv_full[:, cols])
+    del dv_full
+    return f, du, dv
+
+
+def _rank_correction_direction(psi: np.ndarray, x: np.ndarray, d: np.ndarray, n: int) -> None:
+    """Add one marginal rank correction (``W1`` or ``W2``) to ``psi`` in place."""
+    order = np.argsort(x, kind="stable")
+    # suffix sums over observations with x_k >= x_i (ties: all tied ones count)
+    xs = x[order]
+    first = np.searchsorted(xs, xs, side="left")
+    m = psi.shape[1]
+    for start in range(0, m, _RANK_COLS_CHUNK):
+        sl = slice(start, min(start + _RANK_COLS_CHUNK, m))
+        # A compact contiguous column block keeps sorting and reductions fast; working
+        # directly on the strided column view of the full array is ~3x slower.
+        dc = np.ascontiguousarray(d[:, sl])
+        mean = (dc * x[:, None]).sum(axis=0) / n
+        cs = np.cumsum(dc[order][::-1], axis=0)[::-1] / n
+        tail = np.empty_like(cs)
+        tail[order] = cs[first]
+        psi[:, sl] += tail - mean
+
+
+def _rank_correct_core(psi: np.ndarray, u: np.ndarray, du: np.ndarray, dv: np.ndarray) -> None:
+    n = u.shape[0]
+    _rank_correction_direction(psi, u[:, 0], du, n)
+    del du
+    _rank_correction_direction(psi, u[:, 1], dv, n)
+
+
+def _rank_corrected_psi(
+    u: np.ndarray, cols: np.ndarray | None = None, *, return_f_mean: bool = False
+) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
+    """Rank-corrected scores only, reusing the feature buffer in place (private helper)."""
+    f, du, dv = _features_grad_subset(u, cols)
+    f_mean = f.mean(axis=0) if return_f_mean else None
+    _rank_correct_core(f, u, du, dv)
+    if return_f_mean:
+        return f, f_mean
+    return f
+
+
 def rank_corrected_scores(
     u: np.ndarray, cols: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -340,39 +406,38 @@ def rank_corrected_scores(
 
     estimated by its empirical version (likewise ``W2`` in ``v``). ``cols`` restricts the
     output to those features."""
-    f, du, dv = _core.features_grad(np.ascontiguousarray(u, dtype=float))
-    if cols is not None:
-        f, du, dv = f[:, cols], du[:, cols], dv[:, cols]
-    n = u.shape[0]
+    f, du, dv = _features_grad_subset(u, cols)
     psi = f.copy()
-    for col, d in ((0, du), (1, dv)):
-        x = u[:, col]
-        order = np.argsort(x, kind="stable")
-        # suffix sums over observations with x_k >= x_i (ties: all tied ones count)
-        cs = np.cumsum(d[order][::-1], axis=0)[::-1] / n
-        xs = x[order]
-        first = np.searchsorted(xs, xs, side="left")
-        tail = np.empty_like(d)
-        tail[order] = cs[first]
-        psi += tail - (d * x[:, None]).sum(axis=0) / n
+    _rank_correct_core(psi, u, du, dv)
     return f, psi
 
 
 # ----------------------------------------------------------------------------- independence
 
 
-def _hermite_cols(u: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _hermite_cols(
+    u: np.ndarray, *, return_mean: bool = False
+) -> (
+    tuple[np.ndarray, np.ndarray, np.ndarray]
+    | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+):
     """Clamped orthonormal Hermite values He_1..He_7 of both columns and the (j, k) index list
-    of the 28 product features with j, k >= 1, j + k <= 8."""
+    of the 28 product features with j, k >= 1, j + k <= 8.
+
+    With ``return_mean=True`` also returns the mean of all 52 features before the full
+    feature array is released, so callers needing both do not compute the features twice.
+    """
     f = _core.features(np.ascontiguousarray(u, dtype=float))
     g = grid()
-    a = np.column_stack(
-        [f[:, int(np.flatnonzero((g.ij == j) & (g.ik == 0))[0])] for j in range(1, 8)]
-    )
-    b = np.column_stack(
-        [f[:, int(np.flatnonzero((g.ij == 0) & (g.ik == k))[0])] for k in range(1, 8)]
-    )
+    idx_a = [int(np.flatnonzero((g.ij == j) & (g.ik == 0))[0]) for j in range(1, 8)]
+    idx_b = [int(np.flatnonzero((g.ij == 0) & (g.ik == k))[0]) for k in range(1, 8)]
+    a = np.ascontiguousarray(f[:, idx_a])
+    b = np.ascontiguousarray(f[:, idx_b])
+    mhat = f.mean(axis=0) if return_mean else None
+    del f
     pairs = [(j, k) for j in range(1, 8) for k in range(1, 8) if j + k <= 8]
+    if return_mean:
+        return a, b, np.array(pairs), mhat
     return a, b, np.array(pairs)
 
 
@@ -452,7 +517,7 @@ def independence_test(
         raise ValueError("max_degree must be between 2 and 8")
     if n_permutations < 0:
         raise ValueError("n_permutations must be non-negative")
-    a, b, pairs = _hermite_cols(u)
+    a, b, pairs, mhat = _hermite_cols(u, return_mean=True)
     pairs = pairs[pairs.sum(axis=1) <= max_degree]
     stat, df = score_statistic(a, b, pairs)
     if n_permutations and df:
@@ -468,7 +533,21 @@ def independence_test(
     else:
         p = chi2_sf(stat, df) if df else 1.0
         method = f"score test of independence, degree <= {max_degree}, chi-square"
-    return IndependenceTest(stat, df, p, method, loglik_gain=one_step_gain(u), n=n)
+    gain = _one_step_gain_from_mhat(n, mhat)
+    return IndependenceTest(stat, df, p, method, loglik_gain=gain, n=n)
+
+
+def _one_step_gain_from_mhat(
+    n: int,
+    mhat: np.ndarray,
+    penalty: float = 3.0,
+    penalty_power: float = 3.0,
+    marginal_penalty: float = 1.0,
+) -> float:
+    _, m0, s0 = _independence_moments()
+    r = ridge_vector(n, penalty, penalty_power, marginal_penalty)
+    d = mhat - m0
+    return float(0.5 * n * d @ np.linalg.solve(s0 + np.diag(2 * r), d))
 
 
 def one_step_gain(
@@ -479,10 +558,7 @@ def one_step_gain(
     covariance at independence."""
     n = u.shape[0]
     mhat = _core.features(np.ascontiguousarray(u)).mean(axis=0)
-    _, m0, s0 = _independence_moments()
-    r = ridge_vector(n, penalty, penalty_power, marginal_penalty)
-    d = mhat - m0
-    return float(0.5 * n * d @ np.linalg.solve(s0 + np.diag(2 * r), d))
+    return _one_step_gain_from_mhat(n, mhat, penalty, penalty_power, marginal_penalty)
 
 
 @lru_cache(maxsize=1)
@@ -490,7 +566,7 @@ def _independence_moments() -> tuple[float, np.ndarray, np.ndarray]:
     return model_moments(np.zeros(PF))
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=1)
 def exact_log_partition_grid(nodes: int = 160) -> tuple[np.ndarray, np.ndarray]:
     """Features and weights of a quadrature that integrates the clamped features over the
     uniform measure on the unit square to near machine precision: Gauss-Legendre in the normal
@@ -541,9 +617,9 @@ def _symmetry_statistic(u: np.ndarray, L: np.ndarray) -> tuple[float, int]:
     rank-corrected scores ``L psi_i``."""
     n = u.shape[0]
     cols = np.flatnonzero(np.any(L != 0, axis=0))
-    f, psi = rank_corrected_scores(u, cols)
+    psi, f_mean = _rank_corrected_psi(u, cols, return_f_mean=True)
     X = psi @ L[:, cols].T
-    return _quadratic_form(L[:, cols] @ f.mean(axis=0), X.T @ X / n / n)
+    return _quadratic_form(L[:, cols] @ f_mean, X.T @ X / n / n)
 
 
 def symmetry_test(

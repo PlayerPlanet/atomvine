@@ -27,7 +27,7 @@ def copula_logpdf_grad_u(
         raise ValueError("num_threads must be non-negative")
     u = np.ascontiguousarray(u, dtype=np.float64)
     if isinstance(model, Bicop):
-        lp, gu, _ = model.logpdf_grad(u)
+        lp, gu = model.logpdf_grad(u, wrt_theta=False)
         return np.asarray(lp, dtype=np.float64), np.asarray(gu, dtype=np.float64)
     if isinstance(model, Vinecop):
         lp, gu = model.logpdf_grad(u, num_threads=int(num_threads), method=method, wrt_theta=False)

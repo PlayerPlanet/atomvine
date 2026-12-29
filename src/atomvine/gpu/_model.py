@@ -13,11 +13,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-try:  # SciPy is a test/benchmark dependency, not a runtime requirement.
-    from scipy.special import erfc as _erfc
-except ImportError:  # pragma: no cover - exercised only on minimal installs.
-    _erfc = None
-
 # ATOMS8 dimensions.  The names match the C++ model closely enough to make
 # cross-checking the two implementations straightforward.
 DEG = 8  # maximum total Hermite degree
@@ -37,10 +32,14 @@ SQRT2 = math.sqrt(2.0)
 SQRT2PI = math.sqrt(2.0 * math.pi)
 
 
+# SciPy is a test-only dependency: keep atomvine.gpu importable with the NumPy-only
+# standard library path.  The model construction only evaluates erfc a few hundred times,
+# so libm's math.erfc (vectorised) is plenty fast and avoids importing scipy.special (~34 MB).
+_erfc_vec = np.vectorize(math.erfc, otypes=[np.float64])
+
+
 def _erfc_array(z: np.ndarray) -> np.ndarray:
-    if _erfc is not None:
-        return _erfc(z)
-    return np.vectorize(math.erfc, otypes=[np.float64])(z)
+    return _erfc_vec(z)
 
 
 def norm_cdf(z: np.ndarray | float) -> np.ndarray:

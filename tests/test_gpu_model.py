@@ -1,6 +1,8 @@
 """Pure-NumPy checks for the GPU model constants (no PyTorch needed)."""
 
 import math
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -64,6 +66,17 @@ def test_default_model_is_cached_and_read_only():
     assert a is b
     with pytest.raises(ValueError):
         a.Phi[0, 0] = 1.0
+
+
+def test_gpu_import_does_not_load_scipy_special():
+    code = (
+        "import sys\n"
+        "import atomvine.gpu\n"
+        "assert 'scipy.special' not in sys.modules, 'scipy.special imported eagerly'\n"
+        "assert 'scipy' not in sys.modules, 'scipy imported eagerly'\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
 
 
 def test_pair_fit_options_validate():

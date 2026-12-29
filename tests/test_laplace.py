@@ -129,6 +129,23 @@ def test_laplace_posterior_api(fitted):
         post.band(lambda b: 0.0, level=1.5)
 
 
+def test_logpdf_bands_blocking_matches_direct_quantiles(fitted, monkeypatch):
+    post = fitted.laplace()
+    u = np.random.default_rng(21).random((37, 2))
+    draws = post.sample(15, seeds=[8])
+    values = np.empty((len(draws), len(u)))
+    for k, theta in enumerate(draws):
+        values[k] = av.Bicop(theta).logpdf(u)
+    q = [(1.0 - 0.9) / 2.0, 1.0 - (1.0 - 0.9) / 2.0]
+    lo_ref, hi_ref = np.quantile(values.copy(), q, axis=0)
+
+    # Force several point blocks (target 10 rows per block) to exercise the blocked path.
+    monkeypatch.setattr("atomvine._laplace._BAND_BLOCK_BYTES", 15 * 8 * 10)
+    lo, hi = post.logpdf_bands(u, level=0.9, n_draws=15, seeds=[8])
+    np.testing.assert_allclose(lo, lo_ref, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(hi, hi_ref, rtol=0, atol=1e-14)
+
+
 def test_laplace_serialisation_roundtrip(fitted):
     d = fitted.to_dict()
     assert "hessian" in d and d["nobs"] == fitted.nobs

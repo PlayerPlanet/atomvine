@@ -19,6 +19,11 @@ from ._util import as_unit_array
 
 __all__ = ["LaplacePosterior"]
 
+#: Target size of the draw-by-points value block in :meth:`LaplacePosterior.logpdf_bands`.
+#: Rows of ``u`` are processed in blocks so peak memory stays bounded independently of the
+#: number of points.
+_BAND_BLOCK_BYTES = 4 * 1024 * 1024
+
 
 class LaplacePosterior:
     """Gaussian Laplace approximation of a fitted ATOMS8 pair copula's posterior.
@@ -125,7 +130,7 @@ class LaplacePosterior:
         draws = self.sample(n_draws, seeds)
         values = np.asarray([statistic(Bicop(theta)) for theta in draws], dtype=np.float64)
         q = [(1.0 - level) / 2.0, 1.0 - (1.0 - level) / 2.0]
-        lo, hi = np.quantile(values, q, axis=0)
+        lo, hi = np.quantile(values, q, axis=0, overwrite_input=True)
         return lo, hi
 
     def logpdf_bands(
@@ -142,11 +147,27 @@ class LaplacePosterior:
         if not 0.0 < level < 1.0:
             raise ValueError("level must lie strictly between 0 and 1")
         draws = self.sample(n_draws, seeds)
-        values = np.empty((len(draws), len(u)), dtype=np.float64)
-        for k, theta in enumerate(draws):
-            values[k] = Bicop(theta).logpdf(u)
+        bicops = [Bicop(theta) for theta in draws]
+        del draws
+        n_points = len(u)
         q = [(1.0 - level) / 2.0, 1.0 - (1.0 - level) / 2.0]
-        lo, hi = np.quantile(values, q, axis=0)
+        lo = np.empty(n_points, dtype=np.float64)
+        hi = np.empty(n_points, dtype=np.float64)
+        block = max(1, _BAND_BLOCK_BYTES // (max(1, n_draws) * 8))
+        if n_points:
+            # One reusable block buffer: allocating a fresh matrix per block would keep two
+            # blocks live during the assignment and grow the process heap high-water mark.
+            values = np.empty((n_draws, min(block, n_points)), dtype=np.float64)
+            for start in range(0, n_points, block):
+                stop = min(start + block, n_points)
+                width = stop - start
+                ub = u[start:stop]
+                vb = values if width == values.shape[1] else values[:, :width]
+                for k, bicop in enumerate(bicops):
+                    vb[k] = bicop.logpdf(ub)
+                lo_b, hi_b = np.quantile(vb, q, axis=0, overwrite_input=True)
+                lo[start:stop] = lo_b
+                hi[start:stop] = hi_b
         return lo, hi
 
     def __repr__(self) -> str:

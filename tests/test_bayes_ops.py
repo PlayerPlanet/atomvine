@@ -40,6 +40,29 @@ def test_integration_modules_do_not_import_optional_dependencies():
     assert out.returncode == 0, out.stderr
 
 
+def test_bicop_logpdf_grad_u_only_matches_full(monkeypatch):
+    rng = np.random.default_rng(7)
+    z = rng.standard_normal((300, 2))
+    z[:, 1] = 0.6 * z[:, 0] + 0.8 * z[:, 1]
+    b = av.Bicop.from_data(av.to_pseudo_obs(z))
+    x = np.ascontiguousarray(np.clip(rng.random((257, 2)), 0.001, 0.999))
+    lp_full, gu_full, gt_full = b.logpdf_grad(x)
+    assert gt_full.shape == (len(x), 52)
+
+    # Force several chunks to exercise the chunked data-gradient path.
+    monkeypatch.setattr("atomvine._bicop._LOGPDF_GRAD_CHUNK", 61)
+    lp, gu = b.logpdf_grad(x, wrt_theta=False)
+    assert lp.shape == (len(x),) and gu.shape == (len(x), 2)
+    np.testing.assert_array_equal(lp, lp_full)
+    np.testing.assert_array_equal(gu, gu_full)
+
+    from atomvine._autodiff import copula_logpdf_grad_u
+
+    lp_ad, gu_ad = copula_logpdf_grad_u(b, x)
+    np.testing.assert_array_equal(lp_ad, lp_full)
+    np.testing.assert_array_equal(gu_ad, gu_full)
+
+
 def test_pymc_op_logp_grad_and_missing_import_behaviour(small_vine):
     pytest.importorskip("pymc")
     pytensor = pytest.importorskip("pytensor")
