@@ -13,6 +13,10 @@ Contents
     A grid minimum-information pair copula (sink4), fitted by penalised Sinkhorn-Newton.
 :class:`FitControlsSink4`
     Its fit options.
+
+sink4 edges in vines are enabled with ``atomvine.FitControlsVinecop(family_set=("sink4",))``
+or ``family_set=("atoms8", "sink4")`` (per-edge choice by ``selection_criterion``); vine edges
+of that family are returned by ``Vinecop.get_pair_copula`` as :class:`Sink4Bicop`.
 """
 
 from __future__ import annotations

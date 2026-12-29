@@ -45,6 +45,11 @@ struct FitSettings {
     double q = 4.0;         // penalty power (ignored when automatic)
     bool atoms = true;      // false pins the tail-atom weights at zero
     int num_threads = 1;    // worker threads (std::thread); 0 = all hardware threads
+    /// Rank-transform each column before binning (the default; see the input contract above).
+    /// false bins the data as given. That is only correct for data whose margins are exactly
+    /// uniform on the grid; it exists to measure the effect of the rank step
+    /// (benchmarks/sink4_rank_step.py) and is not exposed in the Python API.
+    bool rank = true;
 };
 
 struct State;  // fitted tables, defined in sink4.cpp
@@ -53,7 +58,7 @@ struct State;  // fitted tables, defined in sink4.cpp
 /// threads at once.
 class Copula {
    public:
-    /// The independence copula.
+    /// The independence copula (shares one immutable state, so it is cheap to construct).
     Copula();
 
     /// Fit to n pairs (u[i], v[i]) (their ranks, see above).

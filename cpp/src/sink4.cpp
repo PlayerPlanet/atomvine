@@ -1167,7 +1167,10 @@ struct State {
         const double c0 = (1 - s) * cm[i * MP + j] + s * cm[(i + 1) * MP + j];
         const double d0 = (1 - s) * d[i * MP + j] + s * d[(i + 1) * MP + j];
         const double d1 = (1 - s) * d[i * MP + j + 1] + s * d[(i + 1) * MP + j + 1];
-        return c0 + g.w[j] * (d0 * t + (d1 - d0) * t * t / 2);
+        // Clamped to [0, 1]: rounding can leave the row total a few ulp off 1, and vine
+        // recursions feed h-values back in as arguments (NaN passes through).
+        const double hv = c0 + g.w[j] * (d0 * t + (d1 - d0) * t * t / 2);
+        return std::min(std::max(hv, 0.0), 1.0);
     }
 
     // y with h(k, x, y) = q: binary search on the interpolated cumulative row, then the root of
@@ -1279,7 +1282,10 @@ std::shared_ptr<const State> from_sinkhorn(const std::vector<double>& phi) {
 
 }  // namespace
 
-Copula::Copula() : s_(from_sinkhorn(std::vector<double>(NPHI, 0.0))) {}
+Copula::Copula() {
+    static const std::shared_ptr<const State> independence = from_sinkhorn(std::vector<double>(NPHI, 0.0));
+    s_ = independence;
+}
 
 Copula Copula::fit(const double* u, const double* v, std::size_t n, const FitSettings& settings) {
     if (n < 2) throw std::invalid_argument("sink4: need at least 2 observations");
@@ -1291,8 +1297,13 @@ Copula Copula::fit(const double* u, const double* v, std::size_t n, const FitSet
         throw std::invalid_argument("sink4: lam and q must be finite and non-negative");
     const int threads = resolve_threads(settings.num_threads);
     std::vector<double> pu(n), pv(n);
-    pseudo_obs(u, n, pu.data());
-    pseudo_obs(v, n, pv.data());
+    if (settings.rank) {
+        pseudo_obs(u, n, pu.data());
+        pseudo_obs(v, n, pv.data());
+    } else {
+        std::copy(u, u + n, pu.begin());
+        std::copy(v, v + n, pv.begin());
+    }
     std::vector<std::int64_t> N(MM);
     binned_counts(basis().g, pu.data(), pv.data(), n, N.data());
     if (!settings.automatic) {
