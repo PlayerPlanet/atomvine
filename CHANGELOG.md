@@ -138,6 +138,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `benchmarks/results/sampling_gpu.{jsonl,md}`. Design notes and measured numbers are in
   `docs/design/fast-sampling.md`.
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
+- Experimental ATOMS-HS pair copula (`atomvine.experimental.AtomsHSBicop`,
+  `FitControlsAtomsHS`) — pair-copula-only research preview of the mixed Hermite +
+  localised cubic-spline grid minimum-information family in
+  `docs/research/next-exponential-family.md`: parity-adapted orthonormal mixed basis,
+  double-centred Clayton/Gumbel tail atoms, Sinkhorn-uniform margins, convex Sinkhorn-Newton
+  dual fit with six-candidate AIC path and EDF diagnostics, closed-form bilinear
+  pdf/cdf/h/h-inverses, exact D4 transforms (`rotated`/`reflected`/`transposed`) and
+  `to_dict`/`from_dict`; grid/basis/atom dictionary configurable (`M/Z/q/d_herm/n_knots/atoms`).
+  Includes `tests/test_atoms_hs.py`, `benchmarks/atoms_hs_pair.py`, results in
+  `benchmarks/results/atoms_hs_pair*` and implementation/benchmark notes in
+  `docs/research/atoms-hs-implementation.md`. Not yet integrated into vine selection.
 - sink4 edges in vines (experimental): `FitControlsVinecop(family_set=...)` chooses each edge's
   family from ATOMS8 only (the default, unchanged), sink4 only, or both by `selection_criterion`
   (AIC/BIC on each fit's effective degrees of freedom, or log-likelihood); independence is still

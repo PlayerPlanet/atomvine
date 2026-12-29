@@ -7,11 +7,13 @@
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
+#include <atomvine/atomshs.hpp>
 #include <atomvine/kernels.hpp>
 #include <atomvine/pair.hpp>
 #include <atomvine/sink4.hpp>
 #include <atomvine/vine.hpp>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <tuple>
@@ -458,6 +460,141 @@ NB_MODULE(_core, m) {
         .def_prop_ro("nobs", &sink4::Copula::nobs)
         .def_prop_ro("iterations", &sink4::Copula::iterations)
         .def_prop_ro("sinkhorn_sweeps", &sink4::Copula::sinkhorn_sweeps);
+
+    // ---- ATOMS-HS (experimental; Python API in atomvine/experimental) ----
+    using atomshs::Config;
+    using atomshs::Copula;
+    using atomshs::FitSettings;
+    nb::class_<Config>(m, "AtomsHSConfig")
+        .def(nb::init<>())
+        .def_rw("M", &Config::M)
+        .def_rw("zmax", &Config::zmax)
+        .def_rw("q", &Config::q)
+        .def_rw("d_herm", &Config::d_herm)
+        .def_rw("n_knots", &Config::n_knots)
+        .def_rw("atoms", &Config::atoms);
+
+    nb::class_<FitSettings>(m, "AtomsHSFitSettings")
+        .def(nb::init<>())
+        .def_rw("automatic", &FitSettings::automatic)
+        .def_rw("lam", &FitSettings::lam)
+        .def_rw("power", &FitSettings::power)
+        .def_rw("config", &FitSettings::config)
+        .def_rw("num_threads", &FitSettings::num_threads)
+        .def_rw("rank", &FitSettings::rank);
+
+    nb::class_<Copula>(m, "AtomsHSCopula")
+        .def(nb::init<>())
+        .def_static(
+            "fit",
+            [](const CArray2& u, const FitSettings& settings) {
+                if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+                const std::size_t n = u.shape(0);
+                check_unit(u.data(), 2 * n);
+                std::vector<double> a(n), b(n);
+                for (std::size_t i = 0; i < n; ++i) {
+                    a[i] = u.data()[2 * i];
+                    b[i] = u.data()[2 * i + 1];
+                }
+                nb::gil_scoped_release release;
+                return Copula::fit(a.data(), b.data(), n, settings);
+            },
+            nb::arg("u"), nb::arg("settings") = FitSettings{})
+        .def_static(
+            "fit_counts",
+            [](const nb::ndarray<const std::int64_t, nb::ndim<1>, nb::c_contig,
+                                 nb::device::cpu>& counts,
+               const FitSettings& settings) {
+                const int M = settings.config.M;
+                if (M < 1 || counts.shape(0) != static_cast<std::size_t>(M) * M)
+                    throw std::invalid_argument("atoms_hs: counts must be a flat M x M array");
+                std::vector<std::int64_t> c(counts.data(), counts.data() + counts.shape(0));
+                nb::gil_scoped_release release;
+                return Copula::fit_counts(c.data(), settings);
+            },
+            nb::arg("counts"), nb::arg("settings") = FitSettings{})
+        .def_static("from_parameters", &Copula::from_parameters, nb::arg("parameters"),
+                    nb::arg("config") = Config{})
+        .def_static("from_scaling", &Copula::from_scaling, nb::arg("parameters"), nb::arg("a"),
+                    nb::arg("b"), nb::arg("config") = Config{})
+        .def("pdf",
+             [](const Copula& c, const CArray2& u) {
+                 return map_pairs(u, [&](double a, double b) { return c.pdf(a, b); });
+             })
+        .def("logpdf",
+             [](const Copula& c, const CArray2& u) {
+                 return map_pairs(u, [&](double a, double b) { return c.logpdf(a, b); });
+             })
+        .def("cdf",
+             [](const Copula& c, const CArray2& u) {
+                 return map_pairs(u, [&](double a, double b) { return c.cdf(a, b); });
+             })
+        .def("hfunc1",
+             [](const Copula& c, const CArray2& u) {
+                 return map_pairs(u, [&](double a, double b) { return c.hfunc1(a, b); });
+             })
+        .def("hfunc2",
+             [](const Copula& c, const CArray2& u) {
+                 return map_pairs(u, [&](double a, double b) { return c.hfunc2(a, b); });
+             })
+        .def("hinv1",
+             [](const Copula& c, const CArray2& u) {
+                 return map_pairs(u, [&](double a, double p) { return c.hinv1(a, p); });
+             })
+        .def("hinv2",
+             [](const Copula& c, const CArray2& u) {
+                 return map_pairs(u, [&](double p, double b) { return c.hinv2(p, b); });
+             })
+        .def(
+            "eval_batch",
+            [](const Copula& c, const CArray2& u) {
+                if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
+                const std::size_t n = u.shape(0);
+                check_unit(u.data(), 2 * n);
+                std::vector<double> a(n), b(n), lp(n), h1(n), h2(n);
+                for (std::size_t i = 0; i < n; ++i) {
+                    a[i] = u.data()[2 * i];
+                    b[i] = u.data()[2 * i + 1];
+                }
+                {
+                    nb::gil_scoped_release release;
+                    c.eval_batch(a.data(), b.data(), lp.data(), h1.data(), h2.data(), n);
+                }
+                return nb::make_tuple(to_numpy(std::move(lp)), to_numpy(std::move(h1)),
+                                      to_numpy(std::move(h2)));
+            },
+            nb::arg("u"))
+        .def("reflected", &Copula::reflected, nb::arg("axis"))
+        .def("transposed", &Copula::transposed)
+        .def_prop_ro("parameters", &Copula::parameters)
+        .def_prop_ro("scaling_a", &Copula::scaling_a)
+        .def_prop_ro("scaling_b", &Copula::scaling_b)
+        .def_prop_ro("margin_error", &Copula::margin_error)
+        .def_prop_ro("fitted", &Copula::fitted)
+        .def_prop_ro("is_independence", &Copula::is_independence)
+        .def_prop_ro("npars", &Copula::npars)
+        .def_prop_ro("config", &Copula::config)
+        .def_prop_ro("lam", &Copula::lam)
+        .def_prop_ro("power", &Copula::power)
+        .def_prop_ro("edf", &Copula::edf)
+        .def_prop_ro("loglik", &Copula::loglik)
+        .def_prop_ro("objective", &Copula::objective)
+        .def_prop_ro("grad_inf", &Copula::grad_inf)
+        .def_prop_ro("nobs", &Copula::nobs)
+        .def_prop_ro("iterations", &Copula::iterations)
+        .def_prop_ro("sinkhorn_sweeps", &Copula::sinkhorn_sweeps)
+        .def_prop_ro("basis_rho", &Copula::basis_rho)
+        .def_prop_ro("reflection_signs", &Copula::reflection_signs)
+        .def_prop_ro(
+            "basis_E",
+            [](const Copula& c) {
+                const Config cfg = c.config();
+                return to_numpy2(c.basis_E(), cfg.q, cfg.M);
+            },
+            nb::rv_policy::move)
+        .def_prop_ro("grid_z", &Copula::grid_z)
+        .def_prop_ro("grid_u", &Copula::grid_u)
+        .def_prop_ro("grid_m", &Copula::grid_m);
 
     nb::class_<VineControls>(m, "VineControls")
         .def(nb::init<>())

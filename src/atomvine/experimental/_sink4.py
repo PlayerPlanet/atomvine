@@ -35,7 +35,7 @@ def _warn_experimental(stacklevel: int = 2) -> None:
         return
     _warned = True
     warnings.warn(
-        "atomvine.experimental (sink4) is an experimental research preview; "
+        "atomvine.experimental (sink4, atoms_hs) is an experimental research preview; "
         "its API and numerics may change in any release",
         ExperimentalWarning,
         stacklevel=stacklevel + 1,

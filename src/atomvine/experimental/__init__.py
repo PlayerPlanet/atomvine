@@ -13,10 +13,16 @@ Contents
     A grid minimum-information pair copula (sink4), fitted by penalised Sinkhorn-Newton.
 :class:`FitControlsSink4`
     Its fit options.
+:class:`AtomsHSBicop`
+    A mixed Hermite + localised-spline grid minimum-information pair copula (ATOMS-HS),
+    with double-centred tail atoms, exact uniform margins and configurable grid/basis.
+:class:`FitControlsAtomsHS`
+    Its fit and basis/grid configuration options.
 
 sink4 edges in vines are enabled with ``atomvine.FitControlsVinecop(family_set=("sink4",))``
 or ``family_set=("atoms8", "sink4")`` (per-edge choice by ``selection_criterion``); vine edges
-of that family are returned by ``Vinecop.get_pair_copula`` as :class:`Sink4Bicop`.
+of that family are returned by ``Vinecop.get_pair_copula`` as :class:`Sink4Bicop`. ATOMS-HS is
+currently a pair-copula-only research preview (not yet integrated into vine selection).
 
 Status and stability
 --------------------
@@ -49,8 +55,15 @@ the warning category and saved parameters.
 
 from __future__ import annotations
 
+from ._atoms_hs import AtomsHSBicop, FitControlsAtomsHS
 from ._sink4 import ExperimentalWarning, FitControlsSink4, Sink4Bicop, _warn_experimental
 
-__all__ = ["ExperimentalWarning", "FitControlsSink4", "Sink4Bicop"]
+__all__ = [
+    "ExperimentalWarning",
+    "FitControlsSink4",
+    "Sink4Bicop",
+    "FitControlsAtomsHS",
+    "AtomsHSBicop",
+]
 
 _warn_experimental(stacklevel=2)
