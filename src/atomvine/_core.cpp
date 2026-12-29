@@ -40,11 +40,38 @@ nb::ndarray<nb::numpy, double, nb::ndim<2>> to_numpy2(std::vector<double>&& v, s
 using Arr1 = nb::ndarray<nb::numpy, double, nb::ndim<1>>;
 using Arr2 = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
 
-// Build a copula's h-tables on all threads (a single build is split over grid rows).
-void prepare_parallel(const PairCopula& c, int dir_mask) {
+// Build a copula's h-tables on up to num_threads threads (0 = all; a single build is split
+// over grid rows).
+void prepare_parallel(const PairCopula& c, int dir_mask, int num_threads = 0) {
     const PairCopula* p = &c;
     nb::gil_scoped_release release;
-    PairCopula::prepare_many(&p, 1, 0, dir_mask);
+    PairCopula::prepare_many(&p, 1, num_threads, dir_mask);
+}
+
+// Evaluate a pair function over an interleaved n x 2 array in bounded 4096-row blocks,
+// using one fixed scratch of four block buffers (~128 KiB) instead of full-size input/score
+// copies. score_batch is called in the block, so the AVX2/scalar tails match an unblocked
+// call bitwise (block size is a multiple of 4).
+template <class Eval>
+std::vector<double> eval_interleaved_blocks(const CArray2& u, Eval eval) {
+    const std::size_t n = u.shape(0);
+    const double* p = u.data();
+    std::vector<double> out(n);
+    constexpr std::size_t B = 4096;
+    const std::size_t bs = std::min(n, B);
+    std::vector<double> a(bs), b(bs), za(bs), zb(bs);
+    for (std::size_t lo = 0; lo < n; lo += B) {
+        const std::size_t k = std::min(B, n - lo);
+        const double* src = p + 2 * lo;
+        for (std::size_t i = 0; i < k; ++i) {
+            a[i] = src[2 * i];
+            b[i] = src[2 * i + 1];
+        }
+        PairCopula::score_batch(a.data(), za.data(), k);
+        PairCopula::score_batch(b.data(), zb.data(), k);
+        eval(a.data(), b.data(), za.data(), zb.data(), out.data() + lo, k);
+    }
+    return out;
 }
 
 void check_unit(const double* x, std::size_t n) {
@@ -91,8 +118,9 @@ struct PairScratch {
 };
 
 // Table h-functions and their inverses on an interleaved n x 2 array, using the batch table
-// kernels (AVX2 when available) and the same 4096-row blocks as map_pairs: results do not
-// depend on num_threads. Normal scores are computed in blocks and discarded.
+// kernels (AVX2 when available). Blocks are multiples of 4 so results do not depend on
+// num_threads or block boundaries; 1024 rows keeps the persistent per-worker PairScratch
+// (3 buffers, 24 KiB) small on many-thread calls while still amortising task dispatch.
 template <PairOp Op>
 nb::ndarray<nb::numpy, double, nb::ndim<1>> map_pairs_table(const PairCopula& c, const CArray2& u,
                                                             int num_threads) {
@@ -103,7 +131,7 @@ nb::ndarray<nb::numpy, double, nb::ndim<1>> map_pairs_table(const PairCopula& c,
     std::vector<double> out(n);
     {
         nb::gil_scoped_release release;
-        constexpr std::size_t B = 4096;
+        constexpr std::size_t B = 1024;
         parallel_for(static_cast<int>((n + B - 1) / B), num_threads, [&](int bi) {
             thread_local PairScratch s;
             const std::size_t lo = static_cast<std::size_t>(bi) * B, hi = std::min(n, lo + B),
@@ -187,6 +215,26 @@ NB_MODULE(_core, m) {
     m.def(
         "set_kernels", [](const std::string& name) { return set_kernels(name.c_str()); },
         "Select 'generic' or 'avx2' kernels; returns False if unavailable.");
+    m.def(
+        "aligned_pool_stats",
+        [] {
+            nb::dict d;
+            d["bytes"] = AlignedVector<double, 64>::pool_bytes();
+            d["blocks"] = AlignedVector<double, 64>::pool_blocks();
+            d["cap_bytes"] = AlignedVector<double, 64>::pool_cap();
+            return d;
+        },
+        "Stats of the global 64-byte-aligned h-table/grid block cache (bytes, blocks, cap_bytes).");
+    m.def(
+        "trim_memory_pool",
+        [](std::size_t max_bytes) { return AlignedVector<double, 64>::trim_pool(max_bytes); },
+        nb::arg("max_bytes") = 0,
+        "Free cached aligned blocks (oldest first) until at most max_bytes remain; returns bytes released.");
+    m.def(
+        "set_aligned_pool_cap",
+        [](std::size_t cap_bytes) { return AlignedVector<double, 64>::set_pool_cap(cap_bytes); },
+        nb::arg("cap_bytes"),
+        "Set the aligned block cache cap in bytes (evicting excess immediately); returns old cap.");
 
     m.def(
         "features",
@@ -278,42 +326,42 @@ NB_MODULE(_core, m) {
                  if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
                  const std::size_t n = u.shape(0);
                  check_unit(u.data(), 2 * n);
-                 std::vector<double> out(n), a(n), b(n);
-                 for (std::size_t i = 0; i < n; ++i) {
-                     a[i] = u.data()[2 * i];
-                     b[i] = u.data()[2 * i + 1];
-                 }
+                 std::vector<double> out;
                  {
                      nb::gil_scoped_release release;
-                     c.logpdf_batch(a.data(), b.data(), out.data(), n);
+                     out = eval_interleaved_blocks(
+                         u, [&](const double* a, const double* b, const double* za,
+                                const double* zb, double* o, std::size_t k) {
+                             c.logpdf_z_batch(a, b, za, zb, o, k);
+                         });
                  }
                  return to_numpy(std::move(out));
              })
         .def(
             "hfunc1",
             [](const PairCopula& c, const CArray2& u, int num_threads) {
-                prepare_parallel(c, 1);
+                prepare_parallel(c, 1, num_threads);
                 return map_pairs_table<PairOp::Hfunc1>(c, u, num_threads);
             },
             nb::arg("u"), nb::arg("num_threads") = 1)
         .def(
             "hfunc2",
             [](const PairCopula& c, const CArray2& u, int num_threads) {
-                prepare_parallel(c, 2);
+                prepare_parallel(c, 2, num_threads);
                 return map_pairs_table<PairOp::Hfunc2>(c, u, num_threads);
             },
             nb::arg("u"), nb::arg("num_threads") = 1)
         .def(
             "hinv1",
             [](const PairCopula& c, const CArray2& u, int num_threads) {
-                prepare_parallel(c, 1);
+                prepare_parallel(c, 1, num_threads);
                 return map_pairs_table<PairOp::Hinv1>(c, u, num_threads);
             },
             nb::arg("u"), nb::arg("num_threads") = 1)
         .def(
             "hinv2",
             [](const PairCopula& c, const CArray2& u, int num_threads) {
-                prepare_parallel(c, 2);
+                prepare_parallel(c, 2, num_threads);
                 return map_pairs_table<PairOp::Hinv2>(c, u, num_threads);
             },
             nb::arg("u"), nb::arg("num_threads") = 1)
@@ -322,15 +370,15 @@ NB_MODULE(_core, m) {
                  if (u.shape(1) != 2) throw std::invalid_argument("expected an n x 2 array");
                  const std::size_t n = u.shape(0);
                  check_unit(u.data(), 2 * n);
-                 prepare_parallel(c, 1);
-                 std::vector<double> out(n), a(n), b(n);
-                 for (std::size_t i = 0; i < n; ++i) {
-                     a[i] = u.data()[2 * i];
-                     b[i] = u.data()[2 * i + 1];
-                 }
+                 prepare_parallel(c, 1, 0);
+                 std::vector<double> out;
                  {
                      nb::gil_scoped_release release;
-                     c.cdf_batch(a.data(), b.data(), out.data(), n);
+                     out = eval_interleaved_blocks(
+                         u, [&](const double* a, const double* b, const double* za,
+                                const double* zb, double* o, std::size_t k) {
+                             c.cdf_z_batch(a, b, za, zb, o, k);
+                         });
                  }
                  return to_numpy(std::move(out));
              })
@@ -384,6 +432,9 @@ NB_MODULE(_core, m) {
             },
             nb::rv_policy::move)
         .def_prop_ro("is_independence", &PairCopula::is_independence)
+        .def("release_tables", &PairCopula::release_tables,
+             "Drop this copula's cached h-tables and CDF table (released blocks enter the "
+             "bounded aligned pool; call trim_memory_pool() to return them to the OS).")
         .def("restore_fit_stats", &PairCopula::restore_fit_stats, nb::arg("mean_loglik"),
              nb::arg("edf"))
         .def_prop_ro("fit_info",

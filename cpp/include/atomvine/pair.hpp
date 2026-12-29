@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,7 @@ inline constexpr int DEG = 8;    // total Hermite degree
 inline constexpr int NH = 9;     // Hermite polynomials He_0..He_8
 inline constexpr int NQ = 48;    // quadrature nodes per axis
 inline constexpr int NATOM = 8;  // corner atoms
+inline constexpr int NPARS = 52; // Hermite tensor terms (44) plus corner atoms (8)
 inline constexpr int MH = 256;   // density_grid() resolution per axis (cell midpoints)
 // h-function tables live on a grid in normal-score space over [-ZCLIP, ZCLIP] on both axes:
 // HT_COND intervals in the conditioning score, HT_RUN panels in the running score, each with
@@ -77,10 +79,10 @@ struct Model {
     // Compact separable pieces of the same grid for fast theta . Phi evaluation and moments:
     // Hermite values per quadrature node by degree (NH x NQ) and standardised atoms by atom
     // (NATOM x NG), both contiguous over the 48 x 48 grid rows.
-    std::vector<double> HqT;   // NH x NQ (fit_eta)
     std::vector<float> AtomT;  // NATOM x NG (fit_eta)
     // Same tensor pieces in double precision for the tensor-structured covariance kernel.
-    std::vector<double> HGrid;    // NH x NQ Hermite features over the quadrature nodes
+    std::vector<double> HGrid;    // NH x NQ Hermite features over the quadrature nodes (fit_eta
+                                  // uses it too; the old HqT duplicate was removed)
     std::vector<double> AtomGrid;  // NATOM x NG standardised atoms, atom-major
     double amu[NATOM]{}, asd[NATOM]{};
     double ulo = 0, uhi = 1;
@@ -221,11 +223,72 @@ class AlignedVector {
     T& operator[](std::size_t i) { return p_[i]; }
     const T& operator[](std::size_t i) const { return p_[i]; }
 
+    /// Process-wide cache of released blocks of this AlignedVector type. It is bounded (32 MiB
+    /// by default, configurable with ATOMVINE_POOL_CAP_MIB or set_pool_cap()) and evicts the
+    /// oldest cached blocks when full, so table churn cannot retain hundreds of MiB forever.
+    static std::size_t pool_bytes() {
+        BlockPool& p = pool();
+        std::lock_guard<std::mutex> lock(p.mu);
+        return p.bytes;
+    }
+    static std::size_t pool_blocks() {
+        BlockPool& p = pool();
+        std::lock_guard<std::mutex> lock(p.mu);
+        return p.free.size();
+    }
+    static std::size_t pool_cap() {
+        BlockPool& p = pool();
+        std::lock_guard<std::mutex> lock(p.mu);
+        return p.cap;
+    }
+    /// Change the retained-bytes cap and immediately evict excess cached blocks; returns the
+    /// previous cap. A cap of 0 disables caching (all future releases go straight to delete).
+    static std::size_t set_pool_cap(std::size_t cap_bytes) {
+        BlockPool& p = pool();
+        std::lock_guard<std::mutex> lock(p.mu);
+        const std::size_t old = p.cap;
+        p.cap = cap_bytes;
+        while (!p.free.empty() && p.bytes > p.cap) {
+            void* q = p.free.front().second;
+            p.bytes -= p.free.front().first;
+            p.free.erase(p.free.begin());
+            ::operator delete(q, std::align_val_t(Align));
+        }
+        return old;
+    }
+    /// Evict cached blocks (oldest first) until at most keep_bytes remain; returns bytes freed.
+    static std::size_t trim_pool(std::size_t keep_bytes = 0) {
+        BlockPool& p = pool();
+        std::lock_guard<std::mutex> lock(p.mu);
+        std::size_t freed = 0;
+        while (!p.free.empty() && p.bytes > keep_bytes) {
+            void* q = p.free.front().second;
+            const std::size_t bytes = p.free.front().first;
+            p.free.erase(p.free.begin());
+            p.bytes -= bytes;
+            ::operator delete(q, std::align_val_t(Align));
+            freed += bytes;
+        }
+        return freed;
+    }
+
    private:
     struct BlockPool {
+        static constexpr std::size_t DEFAULT_CAP = std::size_t{32} << 20;
         std::mutex mu;
         std::vector<std::pair<std::size_t, void*>> free;
         std::size_t bytes = 0;
+        std::size_t cap = DEFAULT_CAP;
+        BlockPool() {
+            if (const char* s = std::getenv("ATOMVINE_POOL_CAP_MIB")) {
+                char* end = nullptr;
+                const unsigned long long mib = std::strtoull(s, &end, 10);
+                if (end != s && *end == '\0')
+                    cap = mib > (std::numeric_limits<std::size_t>::max() >> 20)
+                              ? std::numeric_limits<std::size_t>::max()
+                              : static_cast<std::size_t>(mib) << 20;
+            }
+        }
         ~BlockPool() {
             for (auto& b : free) ::operator delete(b.second, std::align_val_t(Align));
         }
@@ -234,7 +297,6 @@ class AlignedVector {
         static BlockPool p;
         return p;
     }
-    static constexpr std::size_t POOL_CAP = std::size_t{192} << 20;
     static constexpr std::size_t MIN_POOL = 4096;
     static T* acquire(std::size_t bytes) {
         if (bytes >= MIN_POOL) {
@@ -243,8 +305,7 @@ class AlignedVector {
             for (std::size_t i = 0; i < p.free.size(); ++i)
                 if (p.free[i].first == bytes) {
                     void* q = p.free[i].second;
-                    p.free[i] = p.free.back();
-                    p.free.pop_back();
+                    p.free.erase(p.free.begin() + static_cast<std::ptrdiff_t>(i));
                     p.bytes -= bytes;
                     return static_cast<T*>(q);
                 }
@@ -258,7 +319,13 @@ class AlignedVector {
             if (bytes >= MIN_POOL) {
                 BlockPool& p = pool();
                 std::lock_guard<std::mutex> lock(p.mu);
-                if (p.bytes + bytes <= POOL_CAP) {
+                if (bytes <= p.cap) {
+                    while (!p.free.empty() && p.bytes > p.cap - bytes) {
+                        void* q = p.free.front().second;
+                        p.bytes -= p.free.front().first;
+                        p.free.erase(p.free.begin());
+                        ::operator delete(q, std::align_val_t(Align));
+                    }
                     p.free.emplace_back(bytes, p_);
                     p.bytes += bytes;
                     cached = true;
@@ -336,6 +403,9 @@ class PairCopula {
     void logpdf_batch(const double* u, const double* v, double* out, std::size_t n) const;
     /// Batch copula CDF C(u, v), normal scores computed with score_batch once.
     void cdf_batch(const double* u, const double* v, double* out, std::size_t n) const;
+    /// Batch CDF with normal scores already computed (in blocks to bound scratch memory).
+    void cdf_z_batch(const double* u, const double* v, const double* zu, const double* zv,
+                     double* out, std::size_t n) const;
     /// Clamped normal scores z[i] = clamp(norm_quantile(u[i]), -ZCLIP, ZCLIP) over n points
     /// (vectorised where available; equal to the scalar expression up to rounding).
     static void score_batch(const double* u, double* z, std::size_t n);
@@ -378,8 +448,11 @@ class PairCopula {
     /// H_A(theta) + 2 diag(ridge), 52 x 52 row-major (empty if not fitted here). Its
     /// product with nobs() is the posterior precision of the total negative log-posterior
     /// under the fit's Gaussian prior, for the Laplace approximation.
-    const std::vector<double>& hessian() const { return hessian_; }
-    bool has_hessian() const { return !hessian_.empty(); }
+    const std::vector<double>& hessian() const {
+        static const std::vector<double> empty;
+        return hessian_ ? *hessian_ : empty;
+    }
+    bool has_hessian() const { return hessian_ && !hessian_->empty(); }
     /// Effective degrees of freedom of the penalised fit, tr((H + 2R)^{-1} H) with H the
     /// Fisher information and R the ridge (0 if not fitted here). Used by AIC and BIC.
     double edf() const { return edf_; }
@@ -453,7 +526,9 @@ class PairCopula {
     int iters_ = 0;
     int nobs_ = 0;
     bool indep_ = false;
-    std::vector<double> hessian_;  // PF x PF, penalised objective Hessian at the MAP
+    // PF x PF penalised objective Hessian at the MAP. Shared immutably so copying a fitted
+    // copula (e.g. candidate selection) does not duplicate the 21.6 KiB matrix.
+    std::shared_ptr<const std::vector<double>> hessian_;
     std::shared_ptr<const FitInfo> info_;
     // h-function tables, built once on first use and read-only afterwards. tables_ owns them;
     // tables_ptr_ is what readers load, because loading an atomic raw pointer is free, while

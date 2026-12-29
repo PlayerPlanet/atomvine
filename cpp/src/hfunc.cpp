@@ -38,6 +38,7 @@ namespace atomvine {
 namespace {
 
 using detail::ATOM_SWAP;
+using detail::REFL;
 using detail::hermite;
 using detail::hermite_d;
 using detail::norm_pdf;
@@ -109,8 +110,57 @@ inline std::size_t tix(int a, int b) {
     return static_cast<std::size_t>(b) * NS + static_cast<std::size_t>(a);
 }
 
+/// Base atom grid row: only the unreflected families q=0 (Clayton(2)) and q=4 (Gumbel(2)).
+/// The other six atoms are their reflections; storing just these two rows per conditioning
+/// node cuts the persistent Grid from 31.7 MB to 8.0 MB (see fill_atom_rows).
+void base_atom_grid_row(double u, const double* v, int n, const double* amu, const double* asd,
+                        double* out_vals, int stride_vals, double* out_dv, const double* phi,
+                        int stride_dv) {
+    const double lo = norm_cdf(-ZCLIP), hi = 1.0 - lo;
+    const double sl = 1e-15;
+    const double uu = std::clamp(u, lo, hi);
+    const double lu = std::log(uu), iuu2 = 1.0 / (uu * uu);
+    const double xu = -lu;
+    const double l3 = std::log(3.0);
+    const double inv0 = 1.0 / asd[0], inv4 = 1.0 / asd[4];
+    for (int i = 0; i < n; ++i) {
+        const double vraw = v[i];
+        const double vv = std::clamp(vraw, lo, hi);
+        const double S = iuu2 + 1.0 / (vv * vv) - 1.0;
+        const double y = -std::log(vv);
+        const double A2 = xu * xu + y * y, A = std::sqrt(A2);
+        if (out_vals) {
+            const double f0 = l3 - 3.0 * (lu + std::log(vv)) - 2.5 * std::log(S);
+            const double f4 =
+                -A + xu + y - 1.5 * std::log(A2) + std::log(xu) + std::log(y) + std::log(A + 1.0);
+            out_vals[0 * stride_vals + i] = (f0 - amu[0]) * inv0;
+            out_vals[1 * stride_vals + i] = (f4 - amu[4]) * inv4;
+        }
+        if (out_dv) {
+            const bool inside = vraw >= lo - sl && vraw <= hi + sl;
+            double d0 = 0.0, d4 = 0.0;
+            if (inside) {
+                const double fv0 = -3.0 / vv + 5.0 / (vv * vv * vv * S);
+                const double fy =
+                    -y / A + 1.0 - 3.0 * y / A2 + 1.0 / y + y / (A * (A + 1.0));
+                const double fv4 = -fy / vv;
+                d0 = fv0 * phi[i] * inv0;
+                d4 = fv4 * phi[i] * inv4;
+            }
+            out_dv[0 * stride_dv + i] = d0;
+            out_dv[1 * stride_dv + i] = d4;
+        }
+    }
+}
+
 /// Constants of the table grid, shared by all copulas (built on first use).
 struct Grid {
+    // Atoms are reflections of two base families (Clayton(2), Gumbel(2)) across the symmetric
+    // conditioning/running grids: storing 2 families instead of all 8 saves 74.7% of Grid.
+    // Non-uniform conditioning grids (HT_CRATIO > 1) keep the full 8-atom layout.
+    static constexpr bool REFLECT = !(HT_CRATIO > 1.0);
+    static constexpr int NFAM = REFLECT ? 2 : NATOM;
+
     double tail = 0.0;           // Phi(-ZCLIP) = 1 - Phi(ZCLIP)
     double eL = 0.0, eR = 0.0;   // exp(-log phi(-ZCLIP)), exp(-log phi(ZCLIP))
     std::vector<double> Hr;      // NH x NR Hermite features at the running points
@@ -122,8 +172,11 @@ struct Grid {
     std::vector<double> HdB;     // NH x NB d/ds of the Hermite features at the nodes (inner limit)
     std::vector<double> dlphiB;  // NB d log phi / ds = -s at the nodes
     std::vector<double> Hc;      // (NC + 1) x NH Hermite features at the conditioning nodes
-    AlignedVector<double, 64> At;    // (NC + 1) x NATOM x NR standardised atoms at (u = z_a, v = s)
-    AlignedVector<double, 64> AtdB;  // (NC + 1) x NATOM x NB their d/ds at the nodes (inner limit)
+    // (NC + 1) x NFAM x NR standardised atoms at (u = z_a, v = s); when REFLECT holds only
+    // families 0 (Clayton, q=0) and 1 (Gumbel, q=4) are stored.
+    AlignedVector<double, 64> At;
+    // (NC + 1) x NFAM x NB their d/ds at the nodes (inner limit).
+    AlignedVector<double, 64> AtdB;
 
     static const Grid& get() {
         static const Grid g = build();
@@ -181,24 +234,83 @@ struct Grid {
                 G.HdB[static_cast<std::size_t>(k) * NB + b] = std::sqrt(static_cast<double>(k)) * h[k - 1];
         }
         G.Hc.resize(static_cast<std::size_t>(NC + 1) * NH);
-        G.At.resize(static_cast<std::size_t>(NC + 1) * NATOM * NR);
-        G.AtdB.resize(static_cast<std::size_t>(NC + 1) * NATOM * NB);
         std::vector<double> phiB(NB);
         for (int b = 0; b < NB; ++b) phiB[b] = norm_pdf(G.sB[b]);
-        const Kernels& K = kernels();
-        std::vector<double> side(static_cast<std::size_t>(8) * NR);
-        K.atom_grid_prepare(us.data(), NR, side.data());
-        parallel_for(NC + 1, 0, [&](int a) {
-            const double z = cmap().node(a), u = norm_cdf(z);
-            hermite(z, &G.Hc[static_cast<std::size_t>(a) * NH]);
-            K.atom_grid_row(u, us.data(), NR, side.data(), NR, M.amu, M.asd,
-                            &G.At[static_cast<std::size_t>(a) * NATOM * NR], NR, nullptr, nullptr, 0);
-            K.atom_grid_row(u, us.data(), NB, side.data(), NR, M.amu, M.asd, nullptr, 0,
-                            &G.AtdB[static_cast<std::size_t>(a) * NATOM * NB], phiB.data(), NB);
-        });
+        if constexpr (Grid::REFLECT) {
+            G.At.resize(static_cast<std::size_t>(NC + 1) * NFAM * NR);
+            G.AtdB.resize(static_cast<std::size_t>(NC + 1) * NFAM * NB);
+            parallel_for(NC + 1, 0, [&](int a) {
+                const double z = cmap().node(a), u = norm_cdf(z);
+                hermite(z, &G.Hc[static_cast<std::size_t>(a) * NH]);
+                const std::size_t off = static_cast<std::size_t>(a) * NFAM;
+                base_atom_grid_row(u, us.data(), NR, M.amu, M.asd, &G.At[off * NR], NR,
+                                   nullptr, nullptr, 0);
+                base_atom_grid_row(u, us.data(), NB, M.amu, M.asd, nullptr, 0,
+                                   &G.AtdB[off * NB], phiB.data(), NB);
+            });
+        } else {
+            G.At.resize(static_cast<std::size_t>(NC + 1) * NATOM * NR);
+            G.AtdB.resize(static_cast<std::size_t>(NC + 1) * NATOM * NB);
+            const Kernels& K = kernels();
+            std::vector<double> side(static_cast<std::size_t>(8) * NR);
+            K.atom_grid_prepare(us.data(), NR, side.data());
+            parallel_for(NC + 1, 0, [&](int a) {
+                const double z = cmap().node(a), u = norm_cdf(z);
+                hermite(z, &G.Hc[static_cast<std::size_t>(a) * NH]);
+                K.atom_grid_row(u, us.data(), NR, side.data(), NR, M.amu, M.asd,
+                                &G.At[static_cast<std::size_t>(a) * NATOM * NR], NR, nullptr,
+                                nullptr, 0);
+                K.atom_grid_row(u, us.data(), NB, side.data(), NR, M.amu, M.asd, nullptr, 0,
+                                &G.AtdB[static_cast<std::size_t>(a) * NATOM * NB], phiB.data(),
+                                NB);
+            });
+        }
         return G;
     }
 };
+
+/// Running-index reflection for the symmetric running grid: nodes b -> NT-b, panel GL points
+/// (j, b) -> (NQT-1-j, NT-1-b), because q_{NQT-1-j} = 1 - q_j and the grid is antisymmetric.
+inline int refl_run_index(int f) {
+    if (f <= NT) return NT - f;
+    const int k = f - NB, b = k % NT, j = k / NT;
+    return NB + (NQT - 1 - j) * NT + (NT - 1 - b);
+}
+
+/// Provide the 8 atom row pointers (values and d/ds at the nodes) for conditioning node a.
+/// With the compressed Grid, four reflected atoms are materialised into the caller's scratch
+/// (vbuf: 4*NR doubles, dbuf: 4*NB doubles); the other four point directly into Grid.
+void fill_atom_rows(const Grid& G, int a, double* vbuf, double* dbuf, const double** rows,
+                    const double** drows) {
+    if constexpr (!Grid::REFLECT) {
+        for (int q = 0; q < NATOM; ++q) {
+            rows[q] = &G.At[(static_cast<std::size_t>(a) * NATOM + q) * NR];
+            drows[q] = &G.AtdB[(static_cast<std::size_t>(a) * NATOM + q) * NB];
+        }
+    } else {
+        int slot = 0;
+        for (int q = 0; q < NATOM; ++q) {
+            const int rq = q % 4;
+            const int ru = REFL[rq][0], rv = REFL[rq][1];
+            const int as = ru ? NC - a : a;
+            const int fam = q < 4 ? 0 : 1;
+            const double* sv = &G.At[(static_cast<std::size_t>(as) * Grid::NFAM + fam) * NR];
+            const double* sd = &G.AtdB[(static_cast<std::size_t>(as) * Grid::NFAM + fam) * NB];
+            if (!rv) {
+                rows[q] = sv;
+                drows[q] = sd;
+            } else {
+                double* rvrow = vbuf + static_cast<std::size_t>(slot) * NR;
+                double* rdrow = dbuf + static_cast<std::size_t>(slot) * NB;
+                for (int f = 0; f < NR; ++f) rvrow[f] = sv[refl_run_index(f)];
+                for (int b = 0; b < NB; ++b) rdrow[b] = -sd[NT - b];
+                rows[q] = rvrow;
+                drows[q] = rdrow;
+                ++slot;
+            }
+        }
+    }
+}
 
 /// Coefficients of one direction of a copula's h-table. dir 1: h(v | u), rows indexed by u's
 /// score. dir 2: h(u | v); by the symmetry of the atoms, atom q at (s, z_a) is atom
@@ -307,14 +419,18 @@ void build_row_into(const DirCoef& C, int a, double* table, double* row, double*
     const Kernels& K = kernels();
     RowPoly P;
     make_row_poly(C, a, P);
+    const double* all_rows[NATOM];
+    const double* all_drows[NATOM];
+    double vbuf[4 * NR], dbuf[4 * NB];
+    fill_atom_rows(G, a, vbuf, dbuf, all_rows, all_drows);
     const double* rows[NATOM];
     const double* drows[NATOM];
     double beta[NATOM];
     int m = 0;
     for (int q = 0; q < NATOM; ++q) {
         if (C.beta[q] == 0.0) continue;
-        rows[m] = &G.At[(static_cast<std::size_t>(a) * NATOM + q) * NR];
-        drows[m] = &G.AtdB[(static_cast<std::size_t>(a) * NATOM + q) * NB];
+        rows[m] = all_rows[q];
+        drows[m] = all_drows[q];
         beta[m++] = C.beta[q];
     }
     K.poly_atom(G.s.data(), NR, P.poly, m, rows, beta, eta);
@@ -333,14 +449,18 @@ void build_row_pair_into(const DirCoef& C1, const DirCoef& C2, int a, double* ta
     RowPoly P1, P2;
     make_row_poly(C1, a, P1);
     make_row_poly(C2, a, P2);
+    const double* all_rows[NATOM];
+    const double* all_drows[NATOM];
+    double vbuf[4 * NR], dbuf[4 * NB];
+    fill_atom_rows(G, a, vbuf, dbuf, all_rows, all_drows);
     const double* rows[NATOM];
     const double* drows[NATOM];
     double beta1[NATOM], beta2[NATOM];
     int m = 0;
     for (int q = 0; q < NATOM; ++q) {
         if (C1.beta[q] == 0.0 && C2.beta[q] == 0.0) continue;
-        rows[m] = &G.At[(static_cast<std::size_t>(a) * NATOM + q) * NR];
-        drows[m] = &G.AtdB[(static_cast<std::size_t>(a) * NATOM + q) * NB];
+        rows[m] = all_rows[q];
+        drows[m] = all_drows[q];
         beta1[m] = C1.beta[q];
         beta2[m++] = C2.beta[q];
     }
@@ -674,15 +794,17 @@ void PairCopula::prepare_many_dirs(const PairCopula* const* cops, const unsigned
     const Kernels& K = kernels();
     const Grid& G = Grid::get();
     constexpr int TBLK = 6;  // tasks finished together over one chunk so table lines stay in L2
+    const int tcap = std::min(TBLK, ntask);  // do not over-allocate scratch for tiny batches
     parallel_for(nchunks, num_threads, [&](int k) {
         const int a0 = k * CH, a1 = std::min(NC + 1, a0 + CH);
         const int na = a1 - a0;
         // Scratch layout is task-major [task][chunk row][running node] so a task finishes and
         // scatters all rows of the chunk consecutively while its table cache lines are hot.
-        std::unique_ptr<double[]> eta(new double[static_cast<std::size_t>(TBLK) * na * NR]);
-        std::unique_ptr<double[]> deta(new double[static_cast<std::size_t>(TBLK) * na * NB]);
+        std::unique_ptr<double[]> eta(new double[static_cast<std::size_t>(tcap) * na * NR]);
+        std::unique_ptr<double[]> deta(new double[static_cast<std::size_t>(tcap) * na * NB]);
         double coefs[TBLK * (1 + NH + NATOM)];
         std::unique_ptr<double[]> rowsbuf(new double[static_cast<std::size_t>(na) * NB * TS]);
+        double atom_vbuf[4 * NR], atom_dbuf[4 * NB];
         const double* rows[1 + NH + NATOM];
         const double* drows[1 + NH + NATOM];
         rows[0] = G.lphi.data();
@@ -695,10 +817,7 @@ void PairCopula::prepare_many_dirs(const PairCopula* const* cops, const unsigned
             const int blk = std::min(TBLK, ntask - t0);
             for (int al = 0; al < na; ++al) {
                 const int a = a0 + al;
-                for (int q = 0; q < NATOM; ++q) {
-                    rows[1 + NH + q] = &G.At[(static_cast<std::size_t>(a) * NATOM + q) * NR];
-                    drows[1 + NH + q] = &G.AtdB[(static_cast<std::size_t>(a) * NATOM + q) * NB];
-                }
+                fill_atom_rows(G, a, atom_vbuf, atom_dbuf, &rows[1 + NH], &drows[1 + NH]);
                 for (int ti = 0; ti < blk; ++ti)
                     row_coefs18(C[t0 + ti], a, &coefs[ti * (1 + NH + NATOM)]);
                 K.lincomb_rows(rows, coefs, 1 + NH + NATOM, blk, eta.get() + al * NR, na * NR,
@@ -1109,7 +1228,7 @@ const PairCopula::CdfTable& PairCopula::cdf_table() const {
     const double* T = tables_dir(1).h1.data();
     const double tail = Grid::get().tail;
     auto C = std::make_shared<CdfTable>();
-    C->c.assign(TABLE_SIZE, 0.0);
+    C->c.resize(TABLE_SIZE);  // every valid entry is written below; padding is never read
     std::vector<double> phi(NC + 1);
     // Integrate in the grid position p: dr = (dz / dp) dp.
     for (int a = 0; a <= NC; ++a) phi[a] = norm_pdf(cmap().node(a)) * cmap().dzdp(a);
@@ -1179,7 +1298,8 @@ double PairCopula::cdf(double u, double v) const {
     return cdf_z_eval(tables_dir(1), cdf_table(), u, v, norm_quantile(u), norm_quantile(v));
 }
 
-void PairCopula::cdf_batch(const double* u, const double* v, double* out, std::size_t n) const {
+void PairCopula::cdf_z_batch(const double* u, const double* v, const double* zu,
+                             const double* zv, double* out, std::size_t n) const {
     if (n == 0) return;
     if (indep_) {
         for (std::size_t i = 0; i < n; ++i)
@@ -1188,10 +1308,27 @@ void PairCopula::cdf_batch(const double* u, const double* v, double* out, std::s
     }
     const Tables& TB = tables_dir(1);
     const CdfTable& CT = cdf_table();
-    std::vector<double> zu(n), zv(n);
-    PairCopula::score_batch(u, zu.data(), n);
-    PairCopula::score_batch(v, zv.data(), n);
     for (std::size_t i = 0; i < n; ++i) out[i] = cdf_z_eval(TB, CT, u[i], v[i], zu[i], zv[i]);
+}
+
+void PairCopula::cdf_batch(const double* u, const double* v, double* out, std::size_t n) const {
+    if (n == 0) return;
+    if (indep_) {
+        for (std::size_t i = 0; i < n; ++i)
+            out[i] = std::clamp(u[i], 0.0, 1.0) * std::clamp(v[i], 0.0, 1.0);
+        return;
+    }
+    // Bounded 4096-row scratch (multiple of the 4-lane SIMD width for bitwise-identical
+    // scoring) instead of full-size zu/zv arrays.
+    constexpr std::size_t B = 4096;
+    const std::size_t bs = std::min(n, B);
+    std::vector<double> zu(bs), zv(bs);
+    for (std::size_t lo = 0; lo < n; lo += B) {
+        const std::size_t k = std::min(B, n - lo);
+        PairCopula::score_batch(u + lo, zu.data(), k);
+        PairCopula::score_batch(v + lo, zv.data(), k);
+        cdf_z_batch(u + lo, v + lo, zu.data(), zv.data(), out + lo, k);
+    }
 }
 
 std::vector<double> PairCopula::density_grid() const {

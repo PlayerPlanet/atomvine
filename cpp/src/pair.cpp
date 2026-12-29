@@ -114,9 +114,8 @@ Model build_model() {
         for (int a = 0; a < NATOM; ++a)
             M.AtomGrid[static_cast<std::size_t>(a) * M.NG + r] =
                 M.PhiD[static_cast<std::size_t>(r) * M.PF + M.P0 + a];
-    // Separable evaluation copies used by fit_eta: Hermite nodes and the float32 atoms
-    // exactly as stored in PhiF.
-    M.HqT = M.HGrid;
+    // Separable evaluation copy used by fit_eta: the float32 atoms exactly as stored in PhiF
+    // (the Hermite nodes are HGrid itself; there is no duplicate).
     M.AtomT.assign(static_cast<std::size_t>(NATOM) * M.NG, 0.0f);
     for (int r = 0; r < M.NG; ++r)
         for (int a = 0; a < NATOM; ++a)
@@ -215,13 +214,15 @@ void detail::atom_values_grad(double u, double v, double* f, double* du, double*
 
 PairCopula::PairCopula(std::vector<double> theta, double log_normalizer,
                        std::vector<double> hessian, int nobs)
-    : theta_(std::move(theta)), A_(log_normalizer), nobs_(nobs), hessian_(std::move(hessian)) {
-    const int PF = Model::get().PF;
-    if (static_cast<int>(theta_.size()) != PF)
+    : theta_(std::move(theta)), A_(log_normalizer), nobs_(nobs) {
+    // Validate against the compile-time parameter count so constructing an independence or
+    // stored copula does not build the 1.69 MiB Model static.
+    if (static_cast<int>(theta_.size()) != NPARS)
         throw std::invalid_argument("ATOMS8 pair copula needs 52 parameters");
-    if (!hessian_.empty() && static_cast<int>(hessian_.size()) != PF * PF)
+    if (!hessian.empty() && static_cast<int>(hessian.size()) != NPARS * NPARS)
         throw std::invalid_argument("hessian must be a 52 x 52 matrix");
-    if (hessian_.empty()) nobs_ = 0;
+    if (hessian.empty()) nobs_ = 0;
+    else hessian_ = std::make_shared<const std::vector<double>>(std::move(hessian));
     indep_ = A_ == 0.0 && std::all_of(theta_.begin(), theta_.end(), [](double t) { return t == 0.0; });
 }
 
@@ -370,7 +371,7 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
         std::fill(Th.begin(), Th.end(), 0.0);
         for (int p = 0; p < P0; ++p)
             Th[static_cast<std::size_t>(M.ij[p]) * NH + M.ik[p]] = th[p];
-        K.fit_eta(Th.data(), M.HqT.data(), M.AtomT.data(), th.data() + P0, NQ, NH, NATOM,
+        K.fit_eta(Th.data(), M.HGrid.data(), M.AtomT.data(), th.data() + P0, NQ, NH, NATOM,
                   s.data());
         Aout = K.fit_softmax(s.data(), M.W.data(), NG, e.data());
         double rr = 0.0, dot = 0.0;
@@ -530,7 +531,7 @@ PairCopula PairCopula::fit_impl(std::size_t n, const Access& get, const FitOptio
     pc.ll_ = dot - A;
     pc.iters_ = iters;
     pc.nobs_ = static_cast<int>(n);
-    pc.hessian_ = std::move(hess_out);
+    pc.hessian_ = std::make_shared<const std::vector<double>>(std::move(hess_out));
     info->n = n;
     info->mhat = std::move(mhat);
     info->ridge = std::move(ridge);
@@ -573,10 +574,18 @@ void PairCopula::logpdf_batch(const double* u, const double* v, double* out, std
         std::fill(out, out + n, 0.0);
         return;
     }
-    std::vector<double> zu(n), zv(n);
-    PairCopula::score_batch(u, zu.data(), n);
-    PairCopula::score_batch(v, zv.data(), n);
-    logpdf_z_batch(u, v, zu.data(), zv.data(), out, n);
+    // Score and evaluate in 4096-row blocks (a multiple of the 4-lane SIMD width, so every
+    // point takes the same code path and results stay bitwise identical) to bound scratch
+    // memory at ~64 KiB instead of 16n bytes.
+    constexpr std::size_t B = 4096;
+    const std::size_t bs = std::min(n, B);
+    std::vector<double> zu(bs), zv(bs);
+    for (std::size_t lo = 0; lo < n; lo += B) {
+        const std::size_t k = std::min(B, n - lo);
+        PairCopula::score_batch(u + lo, zu.data(), k);
+        PairCopula::score_batch(v + lo, zv.data(), k);
+        logpdf_z_batch(u + lo, v + lo, zu.data(), zv.data(), out + lo, k);
+    }
 }
 
 PairCopula::PairCopula(const PairCopula& o)
