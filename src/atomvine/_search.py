@@ -259,7 +259,7 @@ def select_structure(
 
     plans = [_edges_from_matrix(s.matrix, d, validate=False) for s in candidates]
     ctl_core = search_controls._to_core_vine()
-    fitted_core, losses = _core.Vinecop.fit_structures(u_train, plans, ctl_core, u_val)
+    losses = _core.Vinecop.fit_structures_losses(u_train, plans, ctl_core, u_val)
     losses = np.ascontiguousarray(losses, dtype=np.float64)
     best_idx = int(np.argmin(losses.mean(axis=0)))
     mcs = None
@@ -270,7 +270,12 @@ def select_structure(
     if refit:
         best = Vinecop.from_data(u, controls=search_controls, structure=candidates[best_idx])
     else:
-        best = Vinecop(fitted_core[best_idx])
+        # The loss-only batch fit discards candidate vines; refit just the winner on the
+        # training split (deterministic and identical to the discarded candidate fit).
+        best_core, _ = _core.Vinecop.fit_structures(
+            u_train, [plans[best_idx]], ctl_core, u_val
+        )
+        best = Vinecop(best_core[0])
 
     return StructureSearchResult(
         best=best,

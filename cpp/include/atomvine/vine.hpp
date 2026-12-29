@@ -135,6 +135,16 @@ class Vinecop {
                                             const double* validation = nullptr,
                                             std::size_t n_val = 0);
 
+    /// Loss-only variant of fit_structures: fits every candidate structure on the training
+    /// data and returns only the n_val x M validation NLL matrix (row-major, losses[i * M + m]
+    /// = -logpdf of validation row i under candidate m). Candidate vines are discarded as soon
+    /// as their losses are accumulated, so search callers do not retain M fitted vines.
+    static std::vector<double> fit_structures_losses(const double* data, std::size_t n, int d,
+                                                     const std::vector<VineStructure>& structures,
+                                                     const VineControls& controls,
+                                                     const double* validation = nullptr,
+                                                     std::size_t n_val = 0);
+
     /// Log-density of each row of an m x d row-major array.
     std::vector<double> logpdf(const double* data, std::size_t m, int num_threads = 0) const;
 
@@ -175,6 +185,12 @@ class Vinecop {
     double npars() const;
 
    private:
+    static StructureFitBatch fit_structures_impl(const double* data, std::size_t n, int d,
+                                                 const std::vector<VineStructure>& structures,
+                                                 const VineControls& controls,
+                                                 const double* validation, std::size_t n_val,
+                                                 bool keep_vines);
+
     int d_ = 0;
     int trunc_lvl_ = 0;
     std::vector<std::vector<VineEdge>> trees_;

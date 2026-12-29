@@ -523,6 +523,26 @@ NB_MODULE(_core, m) {
             },
             nb::arg("u"), nb::arg("structures"), nb::arg("controls") = VineControls{},
             nb::arg("validation"))
+        .def_static(
+            "fit_structures_losses",
+            [](const CArray2& u, const std::vector<VineStructure>& structures,
+               const VineControls& ctl, const CArray2& validation) {
+                if (u.shape(1) < 2) throw std::invalid_argument("need at least 2 columns");
+                if (validation.shape(1) != u.shape(1))
+                    throw std::invalid_argument("wrong number of columns in validation");
+                check_unit(u.data(), u.shape(0) * u.shape(1));
+                check_unit(validation.data(), validation.shape(0) * validation.shape(1));
+                std::vector<double> losses;
+                {
+                    nb::gil_scoped_release release;
+                    losses = Vinecop::fit_structures_losses(
+                        u.data(), u.shape(0), static_cast<int>(u.shape(1)), structures, ctl,
+                        validation.data(), validation.shape(0));
+                }
+                return to_numpy2(std::move(losses), validation.shape(0), structures.size());
+            },
+            nb::arg("u"), nb::arg("structures"), nb::arg("controls") = VineControls{},
+            nb::arg("validation"))
         .def(
             "logpdf",
             [](const Vinecop& v, const CArray2& u, int num_threads) {

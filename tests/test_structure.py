@@ -206,6 +206,36 @@ def test_batch_fit_matches_fixed_select_and_is_thread_invariant(fit_data, dissma
         assert v1.fit_stats == ref.fit_stats
 
 
+def test_batch_fit_losses_only_chunked_candidates_bitwise(fit_data, dissmann_vine):
+    u_train, u_val = fit_data[:450], fit_data[450:]
+    # More candidates than the adaptive chunk size (8-16) exercises chunk boundaries.
+    matrices = [dissmann_vine.matrix] + [
+        av.RVineStructure.sample(4, seeds=[100 + i]).matrix for i in range(19)
+    ]
+    structures = [av.RVineStructure.from_matrix(m) for m in matrices]
+    plans = [_edges_from_matrix(m, 4, validate=False) for m in matrices]
+    ctl1 = av.FitControlsVinecop(num_threads=1)
+    ctl4 = av.FitControlsVinecop(num_threads=4)
+    cores1, losses1 = _core.Vinecop.fit_structures(
+        u_train, plans, ctl1._to_core_vine(), u_val
+    )
+    cores4, losses4 = _core.Vinecop.fit_structures(
+        u_train, plans, ctl4._to_core_vine(), u_val
+    )
+    lite1 = _core.Vinecop.fit_structures_losses(u_train, plans, ctl1._to_core_vine(), u_val)
+    lite4 = _core.Vinecop.fit_structures_losses(u_train, plans, ctl4._to_core_vine(), u_val)
+    np.testing.assert_array_equal(losses1, losses4)
+    np.testing.assert_array_equal(losses1, lite1)
+    np.testing.assert_array_equal(losses1, lite4)
+    assert len(cores1) == len(cores4) == len(plans)
+    for k in (0, 15, 19):
+        ref = av.Vinecop.from_data(u_train, controls=ctl4, structure=structures[k])
+        got = av.Vinecop(cores4[k])
+        np.testing.assert_array_equal(got.logpdf(u_val), ref.logpdf(u_val))
+        np.testing.assert_array_equal(losses4[:, k], -ref.logpdf(u_val))
+        assert got.fit_stats == ref.fit_stats
+
+
 def test_batch_fit_mixed_structures_matches_fixed_select(fit_data, dissmann_vine):
     u_train, u_val = fit_data[:450], fit_data[450:]
     matrices = [
@@ -248,6 +278,10 @@ def test_batch_fit_sink4_matches_fixed_select(fit_data):
     cores, losses = _core.Vinecop.fit_structures(
         u, [_edges_from_matrix(s.matrix, 4)], ctl_core, u_val
     )
+    lite = _core.Vinecop.fit_structures_losses(
+        u, [_edges_from_matrix(s.matrix, 4)], ctl_core, u_val
+    )
+    np.testing.assert_array_equal(lite, losses)
     got = av.Vinecop(cores[0])
     np.testing.assert_array_equal(losses[:, 0], -ref.logpdf(u_val))
     np.testing.assert_array_equal(got.logpdf(u_val), ref.logpdf(u_val))
@@ -444,6 +478,23 @@ def test_select_structure_refit_false():
     assert res.best.dim == 3
     assert res.best.logpdf(u[:50]).shape == (50,)
     assert np.all(np.isfinite(res.best.logpdf(u[:50])))
+
+
+def test_select_structure_refit_false_best_matches_validation_loss_column():
+    u = ar1(400, 3, seed=6)
+    seed = 0
+    res = av.select_structure(
+        u,
+        n_structures=5,
+        refit=False,
+        controls=av.FitControlsVinecop(num_threads=2),
+        seed=seed,
+    )
+    n = u.shape[0]
+    n_val = int(np.floor(0.25 * n))
+    perm = np.random.default_rng(np.random.SeedSequence([seed, 0x5EED])).permutation(n)
+    u_val = np.ascontiguousarray(u[perm[n - n_val :]])
+    np.testing.assert_array_equal(-res.best.logpdf(u_val), res.losses[:, res.best_index])
 
 
 def test_select_structure_errors():

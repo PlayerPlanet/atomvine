@@ -10,6 +10,7 @@ from scipy import stats
 
 import atomvine as av
 from atomvine import _core
+from atomvine._structure import RVineStructure, _edges_from_matrix
 
 
 def _pair_data(n=3000, seed=4):
@@ -74,6 +75,28 @@ def test_fit_deterministic_and_thread_invariant_bitwise():
         for ea, eb in zip(ta, tb, strict=True):
             np.testing.assert_array_equal(ea.parameters, eb.parameters)
             assert ea.edf == eb.edf
+
+
+def test_repeated_dispatch_and_scratch_release_are_deterministic():
+    d = 4
+    rng = np.random.default_rng(13)
+    data = rng.random((500, d))
+    structure = RVineStructure.sample(d, seeds=[5])
+    plans = [_edges_from_matrix(structure.matrix, d, validate=False)]
+    ref = None
+    for it in range(12):
+        thr = (1, 2, 4)[it % 3]
+        ctl = av.FitControlsVinecop(num_threads=thr)
+        v = av.Vinecop.from_data(data, controls=ctl, matrix=structure.matrix)
+        losses = _core.Vinecop.fit_structures_losses(
+            data[:400], plans, ctl._to_core_vine(), data[400:]
+        )
+        cur = (v.logpdf(data[:50]), losses)
+        if ref is None:
+            ref = cur
+        else:
+            np.testing.assert_array_equal(cur[0], ref[0])
+            np.testing.assert_array_equal(cur[1], ref[1])
 
 
 def test_fit_generic_and_avx2_kernels_agree():

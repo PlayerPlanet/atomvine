@@ -61,17 +61,50 @@ class WorkerPool {
             for (int i = 0; i < n; ++i) fn(i);
             return;
         }
-        fn_.store(&fn, std::memory_order_release);
-        n_.store(n, std::memory_order_relaxed);
-        next_.store(0, std::memory_order_relaxed);
-        done_.store(0, std::memory_order_relaxed);
-        active_.store(workers, std::memory_order_release);
-        generation_.fetch_add(1, std::memory_order_acq_rel);
+        {
+            // Publish the job and advance the generation under the waiter mutex so a worker
+            // cannot see a mix of two jobs or miss a wakeup between its predicate check and
+            // cv_work_.wait.
+            std::lock_guard<std::mutex> lock(mu_);
+            fn_ptr_ = &fn;
+            broadcast_ = false;
+            n_ = n;
+            next_.store(0, std::memory_order_relaxed);
+            done_ = 0;
+            active_ = workers;
+            generation_.fetch_add(1, std::memory_order_acq_rel);
+        }
         cv_work_.notify_all();
         for (int i; (i = next_.fetch_add(1, std::memory_order_relaxed)) < n;) fn(i);
         std::unique_lock<std::mutex> lock(mu_);
-        cv_done_.wait(lock, [&] { return done_.load(std::memory_order_acquire) >= workers; });
-        fn_.store(nullptr, std::memory_order_relaxed);
+        cv_done_.wait(lock, [&] { return done_ >= workers; });
+        fn_ptr_ = nullptr;
+    }
+
+    // Run fn once on the calling thread and once on every pool worker. Used to release
+    // per-thread scratch after a top-level operation without spawning threads if the pool
+    // has never been started.
+    void run_on_all(const std::function<void(int)>& fn) {
+        if (threads_.empty()) {
+            fn(0);
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            fn_ptr_ = &fn;
+            broadcast_ = true;
+            done_ = 0;
+            active_ = static_cast<int>(threads_.size());
+            generation_.fetch_add(1, std::memory_order_acq_rel);
+        }
+        cv_work_.notify_all();
+        fn(0);
+        std::unique_lock<std::mutex> lock(mu_);
+        cv_done_.wait(lock, [&] {
+            return done_ >= static_cast<int>(threads_.size());
+        });
+        fn_ptr_ = nullptr;
+        broadcast_ = false;
     }
 
    private:
@@ -84,8 +117,11 @@ class WorkerPool {
             threads_.emplace_back([this, id] { loop(id); });
     }
     ~WorkerPool() {
-        stop_.store(true, std::memory_order_release);
-        generation_.fetch_add(1, std::memory_order_acq_rel);
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            stop_ = true;
+            generation_.fetch_add(1, std::memory_order_acq_rel);
+        }
         cv_work_.notify_all();
         for (auto& t : threads_) t.join();
     }
@@ -110,24 +146,35 @@ class WorkerPool {
                     cv_work_.wait(lock,
                                   [&] { return generation_.load(std::memory_order_acquire) != seen; });
                 }
-                gen = generation_.load(std::memory_order_acquire);
             }
-            if (gen == seen) continue;
-            seen = gen;
-            if (stop_.load(std::memory_order_acquire)) return;
-            const int act = active_.load(std::memory_order_acquire);
-            if (id > act) {
-                spin_ok = false;
-                continue;
+            const std::function<void(int)>* fn = nullptr;
+            int act = 0, n = 0;
+            bool bcast = false;
+            {
+                std::lock_guard<std::mutex> lock(mu_);
+                gen = generation_.load(std::memory_order_acquire);
+                if (gen == seen) continue;
+                seen = gen;
+                if (stop_) return;
+                act = active_;
+                if (id > act) {
+                    spin_ok = false;
+                    continue;
+                }
+                bcast = broadcast_;
+                fn = fn_ptr_;
+                n = n_;
             }
             spin_ok = true;
-            const std::function<void(int)>* fn = fn_.load(std::memory_order_acquire);
-            const int n = n_.load(std::memory_order_acquire);
-            for (int i; (i = next_.fetch_add(1, std::memory_order_relaxed)) < n;) (*fn)(i);
-            done_.fetch_add(1, std::memory_order_release);
-            if (done_.load(std::memory_order_acquire) >= act) {
+            if (bcast) {
+                (*fn)(id);
+            } else {
+                for (int i; (i = next_.fetch_add(1, std::memory_order_relaxed)) < n;) (*fn)(i);
+            }
+            {
                 std::lock_guard<std::mutex> lock(mu_);
-                cv_done_.notify_all();
+                ++done_;
+                if (done_ >= act) cv_done_.notify_all();
             }
         }
     }
@@ -135,12 +182,14 @@ class WorkerPool {
     std::vector<std::thread> threads_;
     std::mutex mu_;
     std::condition_variable cv_work_, cv_done_;
-    std::atomic<const std::function<void(int)>*> fn_{nullptr};
-    std::atomic<int> n_{0}, active_{0}, next_{0}, done_{0};
+    const std::function<void(int)>* fn_ptr_ = nullptr;
+    int n_ = 0, active_ = 0, done_ = 0;
+    bool broadcast_ = false, stop_ = false;
+    std::atomic<int> next_{0};
     std::atomic<int> generation_{0};
-    std::atomic<bool> stop_{false};
 };
 thread_local int tl_parallel_depth = 0;
+std::atomic<bool> worker_pool_started{false};
 
 }  // namespace
 #endif
@@ -166,6 +215,7 @@ void parallel_for(int n, int num_threads, const std::function<void(int)>& fn) {
         explicit DepthGuard(int& x) : d(x) { ++d; }
         ~DepthGuard() { --d; }
     } guard(tl_parallel_depth);
+    worker_pool_started.store(true, std::memory_order_release);
     WorkerPool::instance().run(n, nt, fn);
 #endif
 }
@@ -206,13 +256,50 @@ struct BatchScratch {
             b.resize(n);
             za.resize(n);
             zb.resize(n);
-            lp.resize(n);
         }
+    }
+    void ensure_lp(std::size_t n) {
+        ensure(n);
+        if (lp.size() < n) lp.resize(n);
+    }
+    void shrink() {
+        std::vector<double>().swap(a);
+        std::vector<double>().swap(b);
+        std::vector<double>().swap(za);
+        std::vector<double>().swap(zb);
+        std::vector<double>().swap(lp);
     }
 };
 BatchScratch& batch_scratch() {
     static thread_local BatchScratch s;
     return s;
+}
+
+// Per-thread workspace for recomputing normal scores of parent validation columns on demand
+// (the per-group z columns are not retained).
+struct ValScratch {
+    std::vector<double> za, zb;
+};
+ValScratch& val_scratch() {
+    static thread_local ValScratch s;
+    return s;
+}
+
+// Release per-thread scratch retained by the worker pool after a top-level operation.
+void release_thread_scratch() {
+    auto clear = [](int) {
+        batch_scratch().shrink();
+        ValScratch& v = val_scratch();
+        std::vector<double>().swap(v.za);
+        std::vector<double>().swap(v.zb);
+    };
+#if !defined(ATOMVINE_NO_THREADS)
+    if (worker_pool_started.load(std::memory_order_acquire)) {
+        WorkerPool::instance().run_on_all(clear);
+        return;
+    }
+#endif
+    clear(0);
 }
 
 // Transform the rank columns ra, rb through an ATOMS8 pair copula on the shared rank grid:
@@ -398,7 +485,7 @@ struct EdgeFitInfo {
 
 EdgeFitInfo fit_one_edge(const int* ra, const int* rb, std::size_t n, const double* u_of,
                          const double* z_of, const VineControls& ctl, const sink4::FitSettings& s4set,
-                         double nn, double pen) {
+                         double nn, double pen, const sink4::RankBins* sink4_bins) {
     EdgeFitInfo out;
     out.edge.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
     double best = -std::numeric_limits<double>::infinity();
@@ -409,17 +496,15 @@ EdgeFitInfo fit_one_edge(const int* ra, const int* rb, std::size_t n, const doub
         best = nn * out.edge.pc.mean_loglik() - pen * out.edge.pc.edf();
     }
     if (ctl.family_sink4) {
-        std::vector<double> u(n), v(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            u[i] = u_of[ra[i]];
-            v[i] = u_of[rb[i]];
-        }
-        sink4::Copula s4 = sink4::Copula::fit(u.data(), v.data(), n, s4set);
+        // The columns are exact pseudo-observations on the grid (i + 1) / (n + 1): bin the
+        // ranks directly with the shared RankBins lookup instead of materializing/re-ranking
+        // u, v buffers (same path as Vinecop::select).
+        std::vector<std::int64_t> N(sink4::M * sink4::M);
+        sink4_bins->counts(ra, rb, n, N.data());
+        sink4::Copula s4 = sink4::Copula::fit_counts(N.data(), s4set);
         out.iterations += s4.iterations();
         out.fits += 1;
-        double ll = 0.0;
-        for (std::size_t i = 0; i < n; ++i) ll += s4.logpdf(u[i], v[i]);
-        ll /= nn;
+        double ll = s4.loglik_ranks(ra, rb, u_of, n) / nn;
         const double edf = s4.edf();
         if (!ctl.family_atoms8 || nn * ll - pen * edf > best) {
             out.edge.family = FAMILY_SINK4;
@@ -448,6 +533,8 @@ FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
                           std::size_t n_val) {
     const int max_trees = ctl.trunc_lvl < 0 ? d - 1 : std::min(ctl.trunc_lvl, d - 1);
     const bool score = validation != nullptr && n_val > 0;
+    std::unique_ptr<sink4::RankBins> sink4_bins;
+    if (ctl.family_sink4) sink4_bins = std::make_unique<sink4::RankBins>(n);
     FittedPlan out;
     out.trees.reserve(d - 1);
     struct FitNode {
@@ -507,7 +594,8 @@ FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
                     const int ci = key_to_cache[key];
                     info = cache[ci];
                 } else {
-                    info = fit_one_edge(ra, rb, n, u_of.data(), z_of.data(), ctl, s4set, nn, pen);
+                    info = fit_one_edge(ra, rb, n, u_of.data(), z_of.data(), ctl, s4set, nn, pen,
+                                        sink4_bins.get());
                 }
                 out.fits += info.fits;
                 out.iters += info.iterations;
@@ -647,7 +735,7 @@ FittedPlan fit_fixed_plan(const FixedPlan& plan, int d, std::size_t n,
                         // Same batch path as Vinecop::logpdf, so validation losses are
                         // bitwise equal to that evaluation.
                         BatchScratch& S = batch_scratch();
-                        S.ensure(n_val);
+                        S.ensure_lp(n_val);
                         PairCopula::score_batch(ua.data(), S.za.data(), n_val);
                         PairCopula::score_batch(vb.data(), S.zb.data(), n_val);
                         E.pc.logpdf_z_batch(ua.data(), vb.data(), S.za.data(), S.zb.data(),
@@ -1053,17 +1141,19 @@ Vinecop Vinecop::select(const double* data, std::size_t n, int d, const VineCont
         nodes = std::move(next);
     }
     V.trunc_lvl_ = max_trees;
+    release_thread_scratch();
     return V;
 }
 
-StructureFitBatch Vinecop::fit_structures(const double* data, std::size_t n, int d,
-                                          const std::vector<VineStructure>& structures,
-                                          const VineControls& ctl, const double* validation,
-                                          std::size_t n_val) {
+StructureFitBatch Vinecop::fit_structures_impl(const double* data, std::size_t n, int d,
+                                               const std::vector<VineStructure>& structures,
+                                               const VineControls& ctl, const double* validation,
+                                               std::size_t n_val, bool keep_vines) {
     if (d < 2) throw std::invalid_argument("dimension must be at least 2");
     if (n < 10) throw std::invalid_argument("need at least 10 observations");
     if (n >= (std::size_t{1} << 31)) throw std::invalid_argument("too many observations");
-    if (!ctl.family_atoms8 && !ctl.family_sink4) throw std::invalid_argument("no pair-copula family allowed");
+    if (!ctl.family_atoms8 && !ctl.family_sink4)
+        throw std::invalid_argument("no pair-copula family allowed");
     const int M = static_cast<int>(structures.size());
     StructureFitBatch result;
     if (M == 0) return result;
@@ -1084,6 +1174,8 @@ StructureFitBatch Vinecop::fit_structures(const double* data, std::size_t n, int
     std::vector<double> u_of(n), z_of(n);
     for (std::size_t i = 0; i < n; ++i) u_of[i] = static_cast<double>(i + 1) / static_cast<double>(n + 1);
     PairCopula::score_batch(u_of.data(), z_of.data(), n);
+    std::unique_ptr<sink4::RankBins> sink4_bins;
+    if (ctl.family_sink4) sink4_bins = std::make_unique<sink4::RankBins>(n);
     std::vector<std::vector<int>> init_ranks(d);
     parallel_for(d, ctl.num_threads, [&](int j) {
         std::vector<double> col(n);
@@ -1105,14 +1197,19 @@ StructureFitBatch Vinecop::fit_structures(const double* data, std::size_t n, int
         }
     }
 
-    // Fitted edge state shared by all candidate occurrences with the same recursive edge
-    // identity (same pair of parent edge groups and sides, hence the same transformed data).
+    if (keep_vines) result.vines.resize(M);
+    if (score) result.losses.assign(static_cast<std::size_t>(n_val) * M, 0.0);
+
+    // Fitted edge state shared by all candidate occurrences in the current chunk with the same
+    // recursive edge identity (same pair of parent edge groups and sides, hence the same
+    // transformed data). Normal scores of validation columns and per-edge losses are not
+    // retained: scores are recomputed from the parent columns on demand and losses are streamed
+    // into the candidates per row block.
     struct GroupState {
         EdgeFitInfo fit;
         bool need1 = false, need2 = false;  // forward table h1 / h2 directions needed
         std::vector<int> rk1, rk2;          // training ranks of side 1 / side 2
-        std::vector<double> v1, v2, z1, z2; // validation columns and their normal scores
-        std::vector<double> loss;           // validation NLL contribution of this edge
+        std::vector<double> v1, v2;         // validation columns
     };
     struct Occ {
         int cand = 0, edge = 0;
@@ -1126,345 +1223,461 @@ StructureFitBatch Vinecop::fit_structures(const double* data, std::size_t n, int
         double train_ll = 0.0;
         int fits = 0, iters = 0;
     };
-    std::vector<Candidate> cands(M);
-    for (int m = 0; m < M; ++m) {
-        cands[m].trees.resize(d - 1);
-        if (score) cands[m].val_out.assign(n_val, 0.0);
-    }
 
-    std::vector<GroupState> prev_groups;
-    std::vector<std::vector<int>> prev_occ;
+    auto apply_indep = [&](EdgeFitInfo& info) {
+        if (ctl.indep_criterion > 0) {
+            const double gain = nn * info.edge.mean_loglik();
+            const double cost =
+                ctl.indep_criterion == 2 ? 0.5 * info.edge.edf() * std::log(nn) : info.edge.edf();
+            if (gain <= cost) {
+                info.edge.family = FAMILY_ATOMS8;
+                info.edge.s4 = sink4::Copula();
+                info.edge.s4_edf = info.edge.s4_mean_loglik = 0.0;
+                info.edge.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+            }
+        }
+    };
 
-    for (int lvl = 0; lvl < max_trees; ++lvl) {
-        const int m_edges = d - 1 - lvl;
-        const bool need_transform = lvl + 1 < max_trees;
-        // Per-candidate edge directions needed by the next tree.
-        std::vector<std::vector<unsigned char>> need1_c(M), need2_c(M);
-        if (need_transform) {
-            for (int c = 0; c < M; ++c) {
-                need1_c[c].assign(m_edges, 0);
-                need2_c[c].assign(m_edges, 0);
-                const auto& pedges = plans[c].trees[lvl];
-                for (const PlanEdge& ce : plans[c].trees[lvl + 1]) {
-                    for (int side = 0; side < 2; ++side) {
-                        const int node = side == 0 ? ce.a : ce.b;
-                        const PlanEdge& pe = pedges[node];
-                        if (ce.s == pe.a)
-                            need1_c[c][node] = 1;
-                        else
-                            need2_c[c][node] = 1;
+    // Tree-1 pair fits depend only on the variable pair, so share them across candidate
+    // chunks (only the fitted edge metadata; transforms are recomputed per chunk).
+    std::vector<std::unique_ptr<EdgeFitInfo>> tree1_cache(static_cast<std::size_t>(d) * d);
+
+    // Chunk candidate structures to bound per-unique-group training/validation state
+    // (O(chunk * d * (n_train + n_val)) instead of O(M * d * ...)). Losses are accumulated in
+    // candidate edge order per row, so results are independent of the chunk size. Use 16
+    // candidates when the worst-case two-level group state stays under ~96 MiB, else 8.
+    const double bytes_per_candidate =
+        2.0 * static_cast<double>(d - 1) *
+        (2.0 * static_cast<double>(n) * sizeof(int) +
+         (score ? 2.0 * static_cast<double>(n_val) * sizeof(double) : 0.0));
+    const int candidate_chunk =
+        bytes_per_candidate * 16.0 <= 96.0 * 1024.0 * 1024.0 ? 16 : 8;
+    const int table_batch = 16;
+    const bool use_tree1_cache = M > candidate_chunk;
+    const std::size_t val_block = 2048;  // multiple of 4: SIMD tail alignment is preserved
+
+    for (int m0 = 0; m0 < M; m0 += candidate_chunk) {
+        const int C = std::min(candidate_chunk, M - m0);
+        std::vector<Candidate> cands(C);
+        for (int c = 0; c < C; ++c) {
+            if (keep_vines) cands[c].trees.resize(d - 1);
+            if (score) cands[c].val_out.assign(n_val, 0.0);
+        }
+        std::vector<GroupState> prev_groups;
+        std::vector<std::vector<int>> prev_occ;
+
+        for (int lvl = 0; lvl < max_trees; ++lvl) {
+            const int m_edges = d - 1 - lvl;
+            const bool need_transform = lvl + 1 < max_trees;
+            // Per-candidate edge directions needed by the next tree.
+            std::vector<std::vector<unsigned char>> need1_c(C), need2_c(C);
+            if (need_transform) {
+                for (int c = 0; c < C; ++c) {
+                    need1_c[c].assign(m_edges, 0);
+                    need2_c[c].assign(m_edges, 0);
+                    const auto& pedges = plans[m0 + c].trees[lvl];
+                    for (const PlanEdge& ce : plans[m0 + c].trees[lvl + 1]) {
+                        for (int side = 0; side < 2; ++side) {
+                            const int node = side == 0 ? ce.a : ce.b;
+                            const PlanEdge& pe = pedges[node];
+                            if (ce.s == pe.a)
+                                need1_c[c][node] = 1;
+                            else
+                                need2_c[c][node] = 1;
+                        }
                     }
                 }
             }
-        }
 
-        std::vector<GroupState> groups;
-        std::vector<int> rep_idx, occ_count;
-        std::vector<Occ> occs;
-        std::vector<std::vector<int>> cur_occ(M);
-        using Key = std::array<long long, 5>;
-        std::map<Key, int> key_to_gid;
-        for (int c = 0; c < M; ++c) {
-            cur_occ[c].resize(m_edges);
-            const auto& pedges = plans[c].trees[lvl];
-            for (int e = 0; e < m_edges; ++e) {
-                const PlanEdge& pe = pedges[e];
-                int ga, gb, sa, sb;
-                if (lvl == 0) {
-                    ga = pe.var_a;
-                    gb = pe.var_b;
-                    sa = sb = 0;
-                } else {
-                    ga = prev_occ[c][pe.a];
-                    gb = prev_occ[c][pe.b];
-                    const auto& prev_pedges = plans[c].trees[lvl - 1];
-                    sa = (pe.s == prev_pedges[pe.a].a) ? 1 : 2;
-                    sb = (pe.s == prev_pedges[pe.b].a) ? 1 : 2;
-                }
-                const Key key{lvl == 0 ? 0LL : 1LL, ga, sa, gb, sb};
-                auto it = key_to_gid.find(key);
-                int gid;
-                if (it == key_to_gid.end()) {
-                    gid = static_cast<int>(groups.size());
-                    key_to_gid.emplace(key, gid);
-                    groups.emplace_back();
-                    rep_idx.push_back(static_cast<int>(occs.size()));
-                    occ_count.push_back(0);
-                } else {
-                    gid = it->second;
-                }
-                cur_occ[c][e] = gid;
-                ++occ_count[gid];
-                Occ o{c, e, ga, gb, sa, sb, gid};
-                occs.push_back(o);
-                if (need_transform) {
-                    if (need1_c[c][e]) groups[gid].need1 = true;
-                    if (need2_c[c][e]) groups[gid].need2 = true;
+            std::vector<GroupState> groups;
+            std::vector<int> rep_idx, occ_count;
+            std::vector<Occ> occs;
+            std::vector<std::vector<int>> cur_occ(C);
+            using Key = std::array<long long, 5>;
+            std::map<Key, int> key_to_gid;
+            for (int c = 0; c < C; ++c) {
+                cur_occ[c].resize(m_edges);
+                const auto& pedges = plans[m0 + c].trees[lvl];
+                for (int e = 0; e < m_edges; ++e) {
+                    const PlanEdge& pe = pedges[e];
+                    int ga, gb, sa, sb;
+                    if (lvl == 0) {
+                        ga = pe.var_a;
+                        gb = pe.var_b;
+                        sa = sb = 0;
+                    } else {
+                        ga = prev_occ[c][pe.a];
+                        gb = prev_occ[c][pe.b];
+                        const auto& prev_pedges = plans[m0 + c].trees[lvl - 1];
+                        sa = (pe.s == prev_pedges[pe.a].a) ? 1 : 2;
+                        sb = (pe.s == prev_pedges[pe.b].a) ? 1 : 2;
+                    }
+                    const Key key{lvl == 0 ? 0LL : 1LL, ga, sa, gb, sb};
+                    auto it = key_to_gid.find(key);
+                    int gid;
+                    if (it == key_to_gid.end()) {
+                        gid = static_cast<int>(groups.size());
+                        key_to_gid.emplace(key, gid);
+                        groups.emplace_back();
+                        rep_idx.push_back(static_cast<int>(occs.size()));
+                        occ_count.push_back(0);
+                    } else {
+                        gid = it->second;
+                    }
+                    cur_occ[c][e] = gid;
+                    ++occ_count[gid];
+                    Occ o{c, e, ga, gb, sa, sb, gid};
+                    occs.push_back(o);
+                    if (need_transform) {
+                        if (need1_c[c][e]) groups[gid].need1 = true;
+                        if (need2_c[c][e]) groups[gid].need2 = true;
+                    }
                 }
             }
-        }
-        const int G = static_cast<int>(groups.size());
+            const int G = static_cast<int>(groups.size());
 
-        // Fit each unique edge once (parallel across unique edges).
-        parallel_for(G, ctl.num_threads, [&](int g) {
-            GroupState& gs = groups[g];
-            const Occ* rep = &occs[rep_idx[g]];
-            const int* ra = nullptr;
-            const int* rb = nullptr;
-            if (lvl == 0) {
-                ra = init_ranks[rep->ga].data();
-                rb = init_ranks[rep->gb].data();
-            } else {
-                const GroupState& PA = prev_groups[rep->ga];
-                const GroupState& PB = prev_groups[rep->gb];
-                ra = (rep->sa == 1 ? PA.rk1 : PA.rk2).data();
-                rb = (rep->sb == 1 ? PB.rk1 : PB.rk2).data();
-            }
-            EdgeFitInfo info = fit_one_edge(ra, rb, n, u_of.data(), z_of.data(), ctl, s4set, nn, pen);
-            if (ctl.indep_criterion > 0) {
-                const double gain = nn * info.edge.mean_loglik();
-                const double cost =
-                    ctl.indep_criterion == 2 ? 0.5 * info.edge.edf() * std::log(nn) : info.edge.edf();
-                if (gain <= cost) {
-                    info.edge.family = FAMILY_ATOMS8;
-                    info.edge.s4 = sink4::Copula();
-                    info.edge.s4_edf = info.edge.s4_mean_loglik = 0.0;
-                    info.edge.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
-                }
-            }
-            gs.fit = std::move(info);
-        });
-
-        // Validation loss of each unique edge (no h-tables needed for logpdf_z).
-        if (score) {
+            // Fit each unique edge once (parallel across unique edges).
             parallel_for(G, ctl.num_threads, [&](int g) {
                 GroupState& gs = groups[g];
                 const Occ* rep = &occs[rep_idx[g]];
-                const double *ua, *za, *ub, *zb;
+                const int* ra = nullptr;
+                const int* rb = nullptr;
                 if (lvl == 0) {
-                    ua = root_v[rep->ga].data();
-                    za = root_z[rep->ga].data();
-                    ub = root_v[rep->gb].data();
-                    zb = root_z[rep->gb].data();
+                    ra = init_ranks[rep->ga].data();
+                    rb = init_ranks[rep->gb].data();
+                    const std::size_t key = static_cast<std::size_t>(rep->ga) * d + rep->gb;
+                    if (use_tree1_cache && tree1_cache[key]) {
+                        gs.fit = *tree1_cache[key];
+                        return;
+                    }
+                    EdgeFitInfo info = fit_one_edge(ra, rb, n, u_of.data(), z_of.data(), ctl, s4set,
+                                                    nn, pen, sink4_bins.get());
+                    apply_indep(info);
+                    gs.fit = std::move(info);
+                    if (use_tree1_cache)
+                        tree1_cache[key] = std::make_unique<EdgeFitInfo>(gs.fit);
                 } else {
                     const GroupState& PA = prev_groups[rep->ga];
                     const GroupState& PB = prev_groups[rep->gb];
-                    ua = (rep->sa == 1 ? PA.v1 : PA.v2).data();
-                    za = (rep->sa == 1 ? PA.z1 : PA.z2).data();
-                    ub = (rep->sb == 1 ? PB.v1 : PB.v2).data();
-                    zb = (rep->sb == 1 ? PB.z1 : PB.z2).data();
-                }
-                const VineEdge& E = gs.fit.edge;
-                gs.loss.assign(n_val, 0.0);
-                if (E.family == FAMILY_SINK4) {
-                    for (std::size_t i = 0; i < n_val; ++i) gs.loss[i] = E.s4.logpdf(ua[i], ub[i]);
-                } else if (!E.pc.is_independence()) {
-                    BatchScratch& S = batch_scratch();
-                    S.ensure(n_val);
-                    E.pc.logpdf_z_batch(ua, ub, za, zb, S.lp.data(), n_val);
-                    for (std::size_t i = 0; i < n_val; ++i) gs.loss[i] = S.lp[i];
+                    ra = (rep->sa == 1 ? PA.rk1 : PA.rk2).data();
+                    rb = (rep->sb == 1 ? PB.rk1 : PB.rk2).data();
+                    EdgeFitInfo info = fit_one_edge(ra, rb, n, u_of.data(), z_of.data(), ctl, s4set,
+                                                    nn, pen, sink4_bins.get());
+                    apply_indep(info);
+                    gs.fit = std::move(info);
                 }
             });
-        }
 
-        // Build tables per batch of unique edges (reusing the atom grid across the batch), then
-        // compute the next-tree training ranks and validation columns of every edge.
-        if (need_transform) {
-            const int batch_size = 64;
-            for (int b0 = 0; b0 < G; b0 += batch_size) {
-                const int b1 = std::min(G, b0 + batch_size);
-                std::vector<const PairCopula*> pcs;
-                std::vector<unsigned char> n1, n2;
-                std::vector<int> gids;
-                for (int g = b0; g < b1; ++g) {
-                    GroupState& gs = groups[g];
-                    const VineEdge& E = gs.fit.edge;
-                    if (E.family != FAMILY_ATOMS8 || E.pc.is_independence()) continue;
-                    if (!gs.need1 && !gs.need2) continue;
-                    pcs.push_back(&E.pc);
-                    n1.push_back(gs.need1 ? 1 : 0);
-                    n2.push_back(gs.need2 ? 1 : 0);
-                    gids.push_back(g);
+            // Validation losses streamed per row block into the candidates in edge order. The
+            // per-group z columns are not stored; parent normal scores are recomputed per
+            // block (ATOMS8 only; sink4 and independence edges need none).
+            if (score) {
+                const std::size_t max_block = std::min<std::size_t>(val_block, n_val);
+                const int Gprev = lvl == 0 ? 0 : static_cast<int>(prev_groups.size());
+                std::vector<unsigned char> pz_need1(Gprev, 0), pz_need2(Gprev, 0);
+                bool any_pz1 = false, any_pz2 = false;
+                if (lvl > 0) {
+                    for (int g = 0; g < G; ++g) {
+                        const VineEdge& E = groups[g].fit.edge;
+                        if (E.family != FAMILY_ATOMS8 || E.pc.is_independence()) continue;
+                        const Occ* rep = &occs[rep_idx[g]];
+                        if (rep->sa == 1) {
+                            pz_need1[rep->ga] = 1;
+                            any_pz1 = true;
+                        } else {
+                            pz_need2[rep->ga] = 1;
+                            any_pz2 = true;
+                        }
+                        if (rep->sb == 1) {
+                            pz_need1[rep->gb] = 1;
+                            any_pz1 = true;
+                        } else {
+                            pz_need2[rep->gb] = 1;
+                            any_pz2 = true;
+                        }
+                    }
                 }
-                if (!pcs.empty())
-                    PairCopula::prepare_many_dirs(pcs.data(), n1.data(), n2.data(), pcs.size(),
-                                                  ctl.num_threads, false);
-                parallel_for(b1 - b0, ctl.num_threads, [&](int gi) {
-                    const int g = b0 + gi;
-                    GroupState& gs = groups[g];
-                    const Occ* rep = &occs[rep_idx[g]];
-                    const int* ra = nullptr;
-                    const int* rb = nullptr;
-                    const double *ua = nullptr, *za = nullptr, *ub = nullptr, *zb = nullptr;
-                    if (lvl == 0) {
-                        ra = init_ranks[rep->ga].data();
-                        rb = init_ranks[rep->gb].data();
-                        if (score) {
-                            ua = root_v[rep->ga].data();
-                            za = root_z[rep->ga].data();
-                            ub = root_v[rep->gb].data();
-                            zb = root_z[rep->gb].data();
-                        }
-                    } else {
-                        const GroupState& PA = prev_groups[rep->ga];
-                        const GroupState& PB = prev_groups[rep->gb];
-                        ra = (rep->sa == 1 ? PA.rk1 : PA.rk2).data();
-                        rb = (rep->sb == 1 ? PB.rk1 : PB.rk2).data();
-                        if (score) {
-                            ua = (rep->sa == 1 ? PA.v1 : PA.v2).data();
-                            za = (rep->sa == 1 ? PA.z1 : PA.z2).data();
-                            ub = (rep->sb == 1 ? PB.v1 : PB.v2).data();
-                            zb = (rep->sb == 1 ? PB.z1 : PB.z2).data();
-                        }
+                std::vector<double> pz1, pz2;
+                if (any_pz1) pz1.assign(static_cast<std::size_t>(Gprev) * max_block, 0.0);
+                if (any_pz2) pz2.assign(static_cast<std::size_t>(Gprev) * max_block, 0.0);
+                std::vector<double> block_loss(static_cast<std::size_t>(G) * max_block);
+                for (std::size_t b0 = 0; b0 < n_val; b0 += val_block) {
+                    const std::size_t nb = std::min(val_block, n_val - b0);
+                    if (lvl > 0 && (any_pz1 || any_pz2)) {
+                        parallel_for(Gprev, ctl.num_threads, [&](int p) {
+                            if (pz_need1[p])
+                                PairCopula::score_batch(
+                                    prev_groups[p].v1.data() + b0,
+                                    pz1.data() + static_cast<std::size_t>(p) * max_block, nb);
+                            if (pz_need2[p])
+                                PairCopula::score_batch(
+                                    prev_groups[p].v2.data() + b0,
+                                    pz2.data() + static_cast<std::size_t>(p) * max_block, nb);
+                        });
                     }
-                    const VineEdge& E = gs.fit.edge;
-                    if (E.family == FAMILY_ATOMS8 && E.pc.is_independence()) {
-                        if (gs.need1) {
-                            std::vector<double> h(n);
-                            for (std::size_t i = 0; i < n; ++i) h[i] = u_of[rb[i]];
-                            radix_rank(h, gs.rk1);
+                    parallel_for(G, ctl.num_threads, [&](int g) {
+                        const GroupState& gs = groups[g];
+                        const Occ* rep = &occs[rep_idx[g]];
+                        double* out = block_loss.data() + static_cast<std::size_t>(g) * max_block;
+                        const VineEdge& E = gs.fit.edge;
+                        if (E.family == FAMILY_ATOMS8 && E.pc.is_independence()) {
+                            std::fill(out, out + nb, 0.0);
+                            return;
                         }
-                        if (gs.need2) {
-                            std::vector<double> h(n);
-                            for (std::size_t i = 0; i < n; ++i) h[i] = u_of[ra[i]];
-                            radix_rank(h, gs.rk2);
-                        }
-                        if (score) {
-                            if (gs.need1) {
-                                gs.v1.assign(ub, ub + n_val);
-                                gs.z1.resize(n_val);
-                                PairCopula::score_batch(gs.v1.data(), gs.z1.data(), n_val);
+                        const double *ua = nullptr, *za = nullptr, *ub = nullptr, *zb = nullptr;
+                        if (lvl == 0) {
+                            ua = root_v[rep->ga].data() + b0;
+                            ub = root_v[rep->gb].data() + b0;
+                            if (E.family == FAMILY_ATOMS8) {
+                                za = root_z[rep->ga].data() + b0;
+                                zb = root_z[rep->gb].data() + b0;
                             }
-                            if (gs.need2) {
-                                gs.v2.assign(ua, ua + n_val);
-                                gs.z2.resize(n_val);
-                                PairCopula::score_batch(gs.v2.data(), gs.z2.data(), n_val);
-                            }
-                        }
-                    } else if (E.family == FAMILY_ATOMS8) {
-                        if (gs.need1 || gs.need2) {
-                            std::vector<double> h1, h2;
-                            if (gs.need2) h1.resize(n);
-                            if (gs.need1) h2.resize(n);
-                            transform_ranks_batch(E.pc, ra, rb, n, u_of, z_of, h2, h1, gs.need1,
-                                                  gs.need2);
-                            if (gs.need1) radix_rank(h2, gs.rk1);
-                            if (gs.need2) radix_rank(h1, gs.rk2);
-                        }
-                        if (score) {
-                            if (gs.need1) {
-                                gs.v1.resize(n_val);
-                                gs.z1.resize(n_val);
-                                E.pc.hfunc1_z_batch(ua, ub, za, zb, gs.v1.data(), n_val);
-                                PairCopula::score_batch(gs.v1.data(), gs.z1.data(), n_val);
-                            }
-                            if (gs.need2) {
-                                gs.v2.resize(n_val);
-                                gs.z2.resize(n_val);
-                                E.pc.hfunc2_z_batch(ua, ub, za, zb, gs.v2.data(), n_val);
-                                PairCopula::score_batch(gs.v2.data(), gs.z2.data(), n_val);
+                        } else {
+                            const GroupState& PA = prev_groups[rep->ga];
+                            const GroupState& PB = prev_groups[rep->gb];
+                            ua = (rep->sa == 1 ? PA.v1 : PA.v2).data() + b0;
+                            ub = (rep->sb == 1 ? PB.v1 : PB.v2).data() + b0;
+                            if (E.family == FAMILY_ATOMS8) {
+                                za = (rep->sa == 1 ? pz1 : pz2).data() +
+                                     static_cast<std::size_t>(rep->ga) * max_block;
+                                zb = (rep->sb == 1 ? pz1 : pz2).data() +
+                                     static_cast<std::size_t>(rep->gb) * max_block;
                             }
                         }
-                    } else {
-                        if (gs.need1) {
-                            std::vector<double> h(n);
-                            for (std::size_t i = 0; i < n; ++i)
-                                h[i] = E.hfunc1_z(u_of[ra[i]], u_of[rb[i]], z_of[ra[i]], z_of[rb[i]]);
-                            radix_rank(h, gs.rk1);
+                        if (E.family == FAMILY_SINK4) {
+                            for (std::size_t i = 0; i < nb; ++i) out[i] = E.s4.logpdf(ua[i], ub[i]);
+                        } else {
+                            E.pc.logpdf_z_batch(ua, ub, za, zb, out, nb);
                         }
-                        if (gs.need2) {
-                            std::vector<double> h(n);
-                            for (std::size_t i = 0; i < n; ++i)
-                                h[i] = E.hfunc2_z(u_of[ra[i]], u_of[rb[i]], z_of[ra[i]], z_of[rb[i]]);
-                            radix_rank(h, gs.rk2);
+                    });
+                    parallel_for(C, ctl.num_threads, [&](int c) {
+                        std::vector<double>& vo = cands[c].val_out;
+                        for (int e = 0; e < m_edges; ++e) {
+                            const int gid = cur_occ[c][e];
+                            const double* gl =
+                                block_loss.data() + static_cast<std::size_t>(gid) * max_block;
+                            for (std::size_t i = 0; i < nb; ++i) vo[b0 + i] += gl[i];
                         }
-                        if (score) {
-                            if (gs.need1) {
-                                gs.v1.resize(n_val);
-                                gs.z1.resize(n_val);
-                                for (std::size_t i = 0; i < n_val; ++i)
-                                    gs.v1[i] = E.hfunc1_z(ua[i], ub[i], za[i], zb[i]);
-                                PairCopula::score_batch(gs.v1.data(), gs.z1.data(), n_val);
-                            }
-                            if (gs.need2) {
-                                gs.v2.resize(n_val);
-                                gs.z2.resize(n_val);
-                                for (std::size_t i = 0; i < n_val; ++i)
-                                    gs.v2[i] = E.hfunc2_z(ua[i], ub[i], za[i], zb[i]);
-                                PairCopula::score_batch(gs.v2.data(), gs.z2.data(), n_val);
-                            }
-                        }
-                    }
-                });
-                for (int g : gids) groups[g].fit.edge.pc.release_tables();
+                    });
+                }
             }
+
+            // Build tables per batch of unique edges (reusing the atom grid across the batch),
+            // then compute the next-tree training ranks and validation columns of every edge.
+            if (need_transform) {
+                for (int b0 = 0; b0 < G; b0 += table_batch) {
+                    const int b1 = std::min(G, b0 + table_batch);
+                    std::vector<const PairCopula*> pcs;
+                    std::vector<unsigned char> n1, n2;
+                    std::vector<int> gids;
+                    for (int g = b0; g < b1; ++g) {
+                        GroupState& gs = groups[g];
+                        const VineEdge& E = gs.fit.edge;
+                        if (E.family != FAMILY_ATOMS8 || E.pc.is_independence()) continue;
+                        if (!gs.need1 && !gs.need2) continue;
+                        pcs.push_back(&E.pc);
+                        n1.push_back(gs.need1 ? 1 : 0);
+                        n2.push_back(gs.need2 ? 1 : 0);
+                        gids.push_back(g);
+                    }
+                    if (!pcs.empty())
+                        PairCopula::prepare_many_dirs(pcs.data(), n1.data(), n2.data(), pcs.size(),
+                                                      ctl.num_threads, false);
+                    parallel_for(b1 - b0, ctl.num_threads, [&](int gi) {
+                        const int g = b0 + gi;
+                        GroupState& gs = groups[g];
+                        const Occ* rep = &occs[rep_idx[g]];
+                        const int* ra = nullptr;
+                        const int* rb = nullptr;
+                        const double *ua = nullptr, *ub = nullptr;
+                        if (lvl == 0) {
+                            ra = init_ranks[rep->ga].data();
+                            rb = init_ranks[rep->gb].data();
+                            if (score) {
+                                ua = root_v[rep->ga].data();
+                                ub = root_v[rep->gb].data();
+                            }
+                        } else {
+                            const GroupState& PA = prev_groups[rep->ga];
+                            const GroupState& PB = prev_groups[rep->gb];
+                            ra = (rep->sa == 1 ? PA.rk1 : PA.rk2).data();
+                            rb = (rep->sb == 1 ? PB.rk1 : PB.rk2).data();
+                            if (score) {
+                                ua = (rep->sa == 1 ? PA.v1 : PA.v2).data();
+                                ub = (rep->sb == 1 ? PB.v1 : PB.v2).data();
+                            }
+                        }
+                        const VineEdge& E = gs.fit.edge;
+                        if (E.family == FAMILY_ATOMS8 && E.pc.is_independence()) {
+                            if (gs.need1) {
+                                std::vector<double> h(n);
+                                for (std::size_t i = 0; i < n; ++i) h[i] = u_of[rb[i]];
+                                radix_rank(h, gs.rk1);
+                            }
+                            if (gs.need2) {
+                                std::vector<double> h(n);
+                                for (std::size_t i = 0; i < n; ++i) h[i] = u_of[ra[i]];
+                                radix_rank(h, gs.rk2);
+                            }
+                            if (score) {
+                                if (gs.need1) gs.v1.assign(ub, ub + n_val);
+                                if (gs.need2) gs.v2.assign(ua, ua + n_val);
+                            }
+                        } else if (E.family == FAMILY_ATOMS8) {
+                            if (gs.need1 || gs.need2) {
+                                std::vector<double> h1, h2;
+                                if (gs.need2) h1.resize(n);
+                                if (gs.need1) h2.resize(n);
+                                transform_ranks_batch(E.pc, ra, rb, n, u_of, z_of, h2, h1,
+                                                      gs.need1, gs.need2);
+                                if (gs.need1) radix_rank(h2, gs.rk1);
+                                if (gs.need2) radix_rank(h1, gs.rk2);
+                                if (score) {
+                                    const double* pza = nullptr;
+                                    const double* pzb = nullptr;
+                                    if (lvl == 0) {
+                                        pza = root_z[rep->ga].data();
+                                        pzb = root_z[rep->gb].data();
+                                    } else {
+                                        ValScratch& VS = val_scratch();
+                                        if (VS.za.size() < n_val) VS.za.resize(n_val);
+                                        if (VS.zb.size() < n_val) VS.zb.resize(n_val);
+                                        const GroupState& PA = prev_groups[rep->ga];
+                                        const GroupState& PB = prev_groups[rep->gb];
+                                        const double* va =
+                                            (rep->sa == 1 ? PA.v1 : PA.v2).data();
+                                        const double* vb =
+                                            (rep->sb == 1 ? PB.v1 : PB.v2).data();
+                                        PairCopula::score_batch(va, VS.za.data(), n_val);
+                                        PairCopula::score_batch(vb, VS.zb.data(), n_val);
+                                        pza = VS.za.data();
+                                        pzb = VS.zb.data();
+                                    }
+                                    if (gs.need1) {
+                                        gs.v1.resize(n_val);
+                                        E.pc.hfunc1_z_batch(ua, ub, pza, pzb, gs.v1.data(), n_val);
+                                    }
+                                    if (gs.need2) {
+                                        gs.v2.resize(n_val);
+                                        E.pc.hfunc2_z_batch(ua, ub, pza, pzb, gs.v2.data(), n_val);
+                                    }
+                                }
+                            }
+                        } else {
+                            if (gs.need1) {
+                                std::vector<double> h(n);
+                                for (std::size_t i = 0; i < n; ++i)
+                                    h[i] = E.s4.hfunc1(u_of[ra[i]], u_of[rb[i]]);
+                                radix_rank(h, gs.rk1);
+                            }
+                            if (gs.need2) {
+                                std::vector<double> h(n);
+                                for (std::size_t i = 0; i < n; ++i)
+                                    h[i] = E.s4.hfunc2(u_of[ra[i]], u_of[rb[i]]);
+                                radix_rank(h, gs.rk2);
+                            }
+                            if (score) {
+                                if (gs.need1) {
+                                    gs.v1.resize(n_val);
+                                    for (std::size_t i = 0; i < n_val; ++i)
+                                        gs.v1[i] = E.s4.hfunc1(ua[i], ub[i]);
+                                }
+                                if (gs.need2) {
+                                    gs.v2.resize(n_val);
+                                    for (std::size_t i = 0; i < n_val; ++i)
+                                        gs.v2[i] = E.s4.hfunc2(ua[i], ub[i]);
+                                }
+                            }
+                        }
+                    });
+                    for (int g : gids) groups[g].fit.edge.pc.release_tables();
+                }
+            }
+
+            // Attach edge fits to the candidate trees, accumulate train loglik / counts.
+            if (keep_vines) {
+                std::vector<int> remaining = occ_count;
+                for (int c = 0; c < C; ++c) {
+                    auto& tree = cands[c].trees[lvl];
+                    tree.resize(m_edges);
+                    const auto& pedges = plans[m0 + c].trees[lvl];
+                    for (int e = 0; e < m_edges; ++e) {
+                        const int gid = cur_occ[c][e];
+                        GroupState& gs = groups[gid];
+                        const PlanEdge& pe = pedges[e];
+                        const bool last_occ = (--remaining[gid] == 0);
+                        VineEdge E = last_occ ? std::move(gs.fit.edge) : gs.fit.edge;
+                        E.a = pe.a;
+                        E.b = pe.b;
+                        E.s = pe.s;
+                        E.var_a = pe.var_a;
+                        E.var_b = pe.var_b;
+                        E.conditioning = pe.conditioning;
+                        cands[c].fits += gs.fit.fits;
+                        cands[c].iters += gs.fit.iterations;
+                        cands[c].train_ll += E.mean_loglik();
+                        tree[e] = std::move(E);
+                    }
+                }
+            }
+            prev_groups = std::move(groups);
+            prev_occ = std::move(cur_occ);
         }
 
-        // Attach edge fits to the candidate trees, accumulate train loglik / counts / losses.
-        std::vector<int> remaining = occ_count;
-        for (int c = 0; c < M; ++c) {
-            auto& tree = cands[c].trees[lvl];
-            tree.resize(m_edges);
-            const auto& pedges = plans[c].trees[lvl];
-            for (int e = 0; e < m_edges; ++e) {
-                const int gid = cur_occ[c][e];
-                GroupState& gs = groups[gid];
-                const PlanEdge& pe = pedges[e];
-                const bool last_occ = (--remaining[gid] == 0);
-                VineEdge E = last_occ ? std::move(gs.fit.edge) : gs.fit.edge;
-                E.a = pe.a;
-                E.b = pe.b;
-                E.s = pe.s;
-                E.var_a = pe.var_a;
-                E.var_b = pe.var_b;
-                E.conditioning = pe.conditioning;
-                cands[c].fits += gs.fit.fits;
-                cands[c].iters += gs.fit.iterations;
-                cands[c].train_ll += E.mean_loglik();
-                if (score)
-                    for (std::size_t i = 0; i < n_val; ++i) cands[c].val_out[i] += gs.loss[i];
-                tree[e] = std::move(E);
+        // Finalize this chunk: keep vines if requested, and write the loss columns into the
+        // shared n_val x M matrix.
+        for (int c = 0; c < C; ++c) {
+            const int m = m0 + c;
+            if (keep_vines) {
+                // Trees above the truncation level are filled with independence edges.
+                for (int lvl = max_trees; lvl < d - 1; ++lvl) {
+                    const auto& pedges = plans[m].trees[lvl];
+                    auto& tree = cands[c].trees[lvl];
+                    tree.resize(pedges.size());
+                    for (std::size_t e = 0; e < pedges.size(); ++e) {
+                        const PlanEdge& pe = pedges[e];
+                        VineEdge E;
+                        E.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
+                        E.a = pe.a;
+                        E.b = pe.b;
+                        E.s = pe.s;
+                        E.var_a = pe.var_a;
+                        E.var_b = pe.var_b;
+                        E.conditioning = pe.conditioning;
+                        cands[c].train_ll += E.mean_loglik();
+                        tree[e] = std::move(E);
+                    }
+                }
+                Vinecop v;
+                v.d_ = d;
+                v.trunc_lvl_ = max_trees;
+                v.trees_ = std::move(cands[c].trees);
+                v.train_ll_ = cands[c].train_ll;
+                v.fits_ = cands[c].fits;
+                v.iters_ = cands[c].iters;
+                result.vines[m] = std::move(v);
             }
+            if (score)
+                for (std::size_t i = 0; i < n_val; ++i)
+                    result.losses[i * static_cast<std::size_t>(M) + m] = -cands[c].val_out[i];
         }
-        prev_groups = std::move(groups);
-        prev_occ = std::move(cur_occ);
     }
-
-    result.vines.resize(M);
-    if (score) result.losses.assign(static_cast<std::size_t>(n_val) * M, 0.0);
-    for (int c = 0; c < M; ++c) {
-        // Trees above the truncation level are filled with independence edges.
-        for (int lvl = max_trees; lvl < d - 1; ++lvl) {
-            const auto& pedges = plans[c].trees[lvl];
-            auto& tree = cands[c].trees[lvl];
-            tree.resize(pedges.size());
-            for (std::size_t e = 0; e < pedges.size(); ++e) {
-                const PlanEdge& pe = pedges[e];
-                VineEdge E;
-                E.pc = PairCopula(std::vector<double>(Model::get().PF, 0.0), 0.0);
-                E.a = pe.a;
-                E.b = pe.b;
-                E.s = pe.s;
-                E.var_a = pe.var_a;
-                E.var_b = pe.var_b;
-                E.conditioning = pe.conditioning;
-                cands[c].train_ll += E.mean_loglik();
-                tree[e] = std::move(E);
-            }
-        }
-        Vinecop v;
-        v.d_ = d;
-        v.trunc_lvl_ = max_trees;
-        v.trees_ = std::move(cands[c].trees);
-        v.train_ll_ = cands[c].train_ll;
-        v.fits_ = cands[c].fits;
-        v.iters_ = cands[c].iters;
-        if (score)
-            for (std::size_t i = 0; i < n_val; ++i)
-                result.losses[i * static_cast<std::size_t>(M) + c] = -cands[c].val_out[i];
-        result.vines[c] = std::move(v);
-    }
+    release_thread_scratch();
     return result;
+}
+
+StructureFitBatch Vinecop::fit_structures(const double* data, std::size_t n, int d,
+                                          const std::vector<VineStructure>& structures,
+                                          const VineControls& ctl, const double* validation,
+                                          std::size_t n_val) {
+    return fit_structures_impl(data, n, d, structures, ctl, validation, n_val, true);
+}
+
+std::vector<double> Vinecop::fit_structures_losses(const double* data, std::size_t n, int d,
+                                                   const std::vector<VineStructure>& structures,
+                                                   const VineControls& ctl, const double* validation,
+                                                   std::size_t n_val) {
+    return fit_structures_impl(data, n, d, structures, ctl, validation, n_val, false).losses;
 }
 
 std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_threads) const {
@@ -1540,7 +1753,7 @@ std::vector<double> Vinecop::logpdf(const double* data, std::size_t m, int num_t
                     }
                 } else {
                     BatchScratch& S = batch_scratch();
-                    S.ensure(k);
+                    S.ensure_lp(k);
                     PairCopula::score_batch(ua.data(), S.za.data(), k);
                     PairCopula::score_batch(vb.data(), S.zb.data(), k);
                     E.pc.logpdf_z_batch(ua.data(), vb.data(), S.za.data(), S.zb.data(),
