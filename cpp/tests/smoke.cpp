@@ -2,6 +2,7 @@
 #include <atomvine/kernels.hpp>
 #include <atomvine/vine.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -28,5 +29,30 @@ int main() {
     std::printf("kernels=%s fits=%d train_ll=%.4f eval_ll=%.4f\n", kernels().name, V.candidate_fits(),
                 V.train_loglik(), mean);
     // AR(1) with rho = 0.7 over 3 edges: true mean log-density ~ 3 * 0.337 = 1.01
-    return (mean > 0.8 && mean < 1.2) ? 0 : 1;
+    bool ok = (mean > 0.8 && mean < 1.2);
+
+    // Vine-gradient smoke check on a few interior points: the sum of the data gradient
+    // should match a central finite difference of logpdf.
+    const std::size_t m = 4;
+    std::vector<double> x(m * d);
+    for (std::size_t i = 0; i < m; ++i)
+        for (int j = 0; j < d; ++j) x[i * d + j] = norm_cdf(-0.7 + 0.4 * j + 0.1 * i);
+    auto gr = V.logpdf_grad(x.data(), m, 1, true);
+    if (gr.logpdf.size() != m || gr.grad_u.size() != m * d || gr.grad_theta.empty()) {
+        std::printf("vine gradient returned wrong shape\n");
+        return 2;
+    }
+    double max_err = 0.0;
+    for (int j = 0; j < d; ++j) {
+        std::vector<double> xp = x, xm = x;
+        const double eps = 1e-6;
+        xp[j] += eps;
+        xm[j] -= eps;
+        auto vp = V.logpdf(xp.data(), m), vm = V.logpdf(xm.data(), m);
+        double fd = 0.0;
+        for (std::size_t i = 0; i < m; ++i) fd += (vp[i] - vm[i]) / (2.0 * eps);
+        max_err = std::max(max_err, std::fabs(fd - gr.grad_u[j]));
+    }
+    std::printf("vine gradient data fd error=%.2e\n", max_err);
+    return (ok && max_err < 1e-4) ? 0 : 1;
 }

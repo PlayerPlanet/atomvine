@@ -1,8 +1,10 @@
 # Differentiable vine log-likelihood on the CPU
 
-Status: design note. The pair-level pieces exist (`Bicop.hfunc1_grad`, `hfunc2_grad`,
+Status: the exact-path reference implementation exists (`Vinecop.loglik_grad`, C++
+`Vinecop::logpdf_grad`), matching the pair-level pieces (`Bicop.hfunc1_grad`, `hfunc2_grad`,
 `logpdf_grad`, C++ `PairCopula::hfunc{1,2}_exact`, `logpdf_grad`, `log_normalizer_grad`,
-`log_partition`); the vine-level gradient does not.
+`log_partition`). The table-based reverse pass below (path 1) is still to do for HMC at
+larger dimensions.
 
 ## Goal
 
@@ -86,12 +88,28 @@ That is fine for checking gradients and small models, too slow for HMC beyond d 
    the atoms over nodes (AVX2 log) another 2–4×. Useful for a reference and small d, but it
    stays 50–100× more expensive than path 1.
 
-## Proposed API (not implemented)
+## API
 
-    lp, grad = vine.loglik_grad(u, num_threads=0)   # grad: list per tree of (edges, 52)
+Implemented (exact path only):
+
+    lp, grad = vine.loglik_grad(u, num_threads=0)          # grad: list per tree of (edges, 52)
     lp, grad, grad_u = vine.loglik_grad(u, wrt_data=True)
-    vine.set_parameters(params)                      # same structure, new Θ; recomputes A(θ_e)
+    # method="exact" is the only implemented method
 
-with the forward pass on tables and the backward pass of path 1, `method="exact"` selecting the
-quadrature for verification. `Bicop.log_partition` (exposed as `Bicop(parameters)` computing
-`log_normalizer`) is already there for proposals in θ.
+`grad` is indexed like `vine.pair_copulas`: `grad[t][e]` differentiates with respect to
+`vine.get_pair_copula(t, e).parameters`, with `(d - 1 - t, 52)` rows per tree and zero rows for
+independent edges and trees above `trunc_lvl`. `lp` is the scalar total log-likelihood and
+`grad_u` is `(n, d)`. The forward pass uses exact h-functions and the backward pass the exact
+pair gradients, with O(E n) working memory; in the `d = 5, n = 1000` benchmark the reference
+path takes ~1.3 s on one thread (~0.4 s with parallel point blocks), versus 5–13 ms for
+`loglik`. A table-based backward pass (path 1 above) and `set_parameters(params)` for proposals
+remain future work.
+
+Proposed but not implemented:
+
+    vine.set_parameters(params)                             # same structure, new Θ; recomputes A(θ_e)
+
+The planned HMC path evaluates h by tables in the forward pass and uses the backward pass of
+path 1 above (`method="exact"` remains available for verification). `Bicop.log_partition`
+(exposed as `Bicop(parameters)` computing `log_normalizer`) is already there for proposals in
+θ.

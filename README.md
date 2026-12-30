@@ -80,6 +80,27 @@ b.hinv1(u[:, :2])
 b.to_dict()                 # JSON-serialisable; Bicop.from_dict reads it back
 ```
 
+### Gradients
+
+For HMC, Laplace approximations and other parameter-space inference,
+`Vinecop.loglik_grad` differentiates the vine log-likelihood by reverse mode through the
+pair-copula h-functions:
+
+```python
+lp, grad = vine.loglik_grad(u)                 # lp == vine.loglik(u)
+lp, grad, grad_u = vine.loglik_grad(u, wrt_data=True)
+
+grad[0][0]       # d lp / d parameters of vine.get_pair_copula(0, 0), shape (52,)
+grad_u           # d lp / d u, shape (n, d)
+```
+
+`grad` has one `(edges, 52)` array per tree, in the same edge order as `pair_copulas` and
+`get_pair_copula`; independent edges and trees above `trunc_lvl` have zero rows. The
+implementation currently uses the exact (quadrature) h-function gradients, so the reference
+path costs two exact h-gradient evaluations per point and edge that feeds a later tree. On the
+development machine `d = 5, n = 1000` takes about 1.3 s on one thread (0.4 s using parallel
+point blocks); a table-based reverse pass is planned for larger HMC workloads.
+
 ### Coming from pyvinecopulib
 
 | pyvinecopulib | atomvine |
