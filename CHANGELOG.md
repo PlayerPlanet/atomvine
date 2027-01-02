@@ -25,6 +25,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Experimental `atomvine.gpu`: batched PyTorch selection of an R-vine's full tree sequence,
+  with a CPU fallback and an optional `gpu` dependency extra. `max_trees` can truncate early;
+  the remaining trees are completed with independence. Per-edge AIC/BIC/loglik independence is
+  applied before each level's h-transform, matching the C++ selector, and results convert to an
+  `atomvine.Vinecop` with `SelectionResult.to_vinecop()`. Degenerate numerically tied structures
+  fall back to the C++ selector by default (`fallback="cpu"`).
+- `atomvine-gpu` command line entry point and `python -m atomvine.gpu` for demo and benchmark
+  runs, including an optional `--compare-cpu` check.
+- NumPy float64 reference implementation of the pair-copula data pass and Newton solver in
+  `atomvine.gpu._reference`, used by tests and debugging.
+- Experimental `atomvine.torch`: differentiable pair-level ATOMS8 `logpdf`, `log_partition`,
+  `hfunc1` and `hfunc2`, plus a small `Bicop` wrapper. Inputs, parameters and a recomputed
+  log-partition all support autograd. The optional extra is `atomvine[torch]`.
+- Differentiable `hinv1` and `hinv2` in `atomvine.torch`, solved by bracketed Newton with the
+  gradient of the implicit function theorem (first derivatives only).
+- Experimental `atomvine.torch.Vinecop`: a whole fitted vine as torch operations, with
+  `logpdf` and `loglik` differentiable in the data and in every free edge parameter, optional
+  per-edge checkpointing to bound memory, and `to_vinecop()` to hand the current parameters
+  back to the CPU path.
+- Differentiable `Vinecop.rosenblatt` and `Vinecop.inverse_rosenblatt` in `atomvine.torch`,
+  following the CPU sampling order and supporting full and truncated vines; the inverse uses
+  the implicit-function gradient of the h-function inverses (first derivatives only).
 - Experimental sink4 pair copula (`atomvine.experimental.Sink4Bicop`) — research preview.
 - Exact h-functions by adaptive Gauss–Kronrod quadrature: `Bicop.hfunc1(u, method="exact")` and
   `hfunc2(u, method="exact")`.
@@ -39,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `atomvine.torch` h-functions integrate the running normal score with a composite
+  Gauss-Legendre rule and closed-form clipped tails, replacing the fixed 256-point uniform grid.
+  They now agree with `Bicop.hfunc1(u, method="exact")` to 1e-13 for fitted copulas (was about
+  1e-2 near the corners) and are cheaper per point. The `n_grid` argument is replaced by
+  `n_panels` and `n_nodes`.
 - Vine results change: the more accurate, normalised h-functions give different
   pseudo-observations for trees 2 and beyond, so refitting can select slightly different
   parameters (or structures) there, and `loglik`, `simulate` and the Rosenblatt transforms of a
